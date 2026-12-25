@@ -6,6 +6,7 @@ export * from './squirrel';
 export { spriteSpace } from './bend';
 export { measureArm, armOf, paceGesture, paceReaches, checkArms, limbKnots, profile, smoothOutline, type ProfileSegment, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
 export * from './props';
+export { paintCloud, paintCloudBank, paintRidge, paintPines, paintCrown, paintLake, paintIsland, paintRock, paintBoulder, firMark, type CloudOptions, type RidgeOptions, type PineOptions, type LakeOptions, type IslandOptions, type RockOptions } from './nature';
 export * from './structures';
 export { paintBeam, paintGable, gable, type GableOptions } from './timber';
 export * from './instruments';

@@ -230,8 +230,8 @@ function beacon(c: N.C2, i: number) {
   for (let j = -3; j <= 3; j++) {
     c.save();
     c.translate(j * 48, 16 - rnd() * 17);
-    N.paintBoulder(c, R, 81 + rnd() * 52, 48 + 65 * rnd(), { seed: 71 + i * 7 + j, base: k.towerSide, lit: k.hill });
-    if (j % 2) N.paintSpray(c, R, 108, 68, { seed: 43 + j, base: k.towerSide, lit: k.leafMoon, density: 12 });
+    N.paintBoulder(c, R, 81 + rnd() * 52, 48 + 65 * rnd(), { seed: 71 + i * 7 + j, base: N.mixs(k.towerSide, k.hill, 0.34), lit: k.hillLit });
+    if (j % 2) N.paintSpray(c, R, 108, 68, { seed: 43 + j, base: N.mixs(k.leafTeal, k.plant, 0.4), lit: k.plantLit, density: 12 });
     c.restore();
   }
 }
@@ -335,7 +335,7 @@ export default class Signal extends Scene {
       407,
       429,
       (c) =>
-        N.paintSpray(c, R, 640, 418, { seed: 136, flowers: 6, base: N.mixs(k.leafTeal, k.leafMid, 0.32), lit: k.plantLit }),
+        N.paintSpray(c, R, 640, 418, { seed: 136, flowers: 6, base: N.mixs(k.leafTeal, k.plant, 0.5), lit: k.plantLit }),
       { res: 0.86 }
     );
     const small = N.bakeAt(
@@ -344,7 +344,7 @@ export default class Signal extends Scene {
       292,
       279,
       (c) =>
-        N.paintSpray(c, R, 453, 255, { seed: 7, base: N.mixs(k.leafMid, k.leafTeal, 0.37), lit: k.fieldLit, flowers: 2 }),
+        N.paintSpray(c, R, 453, 255, { seed: 7, base: N.mixs(k.leafTeal, k.plant, 0.62), lit: k.fieldLit, flowers: 2 }),
       { res: 0.81 }
     );
     for (const side of [-1, 1]) {

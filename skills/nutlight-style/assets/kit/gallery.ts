@@ -3,7 +3,8 @@
 import { clamp, hash, lerp, mulberry32 } from '../engine/util';
 import { polyPath, rr, type Art, type Pt } from './art';
 import { mixs, css } from './color';
-import { bakeAt, ell, lgrad, paintBookRow, paintCrown, paintLeaf, paintDeskLamp, paintSmallPlant } from './props';
+import { bakeAt, ell, lgrad, paintBookRow, paintLeaf, paintDeskLamp, paintSmallPlant } from './props';
+import { paintCrown } from './nature';
 import { paintBalcony, paintRack } from './structures';
 import { paintOpening, paintWorkstation } from './worktop';
 import { paintReadout } from './readout';

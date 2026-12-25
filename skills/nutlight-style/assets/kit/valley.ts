@@ -7,21 +7,8 @@ import type { Stage } from './stage';
 import type { Squirrel, SqPose, SqDrawOpts } from './squirrel';
 import { css, mixs } from './color';
 import { pool, type C2 } from './finish';
-import {
-  bakeAt,
-  paintMeadow,
-  paintWildflowers,
-  paintPines,
-  paintCrown,
-  ell,
-  lgrad,
-  paintCloud,
-  paintDaisy,
-  paintIsland,
-  paintLake,
-  paintLeaf,
-  paintRidge,
-} from './props';
+import { bakeAt, ell, lgrad, paintDaisy, paintLeaf, paintMeadow, paintWildflowers } from './props';
+import { paintBoulder, paintCloud, paintCrown, paintIsland, paintLake, paintPines, paintRidge } from './nature';
 
 export interface ValleyOptions {
   /** Fractions across and down the painting. null for a shaded inlet. Sun radius in art units. */
@@ -165,50 +152,7 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
   pool(c, x, y, r * 5.17, r * 0.98, sun ? k.sunGlow : k.haze, sun ? 0.28 : 0.2);
   c.save();
   c.translate(0, y);
-  paintLake(c, w, water, R, { seed: seed + 82, sun: sun ? d : null, glare: 0.34 });
-  // The broad path of sky colour narrows to a much thinner strip
-  // of direct sun. A warm wash over the entire lake hid its depth.
-  if (sun) {
-    c.save();
-    c.beginPath();
-    c.rect(0, 0, w, water);
-    c.clip();
-    pool(c, x, 0, r * 6.32, water * 0.891, k.haze, 0.726);
-    pool(c, x, 0, r * 2.49, water * 0.79, k.sunEdge, 0.978);
-    pool(c, x, 0, r * 1.24, water * 0.81, k.lampLight, 0.926);
-    // A pool of broken light. Pack the rows at the horizon and leave
-    // gaps between longer wavelets near the camera. Their little broken
-    // ends still read at a distance, where a row of ellipses looks ruled.
-    const ripples = mulberry32(seed + 138);
-    const flash = mixs(k.waterLit, k.lampLight, 0.47);
-    const gleam = mixs(flash, k.lampLight, 0.16);
-    const warm = mixs(k.haze, k.sunEdge, 0.49);
-    for (let i = 0; i < 818; i++) {
-      const t = ripples() ** 1.27;
-      const px = x + (ripples() + ripples() - 1) * r * (0.52 + 0.92 * t);
-      const py = t * water;
-      const wide = r * (0.259 + 0.47 * t) * (0.16 + ripples());
-      const dy = water * (0.00186 + 0.0057 * t) * (0.56 + 0.62 * ripples());
-      const bright = ripples() > 0.048 + 0.32 * t;
-      c.fillStyle = css(
-        bright ? (ripples() < 0.62 - t * 0.281 ? gleam : flash) : warm,
-        (0.39 + 0.6 * ripples()) * (1 - t) ** 0.45
-      );
-      // One wave with two broken edges. Taper each end to a point.
-      c.beginPath();
-      c.moveTo(px - wide, py);
-      for (let side = -1; side <= 1; side += 2) {
-        for (let j = -4; j <= 4; j++) {
-          const scatter = j * 0.193 + 0.174 * (ripples() - 0.5);
-          const height = (0.21 + ripples()) * dy * (1 - 0.119 * Math.abs(j));
-          c.lineTo(px - side * scatter * wide, py + side * height);
-        }
-        c.lineTo(px - side * wide, py);
-      }
-      c.fill();
-    }
-    c.restore();
-  }
+  paintLake(c, w, water, R, { seed: seed + 82, sun: sun ? d : null, path: r * 0.92 });
   // Keep the glint open. Stagger long wooded points, a low skerry,
   // then the two near banks. Change shore with the sun, including an
   // off-centre view, so a panning camera never uncovers an empty join.
@@ -516,80 +460,6 @@ export function paintBough(
   c.restore();
 }
 
-/** A worn stone with a broken sunward edge. Origin at bottom centre. */
-export function paintBoulder(
-  c: C2,
-  R: Rig,
-  w: number,
-  h: number,
-  o: { base?: string; lit?: string; seed?: number; light?: Pt } = {}
-) {
-  const k = R.c,
-    rnd = mulberry32(o.seed ?? 17),
-    base = o.base ?? mixs(k.leafMid, k.leafNear, 0.41),
-    lit = o.lit ?? k.leafMoon;
-  const top = 0.93 + 0.06 * rnd(),
-    lane = 0.18 * (rnd() - 0.5);
-  c.save();
-  c.scale((o.light ?? R.L)[0] < 0 ? -w : w, h);
-  // A flat foot and four round corners. Closing the crown with a
-  // spline across its full width bowed the foot through the floor.
-  const stone = new Path2D();
-  stone.moveTo(-.402, 0);
-  stone.bezierCurveTo(-.493, 0, -.498, -.06, -.481, -.206);
-  stone.lineTo(-.437, -.388);
-  stone.quadraticCurveTo(-.383, -.478, -.321, -.673);
-  stone.bezierCurveTo(-.25, -.864, lane - .224, -top, lane - .062, -top);
-  stone.bezierCurveTo(lane + .116, -top, .262, -.927, .356, -.697);
-  stone.lineTo(.431, -.442);
-  stone.bezierCurveTo(.449, -.284, .491, -.196, .489, -.1);
-  stone.quadraticCurveTo(.488, 0, .398, 0);
-  stone.closePath();
-  c.fillStyle = base;
-  c.fill(stone);
-  c.clip(stone);
-  c.fillStyle = lgrad(c, 0, -1, 0, 0, [
-    [0, mixs(base, lit, 0.65)],
-    [0.49, base],
-    [1, mixs(base, k.leafNear, 0.69)],
-  ]);
-  c.fillRect(-0.5, -1, 1, 1);
-  for (let i = 0; i < 15; i++) {
-    const x = rnd() - 0.44,
-      y = -1 + rnd() * 0.89;
-    c.fillStyle = css(rnd() > 0.51 ? lit : k.leafNear, 0.14 + 0.22 * rnd());
-    c.fill(
-      polyPath([
-        [x, y],
-        [x + 0.07, y - 0.121],
-        [x + 0.2, y - 0.15],
-        [x + 0.27, y + 0.05],
-        [x + 0.13, y - 0.04],
-        [x + 0.026, y + 0.06],
-      ])
-    );
-  }
-  c.fillStyle = lgrad(c, -0.18, -0.89, 0.38, -0.33, [
-    [0, css(lit, 0.04)],
-    [0.64, lit],
-    [1, mixs(lit, k.leafWarm, 0.67)],
-  ]);
-  c.fill(
-    new Path2D(
-      'M-.49 -.62 Q-.24 -.85 -.04 -.81 L-.19 -.88 Q.11 -.84 .24 -.68 L.2 -.78 Q.341 -.71 .39 -.45 L.45 -.46 L.49 -.16 L.61 -1.03 H-.51Z'
-    )
-  );
-  c.fillStyle = mixs(base, lit, .13);
-  c.fill(new Path2D('M-.48 -.62 Q-.27 -1.08 .06 -.83 L.164 -.725 L.054 -.766 L-.053 -.73 L-.19 -.809 Z'));
-  c.fillStyle = mixs(lit, k.leafWarm, .37);
-  c.fill(new Path2D('M-.411 -.916 L-.26 -.893 L-.097 -.954 L.071 -.91 L-.037 -.949 Q.102 -.939 .211 -.831 L.37 -.748 L.5 -.58 V-1.21 H-.49Z'));
-  c.fillStyle = css(lit, .47);
-  c.fill(new Path2D('M-.021 -.781 L.105 -.778 L.173 -.716 L.124 -.688 Z M.122 -.808 L.179 -.791 L.242 -.742 Z M.257 -.644 L.383 -.501 L.418 -.346 Z'));
-  c.lineWidth = .023;
-  c.strokeStyle = css(k.leafWarm, 0.58);
-  c.stroke(stone);
-  c.restore();
-}
 
 export interface HillsideOptions {
   /** Centre of the line the actors stand on, then its rise per unit to the right (positive downhill). */
@@ -749,21 +619,18 @@ export class Hillside {
             c.restore();
           }
           for (let j = 0; j < 4; j++)
-            for (let i = 0; i < 109; i++) {
-              const u = i / 108,
-                r = 12 + 24 * rnd();
+            for (let u = 0.004; u < 0.996; ) {
+              const r = (13 + 5 * j) * (0.62 + 1.7 * rnd() ** 2), sun = clamp(0.62 * rnd() + 0.42 * Math.sin(u * 27 + j * 1.9) + 0.18);
               c.save();
-              c.translate(
-                21 + u * 2348,
-                192 + 452 * u + 32 * j + 39 * Math.sin(u * 11) + 17 * Math.sin(u * 31 + j) + 11 * Math.cos(i * 17)
-              );
+              c.translate(u * 2380, 196 + 452 * u + 34 * j + 39 * Math.sin(u * 11) + 17 * Math.sin(u * 31 + j) + 9 * rnd());
               paintCrown(c, R, r, {
-                seed: i + seed + j * 109,
-                base: mixs(k.fieldShade, k.leafMid, rnd() * 0.48),
-                lit: mixs(k.field, k.leafWarm, rnd() * 0.61),
-                light: [0.285, -1.2],
+                seed: Math.round(u * 1e4) + seed + j * 109,
+                base: mixs(k.fieldShade, k.leafMid, 0.1 + 0.5 * rnd() * (1 - sun)),
+                lit: mixs(k.fieldShade, mixs(k.field, k.leafWarm, 0.36), 0.2 + 0.8 * sun),
+                light: [0.5, -1],
               });
               c.restore();
+              u += (r * (0.8 + 0.8 * rnd())) / 2380;
             }
           c.save();
           // An open pan can expose the shadowed slope between
@@ -772,21 +639,21 @@ export class Hillside {
           c.transform(1, 0.106, 0, 1, 0, 0);
           paintPines(c, 1564, 263, {
             seed: seed + 971,
-            n: 63,
-            base: mixs(a, k.leafMid, 0.52),
+            n: 26,
+            base: mixs(k.leafTeal, k.leafMid, 0.42),
             lit: mixs(k.leafWarm, k.field, 0.51),
-            litK: 0.68,
-            hr: [101, 224],
+            litK: 0.62,
+            hr: [66, 214],
           });
           c.restore();
           c.save();
           c.translate(0, 349);
           paintPines(c, 2380, 385, {
             seed: seed + 36,
-            n: 41,
+            n: 27,
             base: k.leafTeal,
-            lit: mixs(k.leafMid, k.leafWarm, 0.38),
-            hr: [120, 265],
+            lit: mixs(k.leafMid, k.leafWarm, 0.56),
+            hr: [96, 318],
           });
           c.restore();
         },

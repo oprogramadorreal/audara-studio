@@ -7,18 +7,8 @@ import { band, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import { drawSun, StarField } from './live';
 import { Path } from './motion';
-import {
-  bakeAt,
-  drawGlints,
-  ell,
-  lgrad,
-  paintCloud,
-  paintCloudBank,
-  paintCrown,
-  paintLake,
-  paintRidge,
-  paintWaterline,
-} from './props';
+import { bakeAt, drawGlints, ell, lgrad, paintWaterline } from './props';
+import { paintCloud, paintCloudBank, paintCrown, paintLake, paintRidge } from './nature';
 import { paintSpire } from './structures';
 import type { Stage } from './stage';
 

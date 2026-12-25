@@ -12,7 +12,7 @@ const project = process.argv[2] && path.resolve(process.argv[2]);
 if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
 const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'bend', 'limb', 'sheet', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
+for (const file of ['squirrel', 'bend', 'limb', 'sheet', 'motion', 'light', 'color', 'palette', 'props', 'nature', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');

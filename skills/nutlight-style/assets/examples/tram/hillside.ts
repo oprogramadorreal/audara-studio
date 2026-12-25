@@ -8,7 +8,7 @@ export function hillside(st: N.DepthStage) {
     1792,
     554,
     (c) => {
-      N.paintPines(c, 1792, 554, { base: k.leafNear, lit: k.leafTealLit, seed: 34, n: 39, hr: [163, 449], ground: 0 });
+      N.paintPines(c, 1792, 554, { base: N.mixs(k.leafTeal, k.leafMid, 0.18), lit: N.mixs(k.leafTealLit, gold, 0.3), seed: 34, n: 26, hr: [130, 500], ground: 0 });
     },
     { res: 0.612, anchor: [0.5, 1] }
   );

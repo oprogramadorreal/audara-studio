@@ -4,7 +4,8 @@ import { polyPath, rr, type Pt } from './art';
 import { css, mixs } from './color';
 import { pool, type C2 } from './finish';
 import type { Rig } from './light';
-import { ell, lgrad, paintRock } from './props';
+import { ell, lgrad } from './props';
+import { paintRock } from './nature';
 import { mulberry32, clamp } from '../engine/util';
 
 /** Pebbles, dunes or broken stone on a low plain. Top left origin.

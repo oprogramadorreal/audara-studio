@@ -76,7 +76,7 @@ function field() {
         flowers: 0,
       });
       c.restore();
-      if (n) N.paintWildflowers(c, sky, 255, 166, { n, petal, seed });
+      if (n) N.paintWildflowers(c, sky, 330, 176, { n, petal, seed, size: 0.52 });
     },
     { anchor: [0.5, 198 / 207] },
   ];
@@ -86,12 +86,13 @@ function field() {
       linen: wheel(true),
       house: tower(),
       axle,
-      clover: tuft(322, 2, k.meadow),
-      wood: tuft(223, 0, N.mixs(k.leafTeal, k.fieldShade, 0.29)),
+      clover: tuft(322, 6, k.meadow),
+      wood: tuft(223, 0, N.mixs(k.leafTeal, k.fieldShade, 0.42)),
       grass: tuft(56, 0, k.field),
-      marigold: tuft(564, 3, k.meadow, k.windowWarm),
+      straw: tuft(91, 0, N.mixs(k.field, k.meadow, 0.5)),
+      marigold: tuft(564, 7, k.meadow, k.windowWarm),
       leaf: tuft(28, 0, k.fieldShade),
-      poppy: tuft(44, 2, k.leafTeal, N.FUR.coral.light),
+      poppy: tuft(44, 5, N.mixs(k.leafTeal, k.fieldShade, 0.5), N.FUR.coral.light),
     },
     1.12
   );
@@ -127,8 +128,8 @@ export default class Mills extends Scene {
   override init() {
     const ground = N.bake(512, 384, (c) => {
       c.fillStyle = N.lgrad(c, 0, 0, 0, 384, [
-        [0, k.leafLit],
-        [0.5, k.fieldLit],
+        [0, N.mixs(k.field, k.fieldShade, 0.3)],
+        [0.5, k.field],
         [0.694, k.meadow],
         [0.879, k.fieldShade],
         [1, k.leafNear],
@@ -137,11 +138,15 @@ export default class Mills extends Scene {
     });
     this.st.place(ground, 64, [0, 0, -5], { facing: 'ground' }).scale.y = 36;
     const avoid = this.mills.map(({ base }) => ({ a: [base.position.x, base.position.z] as N.Pt, r: 0.93 }));
-    const { clover, wood, grass, marigold, leaf, poppy } = this.sheet;
-    const plants = [clover, wood, grass, marigold, leaf, poppy];
-    const bunches = N.scatter(550, 700, -11, -13, 22, 21, { radius: 0.312, avoid });
+    const { clover, wood, grass, straw, marigold, leaf, poppy } = this.sheet;
+    // A few big ones carry the field on to the water.
+    const bunches = [...N.scatter(550, 700, -11, -13, 22, 21, { radius: 0.312, avoid }), ...N.scatter(64, 41, -17, -19, 34, 5.6, { radius: 0.66 })];
     this.grass = bunches.map(([x, z], i) => {
-      const part = this.st.place(plants[i % plants.length]!, 1.18 + N.hash(i) * 1.26, [x, 0, z], { castShadow: true });
+      // Light and shade cross the field in broad bands, and flowers grow in drifts inside them.
+      // One plant of each kind after another would be static at this distance.
+      const u = N.hash(i), sun = N.noise2(x * 0.15 + 3, z * 0.42) + 0.24 * (u - 0.5), drift = N.noise2(x * 0.34 - 5, z * 0.52 + 9);
+      const plant = sun < -0.16 ? (drift > 0.3 ? poppy : u < 0.5 ? wood : leaf) : drift > 0.34 ? marigold : drift < -0.42 ? clover : u < 0.62 ? grass : straw;
+      const part = this.st.place(plant, (z < -13 ? 2.3 : 1.1) + N.hash(i, 5) ** 2 * 1.5, [x, 0, z], { castShadow: true });
       part.rotation.order = 'YXZ';
       return part;
     });

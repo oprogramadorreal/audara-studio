@@ -14,6 +14,8 @@ const s2l = (s: number) => (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.
 const l2s = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 const BYTE_LINEAR = Array.from({ length: 256 }, (_, i) => s2l(i / 255));
 const LIN_CACHE = new Map<string, RGB>();
+/** How bright a colour looks, 0..1. */
+export function luma(c: Col) { const [r, g, b] = lin(c); return Math.pow(0.2126 * r + 0.7152 * g + 0.0722 * b, 1 / 2.2); }
 /** '#rrggbb' → linear RGB (cached). A triplet passes through. */
 export function lin(c: Col): RGB {
   if (typeof c !== 'string') return c;
