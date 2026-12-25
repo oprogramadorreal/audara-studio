@@ -4,6 +4,7 @@ export * from './light';
 export { band, enamel, moulding, paintCabinet, stud, paintMist, paintRays, metal, pool, halo, strip, gleam, reflectedBars, type Reflections, relief, paving, type ReliefOptions, type C2 } from './finish';
 export * from './squirrel';
 export { spriteSpace } from './bend';
+export { breeze, type BreezeOptions, type Wind, type Flex, type SunPath } from './stir';
 export { measureArm, armOf, paceGesture, paceReaches, checkArms, limbKnots, profile, smoothOutline, type ProfileSegment, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
 export * from './props';
 export { paintCloud, paintCloudBank, paintRidge, paintPines, paintCrown, paintLake, paintIsland, paintRock, paintBoulder, firMark, type CloudOptions, type RidgeOptions, type PineOptions, type LakeOptions, type IslandOptions, type RockOptions } from './nature';
@@ -30,7 +31,7 @@ export type { Cord, CordOptions } from './cord';
 export type { Lamp, Face } from './lamp';
 export { DepthStage, Support, walkIn, type XYZ, type View, type Faces, type PlaceOptions } from './depth';
 export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surfacePoint, surfaceView, type P, type Clip, type LiveCell, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source, type LitArt } from './stage';
-export { bake, bakeTiles, Atlas, pack, paintInset, type Illustration, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
+export { bake, bakeTiles, layered, Atlas, pack, paintInset, type Illustration, type Layered, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
 export { lin, hex, css, mixc, mixh, mixs, litBy, gain, airOf, airNight, airKeeps, AIR_KEEPS, type Col, type RGB, type Look } from './color';
 export { Path, cam, camKeys, camLerp, frameRect, zoomThrough, glide, lead, pop, spring, springRest, drag, strike, stagger, bob, sway, drift1, softLimit, trail, ballistic, shake, resample, morph, type Cam, type Strike } from './motion';
 export { StarField, Counter, Flame, drawSun, drawMoon, flare, fadeIn, corner, cablePath, drawCable,

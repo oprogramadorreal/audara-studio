@@ -11,9 +11,10 @@ import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
-import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIVE_PAD, type Art, type ArtOwner } from './art';
+import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIVE_PAD, type Art, type ArtOwner, type Layered } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
+import { breeze, movesOf, setStir, type Wind } from './stir';
 
 /** A point: {x, y} or [x, y], with an optional own depth (d / third element) for lines that recede (each point
  * then fades into the haze by its own depth), and (objects only) a width multiplier w (a road narrowing with
@@ -78,6 +79,8 @@ export interface SpriteOpts extends DrawOpts {
    * half; what lies on the anchor's other side stays as it is. A function of t like everything else:
    * `bend: sway(t, 0.05, 3.7, seed)`. */
   bend?: number;
+  /** true keeps a painting baked with `flex` still (Stage.stir) */
+  still?: boolean;
   /** where the bend starts, 0..1 of the art's height (default the anchor's y): the rim of a pot, a trunk's first fork */
   bendFrom?: number;
   /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): the two that reach it most each
@@ -301,7 +304,7 @@ export class Stage implements ArtOwner {
   private renderer: THREE.WebGLRenderer;
   private fsi = 0; private fri = 0;
   private si = 0; private mi = 0; private ri = 0; private li = 0; private fi = 0; private fli = 0;
-  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture; srcMode: number } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
+  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture; srcMode: number; stirred: boolean } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
   /** the marks waiting in a run that holds landing light (landBatch), nine numbers each: the box on screen (x0, y0,
    * x1, y1), a glow's centre and its sharpness over its radius squared (0: a shape with an edge), the brightest value
    * it draws, and the landed light counted over it so far; `rn` of them, `rfull` when one more did not fit */
@@ -560,6 +563,15 @@ export class Stage implements ArtOwner {
     this.k0.rot = r; this.k0.L = L;
   }
   private sync() { if (this.cam.rot !== this.k0.rot || this.look.L !== this.k0.L) this.prepare(); }
+  private wind: { t: number; blow: Wind } | null = null;
+  private calm?: Wind;
+  /** Set the setting moving. Call it every frame with the time: whatever was baked with `flex` (grass, crowns, a bough)
+   * bends to the wind, and the sun's path moves on the water. Pass a breeze() of your own to share it with a flag, a mill
+   * or a tail. Two shots of one place keep one clock. null stops everything. */
+  stir(t: number | null, wind?: Wind) {
+    this.wind = t === null ? null : { t, blow: wind ?? (this.calm ??= breeze()) };
+    return this;
+  }
   /** Fill the target with one colour (instead of a sky); under a clip, only what the clip keeps. */
   clear(col: Col) {
     if (this.clip) { this.sky({ top: col, bottom: col }); return; }
@@ -792,6 +804,7 @@ export class Stage implements ArtOwner {
       // A pooled material outlives the scene. Bind only while drawing,
       // including when we promote a short batch to a longer one.
       c.b.setTexture(c.tex, c.srcMode);
+      if (!c.stirred) c.b.still();
       try { c.b.flush(this.renderer, this.out); }
       finally { c.b.mat.uniforms.tex!.value = null; }
     }
@@ -804,9 +817,9 @@ export class Stage implements ArtOwner {
     else c.b.flush(this.renderer, this.out);
     this.cur = null;
   }
-  private spriteBatch(tex: THREE.Texture, srcMode: number): SpriteBatch {
+  private spriteBatch(tex: THREE.Texture, srcMode: number, stirred = false): SpriteBatch {
     const c = this.cur;
-    if (c && c.kind === 'sprite' && c.tex === tex && c.srcMode === srcMode) {
+    if (c && c.kind === 'sprite' && c.tex === tex && c.srcMode === srcMode && !stirred && !c.stirred) {
       if (!c.b.full) return c.b;
       if (c.b.capacity === FEW_SPRITES) {
         const big = POOLS.sprites[this.si] ??= new SpriteBatch(1024);
@@ -821,7 +834,7 @@ export class Stage implements ArtOwner {
     // A preview edit can interrupt the previous frame before end().
     // Open each run empty even if it last belonged to another scene.
     b.count = 0;
-    this.cur = { kind: 'sprite', b, tex, srcMode };
+    this.cur = { kind: 'sprite', b, tex, srcMode, stirred };
     return b;
   }
   private shortMarks() {
@@ -946,7 +959,12 @@ export class Stage implements ArtOwner {
 
   // ---- sprites (baked art) -----------------------------------------------------------------------------------
   /** Draw an Art at world (x, y): parallax, rim light, haze, tint/gain, soft focus, silhouette. */
-  sprite(a: Art, x: number, y: number, o: SpriteOpts = {}) {
+  sprite(a: Art | Layered, x: number, y: number, o: SpriteOpts = {}): void {
+    if ('layers' in a) {
+      const at = o.anchor;
+      for (const l of a.layers) this.sprite(l, x, y, at ? { ...o, anchor: [(at[0] * a.w + (l.ox ?? 0)) / l.w, (at[1] * a.h + (l.oy ?? 0)) / l.h] } : o);
+      return;
+    }
     const alpha = o.alpha ?? 1;
     if (alpha <= 0) return;
     const d = o.depth ?? 1, sc = o.scale ?? 1, sx = (o.sx ?? 1) * sc, sy = (o.sy ?? 1) * sc;
@@ -993,6 +1011,10 @@ export class Stage implements ArtOwner {
     }
     if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d, haze: o.haze });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
+    if (a.drift && this.wind && o.still !== true) {
+      const gone = ((a.drift * this.wind.t) / a.w) % 1 * (u1 - u0);
+      u0 -= gone; u1 -= gone;
+    }
     let qx = hx, qy = hy, ox = 0, oy = 0;
     if (o.crop) { // a part: shrink the quad to it, move its centre
       const [c0, c1, c3, c4] = o.crop;
@@ -1002,7 +1024,13 @@ export class Stage implements ArtOwner {
       u0 = nu0; v0 = nv0; u1 = nu1; v1 = nv1;
     }
     const cx = px + ox * c2 - oy * s2, cy = py + ox * s2 + oy * c2;
-    const b = this.spriteBatch(a.tex, a.srcMode), D = b.data, i = b.next(bend);
+    // A drawing that moves by itself is a run of its own. The place of each side carries the wind across it.
+    const moves = this.wind && !path && o.still !== true ? movesOf(a) : null;
+    const b = this.spriteBatch(a.tex, a.srcMode, !!moves), D = b.data, i = b.next(bend);
+    if (moves) {
+      const at = (u: number) => x + (u - axn * a.w) * sx * cr;
+      setStir(b.mat.uniforms, a, moves, this.wind!.blow, this.wind!.t, at(-a.pad), at(a.w + a.pad), Math.sign(sx), Math.sign(sy));
+    }
     D[i] = cx; D[i + 1] = cy;
     D[i + 2] = qx * c2; D[i + 3] = qx * s2;
     D[i + 4] = -qy * s2; D[i + 5] = qy * c2;

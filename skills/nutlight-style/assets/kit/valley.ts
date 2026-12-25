@@ -2,12 +2,13 @@
 // reflected light and the rim on the leaves all share the same sun.
 import { clamp, lerp, mulberry32 } from '../engine/util';
 import type { Rig } from './light';
-import { bake, pack, type Art, type Illustration, type Pt } from './art';
+import { bake, bakeTiles, layered, pack, type Art, type Illustration, type Layered, type Pt } from './art';
 import type { Stage } from './stage';
 import type { Squirrel, SqPose, SqDrawOpts } from './squirrel';
 import { css, mixs } from './color';
 import { pool, type C2 } from './finish';
 import { bakeAt, ell, lgrad, paintDaisy, paintLeaf, paintMeadow, paintWildflowers } from './props';
+import { breeze, type Wind } from './stir';
 import { paintBoulder, paintCloud, paintCrown, paintIsland, paintLake, paintPines, paintRidge } from './nature';
 
 export interface ValleyOptions {
@@ -21,6 +22,7 @@ export interface ValleyOptions {
   /** Height of the peaks in drawing units. */
   relief?: number;
 }
+type Part = 'sky' | 'sun' | 'high' | 'clouds' | 'land';
 
 function lakePlan(w: number, h: number, R: Rig, o: ValleyOptions) {
   const y = h * (o.horizon ?? 0.42),
@@ -34,16 +36,26 @@ function lakePlan(w: number, h: number, R: Rig, o: ValleyOptions) {
 }
 
 /** One bake. Extend the rectangle beyond the shot for a camera pan.
- * Returns the horizon and the light's centre and radius in art units. */
+ * Returns the horizon, the light's centre and radius and its path on the
+ * water in art units. */
 export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOptions = {}) {
-  const k = R.c,
-    seed = o.seed ?? 7,
-    rnd = mulberry32(seed);
-  const { y, water, d, x, r, sy, m, sun } = lakePlan(w, h, R, o);
+  return layers(c, w, h, R, o, ['sky', 'sun', 'high', 'clouds', 'land']);
+}
+// Each layer draws its own random numbers, so painted together or one by one it is the same country.
+function layers(c: C2, w: number, h: number, R: Rig, o: ValleyOptions, parts: readonly Part[]) {
+  const plan = lakePlan(w, h, R, o), { x, y, r, sy, sun, water } = plan;
   c.save();
   c.beginPath();
   c.rect(0, 0, w, h);
   c.clip();
+  for (const part of parts) PAINT[part](c, w, h, R, plan, o.seed ?? 7, o);
+  c.restore();
+  // The path is what sparkles (Stage.stir).
+  return { x, y: sy, r, horizon: y, ...(sun ? { path: { x, y, r: r * 0.92, h: water * 0.86 } } : {}) };
+}
+type Layer = (c: C2, w: number, h: number, R: Rig, plan: ReturnType<typeof lakePlan>, seed: number, o: ValleyOptions) => void;
+const paintValleySky: Layer = (c, w, _h, R, { x, y, r, sy, sun }) => {
+  const k = R.c;
   c.fillStyle = lgrad(c, 0, 0, 0, y, [
     [0, k.skyTop],
     [0.28, mixs(k.skyTop, k.skyMid, 0.23)],
@@ -55,7 +67,13 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
   if (sun) {
     pool(c, x, sy, r * 7.3, r * 4.7, k.sunGlow, 0.72);
     pool(c, x, sy, r * 4.24, r * 2.61, k.waterLit, 0.63);
+    pool(c, x, y, 4.4 * r, 3.68 * r, k.sunEdge, 0.82);
+    pool(c, x, sy, 1.6 * r, 1.6 * r, k.sun, 0.72);
   }
+};
+// The big clouds, near us. They pass in front of the high ones.
+const paintValleyClouds: Layer = (c, w, _h, R, { x, y, d, r, m }, seed) => {
+  const k = R.c, rnd = mulberry32(seed);
   for (let i = 0; i < clamp((w / m) * 0.83, 3, 18); i++) {
     const px = i === 0 ? x + Math.sign(0.5 - d) * m * 1.61 : (i + rnd()) * Math.min(w / 3, m * 1.21),
       py = y - m * (0.62 + 0.41 * rnd());
@@ -88,6 +106,9 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
     });
     c.restore();
   }
+};
+const paintValleyHigh: Layer = (c, w, _h, R, { y, m }, seed) => {
+  const k = R.c, rnd = mulberry32(seed + 501);
   for (let i = 0; i < 67; i++) {
     const px = w * rnd(),
       py = y - (0.1 + 1.13 * rnd()) * m;
@@ -103,9 +124,10 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
     });
     c.restore();
   }
+};
+const paintValleySun: Layer = (c, _w, _h, R, { x, r, sy, sun }) => {
+  const k = R.c;
   if (sun) {
-    pool(c, x, y, 4.4 * r, 3.68 * r, k.sunEdge, 0.82);
-    pool(c, x, sy, 1.6 * r, 1.6 * r, k.sun, 0.72);
     const disc = mixs(k.lampLight, k.leafLit, 0.267);
     c.fillStyle = lgrad(c, x, sy - r, x, sy + r, [
       [0, mixs(disc, k.sunEdge, 0.11)],
@@ -114,20 +136,27 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
     ]);
     c.fill(ell(x, sy, r, r));
   }
+};
+const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed, o) => {
+  const k = R.c, rnd = mulberry32(seed + 907);
   // A valley tapers to the horizon below the light. Change the span
   // and grade of each range so successive peaks don't trace one another.
   for (let i = 0; i < 4; i++) {
     const high = m * [0.72, 0.77, 0.45, 0.32][i]!;
-    const knots: Pt[] = [];
+    // Massifs and passes: a slow swell over the peaks. Peaks all of one height are a saw blade.
+    const massif = 6.28 * rnd(), knots: Pt[] = [];
     let u = 0;
     while (true) {
       const distance = Math.abs(u - d) * w;
-      const size = clamp((distance - r * (i * 0.88 - 0.23)) / (m * (1.14 + 0.38 * i)), 0, 1);
-      const peak = (0.59 + 0.38 * rnd()) * (knots.length % 2 ? 1 : 0.69);
+      // A wide saddle, lowest a little to one side of the light. Two straight slopes would meet in a notch under it.
+      const off = Math.abs((u - d) * w - r * [0.7, -0.9, 0.5, -0.4][i]!);
+      const size = clamp((off - r * (i * 0.6 - 0.1)) / (m * (1.14 + 0.38 * i)), 0, 1) ** 1.45;
+      const swell = 0.5 + 0.5 * Math.sin(((u * w) / m) * 1.24 + massif + 0.9 * Math.sin(((u * w) / m) * 0.53 + i));
+      const peak = (0.55 + 0.42 * rnd()) * (knots.length % 2 ? 1 : 0.62 + 0.2 * rnd()) * (i > 1 ? 1 : 0.5 + 0.5 * swell);
       const hh = peak * size + [0.108, 0.075, 0, 0][i]! * (1 - size);
       knots.push([u, 1 - hh]);
       if (u === 1) break;
-      const step = (m * (0.295 + rnd() * 0.307)) / w;
+      const step = (m * (0.2 + 0.52 * rnd() ** 1.4)) / w;
       u = Math.min(1, u + Math.max(0.01, distance < 2 * r ? Math.min((r * 0.58) / w, step) : step));
     }
     const base = [
@@ -176,10 +205,11 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
         : i % 4 === 1
           ? 0.007 + 0.145 * rnd()
           : 0.309 + 0.292 * rnd();
-    const gap = r * (0.846 + 0.39 * rnd() + 0.159 * t) + reach * inset * 0.87;
+    // Everything on an island stays outside the light that moves (stir.ts's glitter).
+    const gap = r * (1.25 + 0.36 * rnd() + 0.35 * t) + reach * inset * 0.87;
     const center =
       i >= n - 2
-        ? x + side * Math.max(width * 0.52 + 0.91 * r, reach - width * (0.27 + 0.22 * rnd()))
+        ? x + side * Math.max(width * 0.52 + 1.6 * r, reach - width * (0.27 + 0.22 * rnd()))
         : x + side * (gap + width * 0.5 + (i === 0 ? 0.029 * span : 0));
     // Leave room for the shore, wavelets and the outermost trees.
     if (center + width * 0.59 < 0 || center - width * 0.59 > w) continue;
@@ -196,8 +226,38 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
     c.restore();
   }
   c.restore();
-  c.restore();
-  return { x, y: sy, r, horizon: y };
+};
+const PAINT: Record<Part, Layer> = { sky: paintValleySky, sun: paintValleySun, high: paintValleyHigh, clouds: paintValleyClouds, land: paintValleyLand };
+
+/** The same picture as paintValley, in layers: once the stage is stirred (Stage.stir) the clouds drift past the sun, the
+ * high ones slower. Use it like one painting anchored at its centre: st.sprite, or place and panorama on a DepthStage.
+ * `data` is what paintValley returns. */
+export function valley(w: number, h: number, R: Rig, o: ValleyOptions & {
+  res?: number;
+  /** How fast the big clouds go, in drawing units per second (default 11). Negative for the other way. */
+  drift?: number;
+} = {}): Layered {
+  const plan = lakePlan(w, h, R, o), { y, x, r, sy, m, sun } = plan, res = o.res ?? 1, drift = o.drift ?? 11, seed = o.seed ?? 7;
+  // Only glows here. The disc has an edge, so it is painted sharp.
+  const parts: Art[] = [bake(w, y + 2, (c) => { layers(c, w, h, R, o, ['sky']); }, { rim: 0, res: 0.25, pad: 0 })];
+  if (sun) parts.push(bakeAt(2 * r + 4, 2 * r + 4, r + 2 - x, r + 2 - sy, (c) => { layers(c, w, h, R, o, ['sun']); }, { res: Math.max(1, res) }));
+  // Clouds past one side come in at the other. The sheets hang from well above the peaks.
+  const deep = Math.min(y, m * 1.6), top = y - deep;
+  const sheet = (part: Part, speed: number, density: number) => {
+    const art = bakeTiles(w, deep, 1, (c) => {
+      c.translate(0, -top);
+      // A cloud over the seam is on both sides of it.
+      for (const dx of [-w, 0, w]) { c.save(); c.translate(dx, 0); PAINT[part](c, w, h, R, plan, seed, o); c.restore(); }
+    }, { res: density, drift: speed });
+    art.oy = -top;
+    parts.push(art);
+  };
+  sheet('high', drift * 0.42, res * 0.6);
+  sheet('clouds', drift, res * 0.72);
+  // Nothing of the land stands above its highest peak.
+  const t = Math.max(0, y - m * 1.06);
+  parts.push(bakeAt(w, h - t, 0, -t, (c) => layers(c, w, h, R, o, ['land']), { res }));
+  return layered(w, h, parts, { x, y: sy, r, horizon: y });
 }
 
 /** A leafy clump growing up from the origin. Unlike an edge-to-edge
@@ -474,7 +534,9 @@ export interface HillsideOptions {
   /** Backlight from the painted disc. 0 turns it off. */
   sunlight?: number;
   /** Extra wind from −1 to 1 by time and x across the slope. */
-  gust?: (t: number, x: number) => number;
+  gust?: Wind;
+  /** The breeze that is always there: 0 still … 1 fresh (default 0.6). */
+  breeze?: number;
   /** Multiplier for the wildflowers. */
   flowers?: number;
   seed?: number;
@@ -486,7 +548,7 @@ export interface HillsideOptions {
  * Art and can also be placed separately on a DepthStage. */
 export class Hillside {
   readonly tree?: Art;
-  readonly lake?: Art;
+  readonly lake?: Layered;
   /** In stage units. Also the origin for particles crossing the sun. */
   readonly sun?: { x: number; y: number; r: number; horizon: number };
   private glints: { x: number; y: number; w: number; phase: number }[] = [];
@@ -504,7 +566,8 @@ export class Hillside {
   private angle: number;
   private dusk: boolean;
   private sunlight: number;
-  private readonly gust?: HillsideOptions['gust'];
+  /** The wind on this slope by time and x, −1..1. For a kite, a scarf or whatever else it reaches. */
+  readonly wind: Wind;
   private stems: { art: Art; x: number; y: number; scale: number; phase: number; turn: number }[] = [];
   private blades: { x: number; y: number; rot: number; scale: number; phase: number }[] = [];
   constructor(R: Rig, o: HillsideOptions = {}) {
@@ -528,13 +591,13 @@ export class Hillside {
     const nf = o.flowers ?? 1;
     if (!(nf >= 0 && res > 0 && Number.isFinite(nf + res + this.slope + this.y)))
       throw Error('Give the hillside a finite position, slope, positive resolution and nonnegative flower density');
-    this.gust = o.gust;
     this.angle = Math.atan(this.slope);
     this.side = o.tree === 'right' ? -1 : 1;
+    this.wind = breeze({ seed, strength: o.breeze, gust: o.gust });
     if (o.view !== false) {
       const view = { sun: this.side === 1 ? 0.82 : 0.18, horizon: 0.38, radius: 95, seed, relief: 342, ...o.view };
       const plan = lakePlan(2240, 1180, R, view);
-      this.lake = bake(2240, 1180, (c) => paintValley(c, 2240, 1180, R, view), { rim: 0, res: 0.86 * res });
+      this.lake = valley(2240, 1180, R, { ...view, res: 0.86 * res });
       if (plan.sun) {
         this.sun = { x: plan.x - 160, y: plan.sy - 50, r: plan.r, horizon: plan.y - 50 };
         // Keep the live glints inside the open water beneath the sun.
@@ -550,7 +613,7 @@ export class Hillside {
         1130,
         683,
         (c) => paintBough(c, R, 1130, 683, { seed: seed + 5, light: [this.side * R.L[0], R.L[1]] }),
-        { anchor: [0, 0], res: 0.83 * res, rim: 0 }
+        { anchor: [0, 0], res: 0.83 * res, rim: 0, flex: { root: [0, 250], tip: [1130, 120], sway: 13, flutter: 0.3, leaf: 84 } }
       );
     if (o.forest !== false)
       this.ridge = bakeAt(
@@ -684,7 +747,7 @@ export class Hillside {
           lit: straw,
         });
       },
-      { res: 0.75 * res, rim: 0 }
+      { res: 0.75 * res, rim: 0, flex: { root: [0, 190], tip: [0, -190], sway: 17 } }
     );
     this.flowers = bakeAt(
       2490,
@@ -721,7 +784,7 @@ export class Hillside {
           c.restore();
         }
       },
-      { res: 0.94 * res, rim: 0 }
+      { res: 0.94 * res, rim: 0, flex: { root: [0, 300], tip: [0, -76], sway: 24 } }
     );
     const teal = mixs(k.leafTeal, k.plant, 0.09);
     // Paint a few clusters once. Place many along the slope so a
@@ -847,9 +910,6 @@ export class Hillside {
       });
     }
   }
-  private wind(t: number, x: number) {
-    return this.gust ? clamp(this.gust(t, x), -1, 1) : 0;
-  }
   floor(x: number) {
     return this.y + (x - 960) * this.slope;
   }
@@ -885,7 +945,9 @@ export class Hillside {
       view,
     });
   }
+  /** Sets the stage's wind too (Stage.stir). */
   back(st: Stage, t: number) {
+    st.stir(t, this.wind);
     if (this.lake)
       st.sprite(this.lake, 960, 540, { depth: 5.28, haze: 0, tint: this.dusk ? [1.218, 1.027, 0.976] : undefined });
     if (this.sun) {
@@ -916,7 +978,7 @@ export class Hillside {
         haze: 0,
         sx: 1.07 * this.side,
         sy: 1.13,
-        bend: 0.009 * Math.sin(t * 1.48) - 0.023 * this.wind(t, 960 - 812 * this.side),
+        bend: -0.024 * this.wind(t, 960 - 812 * this.side),
       });
     st.sprite(this.turf, 960, this.y, { rot: this.angle, tint: this.dusk ? [1.2, 0.99, 0.62] : undefined });
   }
@@ -924,8 +986,7 @@ export class Hillside {
     st.sprite(this.flowers, 960, this.y - 24, { rot: this.angle, tint: this.dusk ? [1.281, 0.985, 0.401] : undefined });
     const tint: [number, number, number] | undefined = this.dusk ? [1.21, 0.928, 0.594] : undefined;
     for (const f of this.stems) {
-      const sway =
-        0.068 * Math.sin(t * 2.17 + f.phase) + 0.092 * Math.sin(t * 2.7 - f.x * 0.007) + 0.258 * this.wind(t, f.x);
+      const sway = 0.3 * this.wind(t - 0.08, f.x) + 0.03 * Math.sin(t * 2.9 + f.phase);
       st.sprite(f.art, f.x, f.y, { scale: f.scale, rot: f.turn + sway * 0.42, bend: sway, depth: 0.88, tint });
     }
     const xNear = 960 - this.side * 936;
@@ -935,7 +996,7 @@ export class Hillside {
       scale: 0.793,
       tint: this.dusk ? [1.142, 0.926, 0.576] : undefined,
       rot: this.angle + 0.036 * this.side,
-      bend: 0.037 * Math.cos(t * 1.15) + 0.13 * this.wind(t, xNear),
+      bend: 0.17 * this.wind(t, xNear),
     });
     st.sprite(this.spray, xNear + 123 * this.side, yNear + 159, {
       depth: 0.86,
@@ -943,19 +1004,19 @@ export class Hillside {
       tint: this.dusk ? [1.18, 0.962, 0.621] : undefined,
       rot: this.angle + 0.152 * this.side,
       sx: -this.side,
-      bend: 0.065 * Math.sin(t * 0.83) + 0.162 * this.wind(t, xNear + 123 * this.side),
+      bend: 0.2 * this.wind(t - 0.1, xNear + 123 * this.side),
     });
     st.sprite(this.leaves, xNear + 12 * this.side, yNear + 289, {
       depth: 0.849,
       scale: 1.078,
       sx: this.side,
-      bend: 0.031 * Math.cos(t * 1.6) + 0.088 * this.wind(t, xNear + 12 * this.side),
+      bend: 0.12 * this.wind(t - 0.17, xNear + 12 * this.side),
       rot: this.angle - 0.13 * this.side,
     });
     st.sprite(this.spray, xNear + 337 * this.side, yNear + 258, {
       depth: 0.844,
       scale: 0.768,
-      bend: 0.089 * Math.cos(t * 1.79) + 0.128 * this.wind(t, xNear + 337 * this.side),
+      bend: 0.2 * this.wind(t - 0.06, xNear + 337 * this.side),
       rot: this.angle + 0.368 * this.side,
     });
     if (this.stone)
@@ -965,7 +1026,7 @@ export class Hillside {
       st.sprite(j % 4 ? this.leaves : this.spray, b.x, b.y, {
         scale: b.scale,
         rot: b.rot,
-        bend: 0.071 * Math.cos(t * 1.72 + b.phase) + 0.156 * this.wind(t, b.x),
+        bend: 0.19 * this.wind(t - 0.12, b.x) + 0.024 * Math.cos(t * 2.3 + b.phase),
         gain: 0.789,
         tint: this.dusk ? [0.839, 1.09, 1.178] : undefined,
         depth: 0.76,

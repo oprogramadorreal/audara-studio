@@ -29,7 +29,7 @@ export default class Library extends Scene {
   // Include the outer leaves and leave room for the tail.
   leaves = new N.Solid([-1.89, 0, .34], [.27, 1.91, .74])
   path = N.Solid.route([-2.37, -1.7], [2.42, .94], [this.leaves], { radius: 1.16, bend: 1.11 })
-  lake = N.bake(1320, 720, c => N.paintValley(c, 1320, 720, N.rig('golden'), { sun: .55, radius: 48 }))
+  lake = N.valley(1320, 720, N.rig('golden'), { sun: .55, radius: 48 })
   window = this.st.place(this.lake, 17, [0, 1.9, -10], { facing: 'fixed', backdrop: true })
   sun = this.st.socket(this.window, [this.lake.data.x - 660, this.lake.data.y - 360])
 
@@ -69,7 +69,7 @@ export default class Library extends Scene {
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const { st, card, reader } = this, t = f.lt
     const k = N.smootherstep(0, 5.8, t)
-    st.begin(out)
+    st.begin(out).stir(t)
     st.arc(
       { from: [-.5, 1.74, 5.52], at: [-1.59, 1.04, -1] },
       { from: [2.35, 1.14, 5.89], at: [2.11, 1.04, 0], fov: 33 }, k)

@@ -2,7 +2,7 @@
 // scene's fields or init()) and live draws (every frame, on the Stage) that every location uses — foliage and clouds,
 // screens with illuminated code that types, a router, the glowing cable and conduits with their data packets, lamps
 // with cones of light, plants, frames, a chair, a mug. Colours come from the rig (R.c.*), never typed here.
-import { bake, polyPath, smooth, rr, type Art, type Pt } from './art';
+import { bake, polyPath, smooth, rr, type Art, type BakeOpts, type Pt } from './art';
 import { airNight, css, gain, lin, luma, mixs, type Col } from './color';
 import { Path } from './motion';
 import type { Stage, DrawOpts } from './stage';
@@ -407,9 +407,9 @@ export function paintBushes(c: C2, w: number, h: number, top: number, o: BushOpt
  * width or lean. The blades fan from the tuft's root, most hooking toward `wind` (1 right, −1 left). Four
  * flat tones: the dark gaps beside some tufts, the grass in shade, the grass, and its lit tips on about one blade in
  * three. Small round daisies stand over it on thin stems (`flowers`: how many; 0 none), petals in two tones round a
- * warm heart, one in three half behind a blade; at night they take the night's colour. The foot fades out over the
- * strip's lowest tenth (a short step, so the strip ends in grass and not in a smear), and it sits on the ground it is
- * drawn on without a ruled edge. Bake a strip or two and let
+ * warm heart, one in three half behind a blade; at night they take the night's colour. A long strip fades
+ * out over its lowest tenth (a short step, so it ends in grass and not in a smear). A short clump, up to about four
+ * times as wide as it is high, has a round foot of its own. Neither meets the ground in a ruled edge. Bake a strip or two and let
  * them stir (st.sprite's `bend`).
  */
 export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; flowers?: number; base?: string; lit?: string; petal?: string; heart?: string; light?: Pt; body?: number; wind?: 1 | -1 } = {}) {
@@ -432,10 +432,16 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     for (const q of mounds) { const t = (x - q.x) / q.r; if (t > -1 && t < 1) m = Math.max(m, q.a * Math.pow(1 - t * t, 0.8)); }
     return h * bodyK * m;
   };
+  // Where it meets the ground. A clump on its own is round there too, lowest in the middle. A long strip runs on.
+  const alone = 1 - smoothstep(3.4, 5, w / h), uneven = (o.seed ?? 4) * 1.7;
+  const foot = (x: number) => h - h * alone * (0.03 + 0.12 * Math.abs((2 * x) / w - 1) ** 2.6 + 0.014 * (1 + Math.sin((x * 17) / w + uneven)) + 0.008 * (1 + Math.sin((x * 41) / w - uneven)));
   // Sample once. A tuft may span a notch between mounds. Give each
   // blade its own foot on the same outline painted below.
   const steps = Math.max(1, Math.ceil(w / 3));
-  const crest = Float32Array.from({ length: steps + 1 }, (_, i) => h - hgt(i * w / steps) * smootherstep(0, .071, Math.min(i, steps - i) / steps));
+  const crest = Float32Array.from({ length: steps + 1 }, (_, i) => {
+    const x = i * w / steps, end = smootherstep(0, .071, Math.min(i, steps - i) / steps);
+    return Math.min(h - hgt(x) * end, foot(x) - 0.13 * h * alone * Math.sqrt(end));
+  });
   const top = (x: number) => {
     const u = clamp(x / w) * steps, i = Math.min(Math.floor(u), steps - 1);
     return lerp(crest[i]!, crest[i + 1]!, u - i);
@@ -450,8 +456,8 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     // its crest; `tip` paints its upper part in the lit tone (a flat step, not a fade)
     const blade = (x: number, y0: number, len: number, lean: number, wid: number, col: string, tip: string | null, hook = 1) => {
       const ground = top(x);
-      if (ground > h - Math.max(5, .078 * h)) return;
-      y0 = Math.min(h - 2, Math.max(ground + 1, y0));
+      if (ground > foot(x) - Math.max(5, .078 * h)) return;
+      y0 = Math.min(foot(x) - 2, Math.max(ground + 1, y0));
       if (y0 < 4) return;
       const fit = Math.min(1, (y0 - 2) / len);
       lean *= fit; len *= fit;
@@ -472,6 +478,21 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     const fade = () => {
       const fy = h - Math.max(6, h * 0.11);
       c.save(); c.globalCompositeOperation = 'destination-out';
+      if (alone > 0) {
+        const under: Pt[] = [[w, h + 1], [0, h + 1]];
+        for (let i = 0; i <= steps; i++) under.push([(w * i) / steps, foot((w * i) / steps)]);
+        c.fillStyle = '#000'; c.fill(polyPath(under)); c.restore();
+        // short blades hang over the edge, so it is grass and not a cut
+        const low = mulberry32(83 + (o.seed ?? 4));
+        for (let x = w * 0.03; x < w * 0.97; x += h * (0.025 + 0.085 * low())) {
+          const y = foot(x), out = (x / w - 0.5) * 0.12 * h + (low() - 0.5) * 0.09 * h, drop = 0.024 * h * low(), wid = h * (0.01 + 0.009 * low());
+          if (y - top(x) < h * 0.06) continue;
+          c.fillStyle = mixs(deep, cool, 0.3 * low());
+          c.beginPath(); c.moveTo(x - wid, y - 0.05 * h); c.quadraticCurveTo(x + out * 0.35 - wid, y - 0.01 * h, x + out, y + drop);
+          c.quadraticCurveTo(x + out * 0.35 + wid, y - 0.02 * h, x + wid, y - 0.05 * h); c.fill();
+        }
+        return;
+      }
       c.fillStyle = lgrad(c, 0, fy, 0, h - 1, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.5)'], [1, 'rgba(0,0,0,1)']]); c.fillRect(0, fy, w, h - fy);
       c.restore();
     };
@@ -480,7 +501,7 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     const frnd = mulberry32((o.seed ?? 4) * 7919 + 13);
     for (let i = 0; i < nf; i++) {
       const x = ((i + 0.2 + 0.6 * frnd()) / nf) * w, r = h * (.026 + .066 * frnd() ** 1.5), y = Math.max(r + 3, top(x) + h * (0.1 - 0.4 * frnd())), sx = (frnd() - 0.5) * 10, bx = (frnd() - 0.5) * 8, a0 = frnd() * TAU, np = 6 + Math.floor(frnd() * 3);
-      if (x < r * 1.6 + w * 0.05 || x > w - r * 1.6 - w * 0.05) continue;
+      if (x < r * 1.6 + w * 0.05 || x > w - r * 1.6 - w * 0.05 || foot(x + sx) - top(x + sx) < h * 0.12) continue;
       flowers.push({ x, y, r, sx, bx, a0, np });
     }
     // a fringe of short blades all along the body's top, in its own tones, so its outline is grass
@@ -494,18 +515,18 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     for (const q of mounds) tufts.push({ x: q.x + (rnd() - 0.5) * q.r * 0.5, depth: 0 });
     for (let i = 0, m = Math.round(n / 2.6); i < m; i++) tufts.push({ x: rnd() * w, depth: i % 3 === 0 ? 0 : 0.12 + 0.7 * rnd() });
     tufts.sort((a, b) => a.depth - b.depth);
-    let stems = false, foot = false;
+    let stems = false, footed = false;
     for (const tf of tufts) {
       if (!stems && tf.depth > 0.3) { // the flowers' stems stand in the middle of the grass, behind its front tufts
         stems = true; c.fillStyle = dim;
         for (const f of flowers) limb(c, f.x + f.sx, top(f.x) + h * 0.28, f.x + f.bx, (top(f.x) + h * 0.28 + f.y) / 2, f.x, f.y, 2.6, 1.4);
       }
-      if (!foot && tf.depth > 0.5) { foot = true; fade(); }
-      const cx = tf.x, t = top(cx), e = ends(cx), y0 = Math.min(h - 3, t + tf.depth * (h - t) + (tf.depth ? 0 : 2));
+      if (!footed && tf.depth > 0.5) { footed = true; fade(); }
+      const cx = tf.x, t = top(cx), e = ends(cx), y0 = Math.min(foot(cx) - 3, t + tf.depth * (h - t) + (tf.depth ? 0 : 2));
       const tl = h * (.074 + .21 * rnd() ** 2 + .073 * rnd()) * (0.4 + 0.6 * e) * (tf.depth ? 0.9 : 1.1), sp = tl * (0.5 + 0.7 * rnd()), sway = side * (.07 + .54 * rnd());
-      if (h - t < h * 0.06) continue; // (no tuft where the body has run out)
+      if (foot(cx) - t < h * 0.06) continue; // (no tuft where the body has run out)
       if (tf.depth > 0 && rnd() < 0.6 && cx - tl > w * 0.06 && cx + tl < w * 0.94) {
-        c.fillStyle = deep;
+        c.fillStyle = lgrad(c, 0, y0 - tl * 0.42, 0, y0 + 2, [[0, deep], [0.45, css(deep, 0.8)], [1, css(deep, 0)]]);
         c.beginPath(); c.moveTo(cx - side * tl * 0.62, y0 + 2); c.quadraticCurveTo(cx - side * tl * 0.34, y0 - tl * 0.16, cx - side * tl * 0.16, y0 - tl * 0.42);
         c.quadraticCurveTo(cx - side * tl * 0.04, y0 - tl * 0.14, cx + side * tl * 0.14, y0 + 2); c.closePath(); c.fill();
       }
@@ -532,15 +553,15 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     for (let i = 0; i < n / 3; i++) {
       const x = (i + nearRow()) * 3 * w / n;
       if (x < w * .07 || x > w * .93) continue;
-      const y = lerp(top(x), h, .55 + .29 * nearRow());
+      const y = lerp(top(x), foot(x), .55 + .29 * nearRow());
       const r = (.062 + .135 * nearRow()) * h;
       const lean = side * r * (.21 + .74 * nearRow());
       const hue = mixs(deep, cool, nearRow());
-      for (let j = 0; j < 4; j++) {
-        const px = x + (j - 2) * r * .15, len = r * (.66 + .44 * nearRow());
-        const dx = lean + (j - 2) * .24 * r;
+      for (let j = 0; j < 5; j++) {
+        const u = (j - 2) / 2, px = x + u * r * .4 * (.7 + .6 * nearRow()), len = r * (1.12 - .34 * Math.abs(u)) * (.62 + .46 * nearRow());
+        const dx = lean * (.6 + .5 * nearRow()) + u * .34 * r;
         if (px < r * .18 || px + dx < 2 || px > w - r * .18 || px + dx > w - 2) continue;
-        blade(px, y, len, dx, .13 * len, hue, nearRow() < .18 ? mixs(cool, lit, .31) : null);
+        blade(px, y + u * u * r * .06, len, dx, .072 * len + .5, hue, nearRow() < .18 ? mixs(cool, lit, .31) : null);
       }
     }
     const nt = R.night, petal = mixs(mixs(o.petal ?? k.paper, R.hex.fill, 0.34 * nt), base, 0.2 * nt), pShade = mixs(petal, base, 0.34), heart = mixs(o.heart ?? k.led, base, 0.22 * nt);
@@ -549,7 +570,7 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
       // One blade across the stem, leaving a clean flower silhouette.
       if (i % 3 === 1) blade(f.x - side * f.r, Math.max(f.y + f.r * 2.3, top(f.x)+2), f.r * 1.74, side * f.r * .59, 1.4 + f.r * .12, mid, tipC);
     }
-    if (!foot) fade();
+    if (!footed) fade();
   });
 }
 // Overlapping petals, tipped around the centre. Used both in the meadow
@@ -2202,8 +2223,8 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
 }
 
 /** Bake helper: an art whose origin (0, 0) is placed at (ox, oy) of a w × h canvas. */
-export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number, paint: (c: C2) => T, o: { res?: number; rim?: number; pad?: number; defocus?: number } = {}): Art {
-  return bake(w, h, paint, { origin: [ox, oy], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4, defocus: o.defocus });
+export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number, paint: (c: C2) => T, o: Pick<BakeOpts, 'res' | 'rim' | 'pad' | 'flex'> & { defocus?: number } = {}): Art {
+  return bake(w, h, paint, { origin: [ox, oy], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4, defocus: o.defocus, flex: o.flex });
 }
 export { lin };
 

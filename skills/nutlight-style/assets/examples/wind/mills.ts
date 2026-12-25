@@ -55,16 +55,15 @@ function tower(): N.Illustration {
     { anchor: [0.5, 530 / 531] },
   ];
 }
-// A gust reaches each plant and mill according to its position in the field.
-function windTime(t: number, p: THREE.Vector3) {
-  return t - 0.158 * p.x + 0.063 * p.z;
-}
+// A breeze crosses the field, then the gust that turned the toy. It reaches each plant and mill by its place.
+const arrive = (t: number, x: number) => t - 0.14 * x;
+const wind = N.breeze({ span: 15, seed: 19, gust: (t, x) => 0.62 * N.window01(arrive(t, x), 4.47, 5.94, 0.642, 0.8) });
 function field() {
   const tuft = (seed: number, n: number, base: string, petal?: string): N.Illustration => [
-    388,
-    207,
+    364,
+    188,
     (c) => {
-      c.translate(194, 198);
+      c.translate(182, 182);
       c.save();
       c.translate(-181, -137);
       N.paintMeadow(c, 362, 139, sky, {
@@ -78,7 +77,7 @@ function field() {
       c.restore();
       if (n) N.paintWildflowers(c, sky, 330, 176, { n, petal, seed, size: 0.52 });
     },
-    { anchor: [0.5, 198 / 207] },
+    { anchor: [0.5, 182 / 188], flex: { root: [0, 182], tip: [0, 32], sway: 27, leaf: 44 } },
   ];
   return N.pack(
     {
@@ -94,16 +93,14 @@ function field() {
       leaf: tuft(28, 0, k.fieldShade),
       poppy: tuft(44, 5, N.mixs(k.leafTeal, k.fieldShade, 0.5), N.FUR.coral.light),
     },
-    1.12
+    1.06
   );
 }
 
 export default class Mills extends Scene {
   override handlesTransition = true;
   st = new N.DepthStage(this.ctx, sky);
-  valley = N.bake(3248, 1232, (c) =>
-    N.paintValley(c, 3248, 1232, sky, { seed: 19, sun: 0.642, radius: 98, relief: 417, horizon: 0.524 })
-  );
+  valley = N.valley(3248, 1232, sky, { seed: 19, sun: 0.642, radius: 98, relief: 417, horizon: 0.524 });
   sheet = field();
   mills = (
     [
@@ -124,7 +121,6 @@ export default class Mills extends Scene {
     pin.translateZ(0.01 * s);
     return { base, rotor, pin, rate: i ? 0.77 + 0.46 * N.hash(i) : 1 };
   });
-  grass: ReturnType<N.DepthStage['place']>[] = [];
   override init() {
     const ground = N.bake(512, 384, (c) => {
       c.fillStyle = N.lgrad(c, 0, 0, 0, 384, [
@@ -141,17 +137,15 @@ export default class Mills extends Scene {
     const { clover, wood, grass, straw, marigold, leaf, poppy } = this.sheet;
     // A few big ones carry the field on to the water.
     const bunches = [...N.scatter(550, 700, -11, -13, 22, 21, { radius: 0.312, avoid }), ...N.scatter(64, 41, -17, -19, 34, 5.6, { radius: 0.66 })];
-    this.grass = bunches.map(([x, z], i) => {
+    const beds = bunches.map(([x, z], i) => {
       // Light and shade cross the field in broad bands, and flowers grow in drifts inside them.
       // One plant of each kind after another would be static at this distance.
       const u = N.hash(i), sun = N.noise2(x * 0.15 + 3, z * 0.42) + 0.24 * (u - 0.5), drift = N.noise2(x * 0.34 - 5, z * 0.52 + 9);
       const plant = sun < -0.16 ? (drift > 0.3 ? poppy : u < 0.5 ? wood : leaf) : drift > 0.34 ? marigold : drift < -0.42 ? clover : u < 0.62 ? grass : straw;
-      const part = this.st.place(plant, (z < -13 ? 2.3 : 1.1) + N.hash(i, 5) ** 2 * 1.5, [x, 0, z], { castShadow: true });
-      part.rotation.order = 'YXZ';
-      return part;
+      return this.st.place(plant, (z < -13 ? 2.3 : 1.1) + N.hash(i, 5) ** 2 * 1.5, [x, 0, z], { castShadow: true });
     });
-    // One atlas, one batch. The individual transforms and the shadows still move.
-    this.st.batch([...this.grass, ...this.mills.flatMap(({ base, rotor, pin }) => [base, rotor, pin])]);
+    // One atlas, one batch.
+    this.st.batch([...beds, ...this.mills.flatMap(({ base, rotor, pin }) => [base, rotor, pin])]);
     this.st.place(this.valley, 84, [0, 2, -31], { backdrop: true, facing: 'fixed' });
     for (const { base } of this.mills) this.st.footprint(base, base.scale.x * 1.16, base.scale.x * 0.52);
     this.st.shadows([0, 0, -3], 24, { direction: [5, 5, -3], opacity: 0.44 });
@@ -167,7 +161,7 @@ export default class Mills extends Scene {
     // The first mill continues the toy's rotation. In the world +Y is up, so reverse the sign.
     const angle = spin(t);
     for (const [i, { rotor, rate }] of this.mills.entries()) {
-      const gust = N.smootherstep(4.44, 6.24, windTime(t, rotor.position));
+      const { x, z } = rotor.position, gust = N.smootherstep(4.44, 6.24, arrive(t, x - z / 2));
       rotor.rotation.z = -(angle + 1.711 * gust) * rate - i * 2;
     }
     return focus;
@@ -175,13 +169,9 @@ export default class Mills extends Scene {
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st,
       t = f.lt + start;
-    st.begin(out);
+    st.begin(out).stir(t, wind);
     st.sky();
     const focus = this.action(t, f.tin);
-    for (const part of this.grass) {
-      const h = windTime(t, part.position);
-      part.rotation.z = 0.104 * Math.sin(4 * h - part.position.x) - 0.38 * N.window01(h, 4.47, 5.94, 0.642, 0.8);
-    }
     st.show();
     N.worldUnder(st, f, { kind: 'match', focus, feather: 16 });
     return st.end();

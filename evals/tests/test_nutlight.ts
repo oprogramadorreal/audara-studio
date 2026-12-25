@@ -3481,7 +3481,7 @@ if (project) {
   card.dispose();
   assert.equal(parent.children.length, 0);
   assert.equal(freed,1);
-  for (const f of ['mirror.ts','lamp.ts','cord.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
+  for (const f of ['mirror.ts','lamp.ts','cord.ts','stir.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
@@ -3754,6 +3754,57 @@ if (project) {
     assert.throws(()=>stage.exposedEdges(round),/placed/);
     stage.world.remove(rail);
     stage.view([0,1,6],[0,1,0]);
+  }
+  // One wind moves everything in a setting. It is a plain function, so
+  // a flag can read it anywhere, in any order, and gets the same push.
+  {
+    const { breeze, movesOf }=await import(path.join(dir,'kit/stir.ts'));
+    const blow=breeze({seed:3}), west=breeze({seed:3,toward:-1});
+    let widest=0;
+    for(let i=0;i<4000;i++) {
+      const t=i/60, x=(i*97)%1920, push=blow(t,x);
+      assert.equal(push,blow(t,x));
+      close(west(t,-x),-push);
+      assert.ok(Math.abs(blow(t+1/60,x)-push)<.05 && Math.abs(blow(t,x+4)-push)<.04);
+      widest=Math.max(widest,Math.abs(push));
+    }
+    assert.ok(widest>.3 && widest<=1);
+    assert.equal(breeze({strength:0,gust:(t: number)=>t})(.4,90),.4);
+    assert.equal(breeze({gust:()=>3})(1,0),1);
+    assert.throws(()=>breeze({span:0}),/span/);
+    // The roots stay. The tips travel `sway` across the stem, to the
+    // side the wind blows. Off-centre origin, leaning stem.
+    const tuft={...art,ox:90,oy:140,flex:{root:[0,0],tip:[30,-130],sway:17}};
+    const {give}=movesOf(tuft), w=tuft.w+2*tuft.pad, h=tuft.h+2*tuft.pad;
+    const height=(x: number,y: number)=>((x+90+tuft.pad)/w-give.root[0])*give.ramp[0]+((y+140+tuft.pad)/h-give.root[1])*give.ramp[1];
+    close(height(0,0),0); close(height(30,-130),1); close(height(15,-65),.5);
+    const dx=give.shift[0]*w, dy=give.shift[1]*h;
+    close(Math.hypot(dx,dy),17); close(30*dx-130*dy,0); assert.ok(dx>0);
+    assert.equal(movesOf(art),null);
+    assert.throws(()=>movesOf({...tuft,flex:{root:[1,1],tip:[1,1],sway:4}}),/tips/);
+  }
+  // A picture in layers measures like one painting, and each layer covers
+  // its own part of it, flat or wrapped round the camera.
+  {
+    const whole={...art,ax:.5,ay:.5,ox:0,oy:0};
+    const behind={...art,w:160,h:90,ox:-20,oy:-10,ax:.5,ay:65/90};
+    const picture={w:200,h:150,layers:[behind,whole]};
+    const flat=stage.place(picture,10,[1,2,-30],{backdrop:true}), one=stage.place(whole,10,[1,2,-30],{backdrop:true});
+    close(stage.coverScale(flat),stage.coverScale(one));
+    close(stage.socket(flat,[31,17]).distanceTo(stage.socket(one,[31,17])),0);
+    const layer=flat.children[0]!;
+    assert.ok(layer.renderOrder<flat.renderOrder);
+    flat.updateWorldMatrix(true,true);
+    // the back layer's own top left corner, past the padding
+    const corner=new T.Vector3(-behind.ax,behind.ay*90/160,0).applyMatrix4(layer.matrixWorld);
+    close(corner.x,1-5+20/20); close(corner.y,2+7.5/2-10/20);
+    const sky=stage.panorama(picture,160,{level:.4}), arc=160*Math.PI/180;
+    const v=(sky.children[0] as InstanceType<typeof T.Mesh>).geometry.getAttribute('position');
+    close(Math.atan2(v.getX(0),-v.getZ(0)),(20/200-.5)*arc);
+    close(v.getY(0),(.4-10/150)*arc*150/200);
+    close(stage.coverScale(sky),stage.coverScale(stage.panorama(whole,160,{level:.4})));
+    assert.throws(()=>stage.panorama(picture,360),/layers/);
+    stage.world.remove(flat,one);
   }
   assert.equal(tower.geometry,flag.geometry);
   assert.equal(tower.material,flag.material);

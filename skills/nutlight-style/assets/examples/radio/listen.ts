@@ -27,9 +27,7 @@ export default class Receiver extends Scene {
     st.mirror(this.card, floor, { opacity: 0.32, fade: 0.62 });
     st.footprint(this.card.mesh, 2.47, 0.73);
     st.shadows([0, 0, 0], 7, { direction: [0.69, 0.43, -1], opacity: 0.55 });
-    const sky = N.bake(2500, 930, (c) =>
-      N.paintValley(c, 2500, 930, N.rig('golden'), { sun: 0.721, radius: 42, horizon: 0.304, relief: 186 })
-    );
+    const sky = N.valley(2500, 930, N.rig('golden'), { sun: 0.721, radius: 42, horizon: 0.304, relief: 186 });
     st.place(sky, 41, [0, -1.35, -12], { facing: 'fixed', backdrop: true });
     const base = N.bake(
       1800,
@@ -128,7 +126,7 @@ export default class Receiver extends Scene {
     const st = this.st,
       t = f.lt,
       k = N.smootherstep(0.11, 5.49, t);
-    st.begin(out);
+    st.begin(out).stir(t);
     st.view([-1.75 + 3 * k, 1.74 - 0.44 * k, 5.35 - 0.73 * k], [0.36 - 0.73 * k, 1.024, 0], 32);
     st.air(6.2, 18);
     let tip!: N.Pt;

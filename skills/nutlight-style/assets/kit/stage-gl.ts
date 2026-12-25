@@ -16,6 +16,7 @@ import { SPRITE_ROWS } from './bend';
 export { SPRITE_ROWS };
 import { GLSL_COMMON } from '../engine/glsl/common';
 import { W, H, rtScale } from '../engine/gl';
+import { SPRITE_STIR, stirUniforms } from './stir';
 
 /** A sprite's haze as its instance carries it (one float): the haze (0..1), the share of the look's AIR_KEEPS a light
  * at the sprite's depth keeps (0..1, in hundredths), and in its sign whether the art is matte. */
@@ -205,6 +206,9 @@ in vec4 vLit; in vec4 vLitC; in vec4 vLitR; in vec4 vMit; in vec4 vMitC; in vec4
 uniform sampler2D tex; uniform int srcMode; uniform vec3 hazeTop; uniform vec3 hazeBot; uniform float invH; uniform vec3 airK;
 out vec4 fragColor;
 ${CLIP_GLSL}
+${SPRITE_STIR}
+// Where this pixel reads the paint: its own place, or the one the wind or the water moved here (stir.ts).
+vec2 UV;
 // A light in the scene on this art, in this one composite (its coverage stays the art's). Close round the light (L.w of
 // its reach, at full strength in the inner third: the paw on the key, not the arm) the surface turns to its colour at
 // about its own value, less on pale surfaces: warm fur goes clearly teal under a cyan key (a part-way mix of opposites
@@ -237,9 +241,9 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
   } else c = mix(c, toward, Aw);
   if (LR.z > 0.0) {
     float e1 = exp2(bias), e2 = exp2(bias + 2.5);
-    float a3 = textureGrad(tex, clamp(vUV + LR.xy, vBox.xy, vBox.zw), gx * e1, gy * e1).a;
-    float b1 = textureGrad(tex, clamp(vUV - LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
-    float b2 = textureGrad(tex, clamp(vUV + LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
+    float a3 = textureGrad(tex, clamp(UV + LR.xy, vBox.xy, vBox.zw), gx * e1, gy * e1).a;
+    float b1 = textureGrad(tex, clamp(UV - LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
+    float b2 = textureGrad(tex, clamp(UV + LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
     float facing = sat((b1 - b2) * 2.5);
     // (a crisp line as wide as the tap, and inside it a soft skirt from the blurred tap half again as far, never more
     // than half a mix and gone by the skirt's inner side; half as much on a near-black surface, which takes a glint,
@@ -279,16 +283,17 @@ void main() {
   float bias = vFx.z;
   // both taps before any branch or discard: implicit derivatives need the whole 2x2 quad (the light's taps below take
   // these gradients explicitly)
-  vec2 gx = dFdx(vUV), gy = dFdy(vUV);
-  vec4 s = texture(tex, vUV, bias);
-  float a2 = texture(tex, clamp(vUV + vRim, vBox.xy, vBox.zw), bias).a;
+  UV = stirNow.x + stirPath.z > 0.0 ? clamp(stir(vUV), vBox.xy, vBox.zw) : vUV;
+  vec2 gx = dFdx(UV), gy = dFdy(UV);
+  vec4 s = texture(tex, UV, bias);
+  float a2 = texture(tex, clamp(UV + vRim, vBox.xy, vBox.zw), bias).a;
   float a = s.a;
   if (a < 0.0015) discard;
   vec3 ink = s.rgb / a;
   if (srcMode == 0 && a < 0.3) {
     // A browser dithers its gradients by one step of a byte. Where the paint is nearly clear that step is a large part
     // of its colour, and dividing by the alpha turns it into a grid of dots. Take the colour from a few texels round.
-    vec4 wide = textureGrad(tex, vUV, gx * 5.0, gy * 5.0);
+    vec4 wide = textureGrad(tex, UV, gx * 5.0, gy * 5.0);
     ink = mix(wide.rgb / max(wide.a, 0.0015), ink, smoothstep(0.1, 0.3, a));
   }
   vec3 c = srcMode == 0 ? toLinear(ink) : s.rgb;
@@ -334,7 +339,7 @@ export class SpriteBatch extends InstBatch {
     super(SPRITE_STRIDE, capacity,
       [['iC', 2], ['iAx', 2], ['iAy', 2], ['iUV', 4], ['iCol', 4], ['iFx', 4], ['iRim', 4], ['iRimC', 4], ['iClip', 4], ['iLit', 4], ['iLitC', 4], ['iLitR', 4], ['iMit', 4], ['iMitC', 4], ['iMitR', 4]],
       SPRITE_VERT, SPRITE_FRAG,
-      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, airK: { value: new THREE.Vector3() }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
+      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, airK: { value: new THREE.Vector3() }, ...stirUniforms(), invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
       SPRITE_ROWS);
   }
   override next(bend = 0) {
@@ -345,6 +350,8 @@ export class SpriteBatch extends InstBatch {
     return super.next();
   }
   setTexture(tex: THREE.Texture, srcMode: number) { this.mat.uniforms.tex!.value = tex; this.mat.uniforms.srcMode!.value = srcMode; }
+  /** Nothing in this run moves by itself. A pooled batch may have drawn a meadow last. */
+  still() { this.mat.uniforms.stirNow!.value.x = 0; this.mat.uniforms.stirPath!.value.z = 0; }
   /** The air's colour at the frame's top and at its bottom (h: the frame's height); how much of the haze a light keeps
    * off (0: lights fade with the rest), how dark the air is (0 sunlit: added light takes the air's colour too … 1
    * dark: the air only thins it), and how far the farthest things' air leans to the bottom colour at any height. */

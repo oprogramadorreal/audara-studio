@@ -57,12 +57,7 @@ export default class Tram extends Scene {
   brake = this.st.lamp(k.warmLight, S * 319);
   driver = this.card.actor({ ...N.CAST.amber, creamCheeks: 0.52, tuft: true, darkTip: 'roll' });
   sky = this.st.panorama(
-    N.bake(
-      2232,
-      1154,
-      (c) => N.paintValley(c, 2232, 1154, R, { sun: 0.661, radius: 72, seed: 9, horizon: 0.46, relief: 324, islands: 6 }),
-      { res: 1.01 }
-    ),
+    N.valley(2232, 1154, R, { sun: 0.661, radius: 72, seed: 9, horizon: 0.46, relief: 324, islands: 6, res: 1.01 }),
     105,
     { level: 0.46 }
   );
@@ -225,7 +220,7 @@ export default class Tram extends Scene {
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const { st, card, driver } = this;
-    st.begin(out);
+    st.begin(out).stir(f.lt);
     const { pose, opts } = this.ride(f.lt);
     const source = this.sun.on(card);
     const lit = ease(4.36, 4.68, f.lt) * (1 - ease(6.23, 6.93, f.lt));
