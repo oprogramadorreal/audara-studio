@@ -550,6 +550,7 @@ export function pin(
     swivel = 0,
     toward,
     brace = endOn(o.view) || (!!pad && !(joint === 'tipF' ? p.reachN : p.reachF)),
+    sway = !(joint === 'tipF' || joint === 'gripF' ? p.reachN : p.reachF),
     wristLimit,
     weight = 1,
     tolerance = 0.5,
@@ -572,6 +573,10 @@ export function pin(
      * second pin leaves the first in place. For other contacts opt
      * in on the first hand, or give a separate 0..1 anticipation. */
     brace?: boolean | number;
+    /** Front view. The weight goes with a long reach too, for the first
+     * hand. Give a share of it, or false to keep the hips where the pose
+     * has them. */
+    sway?: boolean | number;
     /** Optional direction for the fingers, e.g. across a grip. */
     toward?: Pt;
     /** Radians to either side of the forearm for an aimed grip, or
@@ -644,6 +649,7 @@ export function pin(
   }
   if (brace) {
     const effort = brace === true ? 1 - (1 - weight) ** 2 : brace;
+    if (sway) p = actor.sway(...origin, [{ at, arm: far ? 'F' : 'N', toward }], o, p, effort * +sway);
     p = actor.brace(...origin, ...at, o, p, far ? 'F' : 'N', effort, handle);
   }
   // Keep the existing controls for a deliberately rigid profile.
@@ -824,6 +830,10 @@ export interface GraspOptions {
   /** Front view, turn either elbow around the line to its handle. */
   swivel?: number;
   otherSwivel?: number;
+  /** Front view. How much of the weight goes with a long reach: 1 by
+   * default, false when the pose already leans to it, or when a tight
+   * prop has no room for a body that comes closer. */
+  sway?: boolean | number;
   /** -1..1. Positive starts the main hand first and lifts it last.
    * Both hands still close on the same beat. */
   lead?: number;
@@ -859,6 +869,7 @@ export function grasp(
     otherVia = via,
     swivel,
     otherSwivel,
+    sway = true,
     curl = 0.8,
   }: GraspOptions = {}
 ) {
@@ -872,6 +883,20 @@ export function grasp(
   // The chin correction below is local to this pose. A supplied
   // attachment can safely be shared with another hand or reused.
   const prop = new Attachment(at, angle, scale * s, socket);
+  const k = Math.max(0, Math.min(1, weight));
+  const grips = () => {
+    const first = handle ? prop.point(handle) : prop.pivot, edge = other && prop.point(other);
+    const span: Pt | undefined = edge && [edge[0] - first[0], edge[1] - first[1]];
+    return { first, edge, span, toward: direction ? prop.edge([0, 0], direction).normal : span };
+  };
+  // Both hands pull on the same chest. Move it before measuring the
+  // chin, so the head is already where the arms will leave it.
+  if (sway && !pose.reachN && !pose.reachF) {
+    const { first, edge, span, toward } = grips();
+    const marks: { at: Pt; arm: 'N' | 'F'; toward?: Pt }[] = [{ at: first, arm: 'N', toward }];
+    if (edge && span) marks.push({ at: edge, arm: 'F', toward: [-span[0], -span[1]] });
+    pose = actor.sway(...origin, marks, o, pose, +sway * (edge ? 1 - (1 - k) ** 2 : k));
+  }
   if (chin) {
     const edge = prop.edge(chin.point, chin.normal);
     const d = (chin.gap ?? 4) * s - actor.faceGap(...origin, pose, edge, o);
@@ -884,7 +909,6 @@ export function grasp(
       prop.pivot[1] -= shift * edge.normal[1];
     }
   }
-  const k = Math.max(0, Math.min(1, weight));
   const opts: SqDrawOpts = {
     ...o,
     hold: art,
@@ -894,7 +918,7 @@ export function grasp(
     holdRot: angle * (o.face ?? 1),
     holdAt: actor.local(...origin, ...prop.pivot, o),
   };
-  const first = handle ? prop.point(handle) : prop.pivot;
+  const { first, edge, span, toward } = grips();
   // A grip on each side of a panel leaves both elbows outside the
   // wrists. Use the handles at rest, so tilting it past vertical
   // never flips the hinges in the middle of a carry.
@@ -906,15 +930,14 @@ export function grasp(
   const hand = { ...pose, pointN: pose.pointN * (1 - k), armN: { ...pose.armN, curl: from + (curl - from) * k } };
   // On opposite edges of a tablet the two sets of fingers curl
   // toward each other, even when a wrist folds across the forearm.
-  const edge = other && prop.point(other);
-  const span: Pt | undefined = edge && [edge[0] - first[0], edge[1] - first[1]];
   const shift = other ? Math.min(1, Math.max(-1, lead)) * k * (1 - k) : 0;
   let solved = pin(actor, origin, hand, first, opts, {
     joint: 'grip',
+    sway: false,
     swivel,
     weight: k + shift,
     via,
-    toward: direction ? prop.edge([0, 0], direction).normal : span,
+    toward,
     wristLimit,
     normal,
     clearance,

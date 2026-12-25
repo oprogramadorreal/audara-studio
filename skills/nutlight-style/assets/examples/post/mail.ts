@@ -114,7 +114,7 @@ export default class Mail extends Scene {
       if (fixtures.slice(0, i).some((box) => box.intersects(fixtures[i]!))) throw Error('overlapping fixtures ' + i);
     }
     N.rehearse(0, 12, (t, check) => {
-      const { pose, opts, prop, hold, tap } = this.action(t);
+      const { pose, opts, prop, hold, tap } = this.acts(t);
       const mail = this.capsule.visible ? this.st.take(this.capsule, card) : prop;
       const shape = N.outlinePart('capsule', tubeEdge, mail);
       const { parts } = check(actor, pose, {
@@ -157,6 +157,8 @@ export default class Mail extends Scene {
     });
     checkDelivery();
   }
+  // The tail follows the courier through. perform() reads the present last, so the set is left as it is at t.
+  acts = (t: number) => N.perform(t, (t) => this.action(t));
   action(t: number, h = this.handTime(t)) {
     // Read the whole action from local seconds. The same pose drives
     // rehearsal, off-line samples and random seeks in the player.
@@ -222,7 +224,7 @@ export default class Mail extends Scene {
         {
           ...g,
           lean: g.lean + 0.138 * reach + 0.11 * arm - 0.06 * lift - 0.102 * brace,
-          head: g.head + 0.133 * look - 0.122 * lift - 0.055 * brace,
+          head: g.head - 0.05 * look - 0.122 * lift - 0.055 * brace,
           turn: face,
           tailLift: 12,
           tail: g.tail - 0.086 * reach + 0.118 * lift + 0.084 * brace,
@@ -323,7 +325,7 @@ export default class Mail extends Scene {
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st;
     st.begin(out);
-    const q = this.action(f.lt);
+    const q = this.acts(f.lt);
     this.outside(f.lt);
     this.hall.light(f.lt);
     q.beam.draw();

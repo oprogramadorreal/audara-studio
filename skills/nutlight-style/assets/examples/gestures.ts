@@ -63,9 +63,9 @@ export default class Gestures extends Scene {
   point(t: number) {
     const mark: N.Pt = [279, -203 - 135 * Math.cos(1.86 * t)];
     const u = N.window01(t, 0.4, 5.84, 0.8, 0.94);
-    const pose = N.alive({ ...stand, turn: 0.95, armF: { ...stand.armF, across: true } }, t, 6);
-    const arm = this.scout.indicate(...foot, ...mark, front, pose, u, { arm: 'F', maxDrop: 0.28 });
-    return { mark, pose: this.scout.watch(...foot, ...mark, front, arm, N.window01(t, 0.07, 6, 0.35, 0.39)) };
+    const rest = N.alive({ ...stand, turn: 0.95, armF: { ...stand.armF, across: true } }, t, 6);
+    const pose = this.scout.watch(...foot, ...mark, front, rest, N.window01(t, 0.07, 6, 0.35, 0.39));
+    return { mark, pose: this.scout.indicate(...foot, ...mark, front, pose, u, { arm: 'F', maxDrop: 0.28 }) };
   }
 
   // Bottom left. Push and follow a moving face, then lift clear and release.
@@ -100,16 +100,27 @@ export default class Gestures extends Scene {
     return N.alive(N.express({ ...stand, foldArms: u }, 'skeptical', u), t, 2, 1, [1.11, 3.18, 5.65]);
   }
 
+  // Tails and ears follow through. Rehearse what will be drawn.
+  acts = (t: number) =>
+    N.perform(t, (t) => ({
+      extend: this.extend(t),
+      wave: this.wave(t),
+      point: this.point(t),
+      press: this.press(t),
+      carry: this.carry(t),
+      fold: this.fold(t),
+    }));
+
   support = new N.Solid([245, -332], [311, 0]);
 
   override init() {
     if (!this.ctx.params.rehearse) return;
     N.rehearse(0, 6, (t, check) => {
-      const wall = this.press(t),
-        carry = this.carry(t);
-      check(this.amber, this.extend(t), { draw: side, clearForearms: true });
-      check(this.coral, this.wave(t), { draw: front, clearForearms: true });
-      check(this.scout, this.point(t).pose, { draw: front, clearForearms: true });
+      const acts = this.acts(t),
+        { press: wall, carry } = acts;
+      check(this.amber, acts.extend, { draw: side, clearForearms: true });
+      check(this.coral, acts.wave, { draw: front, clearForearms: true });
+      check(this.scout, acts.point.pose, { draw: front, clearForearms: true });
       check(this.worker, wall.pose, {
         draw: side,
         against: { button: wall.solid, rail: this.support },
@@ -123,7 +134,7 @@ export default class Gestures extends Scene {
       });
       const rim = carry.prop.edge([68, -55]);
       if (this.reader.faceGap(...foot, carry.pose, rim, carry.opts) < 4 - 1e-6) return 'tablet under chin';
-      check(this.pilot, this.fold(t), { draw: front, clearForearms: true, layeredHands: true });
+      check(this.pilot, acts.fold, { draw: front, clearForearms: true, layeredHands: true });
     });
   }
 
@@ -140,7 +151,8 @@ export default class Gestures extends Scene {
   });
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const t = f.lt,
-      st = this.st;
+      st = this.st,
+      acts = this.acts(t);
     st.begin(out);
     const panel = (i: number, shift: number, z: number, draw: () => void) => {
       const x = 320 + 640 * (i % 3),
@@ -148,17 +160,17 @@ export default class Gestures extends Scene {
       st.sprite(this.background, x, y);
       st.withCam(N.cam((960 - x - shift) / z, (540 - y - 491) / z, z), draw);
     };
-    panel(0, 52, 0.81, () => this.amber.draw(st, ...foot, this.extend(t), side));
-    panel(1, 44, 0.82, () => this.coral.draw(st, ...foot, this.wave(t), front));
+    panel(0, 52, 0.81, () => this.amber.draw(st, ...foot, acts.extend, side));
+    panel(1, 44, 0.82, () => this.coral.draw(st, ...foot, acts.wave, front));
     panel(2, 42, 0.76, () => {
-      const { mark, pose } = this.point(t);
+      const { mark, pose } = acts.point;
       st.glow(...mark, 68, k.windowWarm, { alpha: 0.48 });
       st.ring(...mark, 22, 3, k.windowWarm);
       st.sparkle(...mark, 15, k.windowWarm, { gain: 1.7 });
       this.scout.drawBehind(st, ...foot, pose, front, 'elbow', 'F')();
     });
     panel(3, 36, 0.787, () => {
-      const { edge, hit, pose } = this.press(t),
+      const { edge, hit, pose } = acts.press,
         [x, y] = edge.point;
       st.sprite(this.rail, 249, 0);
       st.rect((245 + x) / 2, y, 245 - x, 60, k.windowWarm, { r: 2, gain: 0.64 + hit.glow });
@@ -170,10 +182,10 @@ export default class Gestures extends Scene {
       this.worker.draw(st, ...foot, pose, { ...side, sources: [{ x, y, r: 122, k: hit.glow, color: k.windowWarm }] });
     });
     panel(4, -77, 0.815, () => {
-      const { pose, opts } = this.carry(t);
+      const { pose, opts } = acts.carry;
       this.reader.draw(st, ...foot, pose, opts);
     });
-    panel(5, 70, 0.806, () => this.pilot.draw(st, ...foot, this.fold(t), front));
+    panel(5, 70, 0.806, () => this.pilot.draw(st, ...foot, acts.fold, front));
     return st.end();
   }
   override dispose() {

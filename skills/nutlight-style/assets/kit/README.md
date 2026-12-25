@@ -59,22 +59,24 @@ export default class Stack extends Scene {
   override dispose() { this.st.dispose(); }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st, t = f.lt;
-    const x = 990, y = 941, open = N.smootherstep(1.1, 1.95, t);
-    const look = N.window01(t, .27, 3.37, .44, .57), point = N.window01(t, .65, 3, .53, .51);
+    const x = 990, y = 941, opening = (t: number) => N.smootherstep(1.1, 1.95, t), open = opening(t);
     st.cam = N.camKeys(t, [[0, N.cam()], [1.8, N.cam(838, 536, 1.13)], [4, N.cam(946, 543, 1.05)]]);
     st.begin(out);
     this.hall.draw(st, t);
     st.glow(1610, 431, 730, R.c.holo, { alpha: .15, lands: .6 });
     const light = this.tower.draw(st, ...at, t, { spread: open, power: .53 + .47 * open });
     st.glow(at[0], at[1] - 262, 387, R.c.warmLight, { alpha: .08 + .13 * open });
-    const mark = this.tower.point(1, ...at, 1, open);
     st.sprite(this.dais, 998, y + 10);
     st.glow(774, y, 743, R.c.windowWarm, { ry: 149, alpha: .42 });
     const opts: N.SqDrawOpts = { view: 'front', face: -1, scale: 1.62, sources: [light] };
-    const turn = { ...N.POSE.stand, turn: look, head: -.12 * look };
-    let pose = N.alive(N.express(turn, 'eager', open * look), t, 3, 1, [.57, 3.13]);
-    pose = this.pip.watch(x, y, ...mark, opts, pose, look);
-    pose = this.pip.indicate(x, y, ...mark, opts, pose, point, { stretch: 1.32 });
+    // The act as a function of time. The tail and the ears follow it through.
+    const pose = N.perform(t, t => {
+      const look = N.window01(t, .27, 3.37, .44, .57), point = N.window01(t, .65, 3, .53, .51);
+      const mark = this.tower.point(1, ...at, 1, opening(t));
+      const turn = { ...N.POSE.stand, turn: look, head: -.12 * look };
+      const p = N.alive(N.express(turn, 'eager', opening(t) * look), t, 3, 1, [.57, 3.13]);
+      return this.pip.indicate(x, y, ...mark, opts, this.pip.watch(x, y, ...mark, opts, p, look), point, { stretch: 1.32 });
+    });
     this.pip.draw(st, x, y, pose, opts);
     st.reflect(x, y, 799, 83, { blur: 2, alpha: .54 });
     st.sprite(this.desk, 116, 964, { depth: .8, blur: 1.1 });

@@ -279,6 +279,8 @@ export default class Chimes extends Scene {
   override dispose() {
     this.st.dispose();
   }
+  // The tail and the ears settle after each landing.
+  act = (t: number) => N.perform(t, (t) => this.motion(t));
   motion(t: number) {
     const { x, y, pose } = N.climb(t, from, to, this.marks);
     this.card.mesh.position.set(x * h, -y * h, 0);
@@ -330,7 +332,7 @@ export default class Chimes extends Scene {
     const pipes = this.pipes.map((pipe) => ({ pipe, plane: st.plane(pipe) }));
     const against = this.keys.map((key) => key.solid);
     N.rehearse(0, 6, (t, check) => {
-      const { p } = this.motion(t);
+      const { p } = this.act(t);
       const { parts } = check(actor, p, { card, against, margin: 6 });
       const issues = [];
       if (st.coverScale(this.back) > 1) issues.push('horizon ends');
@@ -352,7 +354,7 @@ export default class Chimes extends Scene {
     const { st, card, actor } = this;
     st.begin(out);
     const t = f.lt,
-      { x, y, p } = this.motion(t);
+      { x, y, p } = this.act(t);
     st.air([x * h, 0.71, 0], 7, N.mixs(k.haze, k.skyMid, 0.54));
     this.lights.length = 0;
     for (const cue of this.play) cue(t, x, y);

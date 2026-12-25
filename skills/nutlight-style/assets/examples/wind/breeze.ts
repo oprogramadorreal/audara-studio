@@ -3,7 +3,7 @@ import { Scene, type Frame } from '../../../src/engine/scene';
 import * as N from '../../../src/nutlight';
 import { sky, hub, bridge, drift, spin, wheel, axle } from './wheel';
 
-const root: N.Pt = [779, 879];
+const root: N.Pt = [752, 879];
 const o = { view: 'front' as const, scale: 1.385 };
 export default class Breeze extends Scene {
   st = new N.Stage(this.ctx, sky);
@@ -41,13 +41,15 @@ export default class Breeze extends Scene {
     const pose = this.actor.watch(...root, mark.x, mark.y, o, p);
     return N.grasp(this.actor, root, pose, this.stick, prop, o, { toward: [1, 0] });
   }
+  // The tail settles behind the lean as the gust goes by.
+  act = (t: number) => N.perform(t, (t) => this.hold(t));
   override init() {
     if (!this.ctx.params.rehearse) return;
     // The handle passes through the curled grip. Check the rest of the shaft.
     const high = new N.Solid([-7, -184], [7, -23]),
       low = new N.Solid([-7, 23], [7, 36]);
     N.rehearse(0, 3.75, (t, check) => {
-      const { pose, opts, prop } = this.hold(t);
+      const { pose, opts, prop } = this.act(t);
       const { parts } = check(this.actor, pose, {
         at: root,
         draw: opts,
@@ -62,7 +64,7 @@ export default class Breeze extends Scene {
     const { st, hill } = this,
       t = f.lt,
       m = hub(t);
-    const { pose, opts } = this.hold(t);
+    const { pose, opts } = this.act(t);
     st.cam = f.tout ? N.matchCam(m, bridge(t, f.tout)) : drift(t);
     st.begin(out);
     hill.back(st, t);

@@ -1467,6 +1467,76 @@ for(const gear of [{}, {suit:true,hat:true},{backpack:true,vest:true,glasses:tru
   assert.ok(extra.atlas.res < lead.atlas.res && extra.atlas.res >= 380/520);
   assert.ok(lead.atlas.w*lead.atlas.h < 1280*(gear.suit||gear.vest?840:640));
 }
+// An act is led by the eyes, the head and the hips. Its loose parts
+// come along behind, and nothing that is already held moves.
+{
+  const { alive, perform } = await import(path.join(dir, 'kit/squirrel.ts'));
+  const { smootherstep } = await import(path.join(dir, 'engine/util.ts'));
+  const { drag } = await import(path.join(dir, 'kit/motion.ts'));
+  const who = new Squirrel(CAST.amber), at: [number, number] = [0, 0];
+  const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const o of [{ view: 'front' as const }, { view: 'front' as const, face: -1 as const }, {}, { view: 'away' as const }]) for (const turn of [0, .5, 1]) {
+    if (!o.view && turn) continue;
+    const p = { ...POSE.stand, turn }, f = o.face ?? 1, high = [f * 330, -520] as const, low = [f * 260, -60] as const;
+    const up = who.watch(...at, ...high, o, p), down = who.watch(...at, ...low, o, p);
+    // A second look starts from the pose, never from the first look.
+    const again = who.watch(...at, ...low, o, up);
+    for (const key of ['yaw', 'nod', 'head'] as const) close(again[key] ?? 0, down[key] ?? 0, 1e-9);
+    const half = who.watch(...at, ...low, o, up, .55);
+    for (const key of ['yaw', 'nod', 'head'] as const) {
+      const [a, b, c] = [up[key] ?? 0, half[key] ?? 0, down[key] ?? 0];
+      assert.ok(b >= Math.min(a, c) - 1e-9 && b <= Math.max(a, c) + 1e-9, key + ' swung past the second look');
+    }
+    // The head goes the way of the eyes. An authored one stays put.
+    if (o.view !== 'away') assert.ok(who.joints(...at, down, o).nose[1] > who.joints(...at, up, o).nose[1] + 6);
+    const eyes = who.watch(...at, ...high, o, { ...p, nod: 0 });
+    assert.deepEqual([eyes.yaw, eyes.nod, eyes.head], [undefined, 0, p.head]);
+    assert.equal(who.watch(...at, ...high, o, { ...p, yaw: .1 }).yaw, .1);
+  }
+  // The hand swings out at one pace. An eased weight eased again left
+  // most of the arc to a tenth of a second.
+  for (const [view, turn, mark] of [['front', 0, [300, -560]], ['front', 1, [330, -560]], ['side', 0, [330, -520]], ['side', 0, [340, -240]], ['front', 0, [300, -140]]] as const) {
+    const o = { view }, base = who.watch(...at, ...mark, o, { ...POSE.stand, turn });
+    let last = who.joints(...at, base, o).tip, length = 0, peak = 0;
+    for (let i = 1; i <= 150; i++) {
+      const tip = who.joints(...at, who.indicate(...at, ...mark, o, base, smootherstep(0, 150, i)), o).tip, d = far(tip, last);
+      length += d; peak = Math.max(peak, d); last = tip;
+    }
+    assert.ok(peak / (length / 150) < 3.2, view + ' gesture snaps: ' + (peak / (length / 150)).toFixed(2));
+    // The hips lead and the soles stay. A hand on something stops them.
+    const early = who.indicate(...at, ...mark, o, base, .16), full = who.indicate(...at, ...mark, o, base);
+    const key = view === 'front' ? 'tilt' : 'lean', moved = (q: typeof base) => (q[key] ?? 0) - (base[key] ?? 0);
+    assert.ok(moved(full) > .012 && moved(early) > .15 * moved(full), 'the arm goes off on its own');
+    const a = who.joints(...at, base, o), b = who.joints(...at, full, o);
+    assert.ok(far(a.soleN, b.soleN) < 1e-9 && far(a.soleF, b.soleF) < 1e-9);
+    const held = { ...base, reachF: who.reach(...at, view === 'front' ? -90 : 90, -130, o, 'F', base).pt };
+    const still = who.indicate(...at, ...mark, o, held);
+    assert.equal(still[key] ?? 0, held[key] ?? 0);
+    assert.ok(far(who.joints(...at, still, o).pawF, who.joints(...at, held, o).pawF) < 1e-9);
+  }
+  // Weight toward a mark at the end of the arm. Two that pull apart cancel.
+  {
+    const o = { view: 'front' as const }, one = who.sway(...at, [{ at: [250, -190], arm: 'N' }], o, POSE.stand);
+    assert.ok(one.tilt! > .02 && one.tilt! <= .13);
+    assert.equal(who.sway(...at, [{ at: [80, -180], arm: 'N' }], o, POSE.stand), POSE.stand);
+    const s = who.joints(...at, POSE.stand, o), dx = 190, y = -170;
+    const both = who.sway(...at, [{ at: [s.shoulderN[0] + dx, y], arm: 'N' }, { at: [s.shoulderF[0] - dx, y], arm: 'F' }], o, POSE.stand);
+    assert.ok(Math.abs(both.tilt ?? 0) < .004);
+  }
+  // Follow-through: nothing on a hold, late on a start, past a stop.
+  const lean = (t: number) => .2 * smootherstep(0, .4, t), act = (t: number) => ({ ...POSE.stand, lean: lean(t), reachN: [60, -120] as [number, number] });
+  close(drag(9, lean), .2, 1e-12); close(drag(-3, lean), 0, 1e-12);
+  assert.ok(drag(.2, lean) < lean(.2) - .04 && Math.max(...Array.from({ length: 90 }, (_, i) => drag(.4 + i / 60, lean))) > .206);
+  const rest = perform(9, act);
+  for (const key of ['tail', 'ears'] as const) close(rest[key], POSE.stand[key], 1e-12);
+  const mid = perform(.24, act);
+  assert.ok(mid.tail > .03 && mid.tailBend! > mid.tail && mid.tailTip! > mid.tail && mid.ears < -.02);
+  assert.deepEqual([mid.reachN, mid.lean, mid.armN], [act(.24).reachN, act(.24).lean, act(.24).armN]);
+  // poseKeys follows its own keys through. perform replaces that part.
+  const keys = (t: number) => poseKeys(t, [[0, POSE.stand], [.8, withPose(POSE.stand, { lean: .2 })]], .5);
+  close(perform(.9, keys).tail, perform(.9, t => { const q = keys(t); return { ...q, tail: q.tail - (q.behind?.[0] ?? 0), behind: undefined }; }).tail, 1e-12);
+  assert.equal(alive(POSE.stand, 2, 3, 0), POSE.stand);
+}
 console.log('Nutlight turn, reach, gait and light checks passed');
 
 if (project) {

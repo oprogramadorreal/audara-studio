@@ -54,7 +54,7 @@ import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { cell, sheet } from './sheet';
 import { clamp, hash, lerp, smoothstep, smootherstep, TAU } from '../engine/util';
-import { drift1, lead, softLimit, springRest } from './motion';
+import { drift1, lead, lookBack, softLimit, springPull, springRest } from './motion';
 
 // ------------------------------------------------------------------------------------------------------------
 // The cast
@@ -363,6 +363,15 @@ export interface SqPose {
   dx: number; dy: number;
   /** the face's expression (EXPR.*, or controls of your own; missing = the neutral face). express() blends one in. */
   expr?: Partial<Expr>;
+  /** End views. The weight over one foot (rad, + toward the drawing's right before mirroring).
+   * The hips follow a little, the spine bends and the soles stay where they are. */
+  tilt?: number;
+  /** What watch() has turned the head by: its yaw, nod and tilt. A second
+   * watch starts again from the pose underneath. */
+  gaze?: Gaze;
+  /** What poseKeys() added behind its own keys: to the tail, its bend, its
+   * curl and the ears. perform() puts its own in their place. */
+  behind?: Behind;
   /** set by poseKeys() around a blink of its own: how long until its lids are shut (s; negative once they have been).
    * alive() then leaves out a blink of its schedule that would fall beside it (two blinks side by side read as a tic).
    * `blinkAlso`: the same for a second blink of its own, when two are within a second of now (a look over and back).
@@ -372,6 +381,8 @@ export interface SqPose {
   blinkIn?: number;
   blinkAlso?: number;
 }
+export type Gaze = readonly [yaw: number, nod: number, head: number];
+export type Behind = readonly [tail: number, bend: number, tip: number, ears: number];
 /** The resting arm in profile: bent, the upper arm back along the chest, the forearm forward, the paw over the belly's
  * cream (a stretched resting arm read as a third leg). The far one a little more folded, hidden behind the body. */
 const A0 = { sh: -0.6, el: 1.95 };
@@ -475,6 +486,19 @@ const heelOff = (p: SqPose, near: boolean): Pt => {
   const d = -p.lift + x * s + y * c + r[1] - r0[1];
   return [supportX(p, near, p.dx + x * c - y * s + r[0] - r0[0], d), p.dy + standOn(d, p.lift) - (near ? p.stepN : p.stepF)];
 };
+/** Lean from the hips with the soles where they are. The neck gives
+ * most of it back, so the face stays on what it was looking at. */
+const leanBy = (p: SqPose, delta: number, level = .66): SqPose => ({
+  ...p,
+  lean: p.lean + delta,
+  head: p.head - level * delta,
+  plantN: p.plantN ?? (p.stepN ? null : heelOff(p, true)),
+  plantF: p.plantF ?? (p.stepF ? null : heelOff(p, false)),
+});
+/** how far the hands are already locked to something (0 free) */
+const locked = (p: SqPose) => Math.max(
+  p.reachN ? clamp(p.reachNw ?? 1) : 0, p.reachF ? clamp(p.reachFw ?? 1) : 0,
+  clamp(p.touchN?.weight ?? 0), clamp(p.touchF?.weight ?? 0));
 const lerpU = (a: number | undefined, b: number | undefined, k: number) => (a === undefined && b === undefined ? undefined : lerp(a ?? (b as number), b ?? (a as number), k));
 const idleOf = (a: ArmAngles) => (a.rot === undefined ? 1 : a.idle ?? 0);
 // Breathing and follow-through may soften a bent arm, but a
@@ -630,6 +654,8 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
   if (a.tailLift !== undefined || b.tailLift !== undefined) o.tailLift = lerp(a.tailLift ?? 0, b.tailLift ?? 0, k);
   if (a.tailBend !== undefined || b.tailBend !== undefined) o.tailBend = lerp(a.tailBend ?? 0, b.tailBend ?? 0, k);
   if (a.tailTip !== undefined || b.tailTip !== undefined) o.tailTip = lerp(a.tailTip ?? 0, b.tailTip ?? 0, k);
+  if (a.tilt !== undefined || b.tilt !== undefined) o.tilt = lerp(a.tilt ?? 0, b.tilt ?? 0, k);
+  if (a.gaze || b.gaze) o.gaze = [0, 1, 2].map(i => lerp(a.gaze?.[i] ?? 0, b.gaze?.[i] ?? 0, k)) as unknown as Gaze;
   [o.reachN, o.reachNw] = mixReach(a.reachN, b.reachN, a.reachNw, b.reachNw, k, plain);
   [o.reachF, o.reachFw] = mixReach(a.reachF, b.reachF, a.reachFw, b.reachFw, k, plain);
   // (a planted foot blends from or to where the other pose's own leg leaves its heel)
@@ -761,6 +787,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       if (a.tailLift !== undefined || pi.tailLift !== undefined) m.tailLift = lerp(a.tailLift ?? 0, pi.tailLift ?? 0, kB);
       if (a.tailBend !== undefined || pi.tailBend !== undefined) m.tailBend = lerp(a.tailBend ?? 0, pi.tailBend ?? 0, kB);
       if (a.tailTip !== undefined || pi.tailTip !== undefined) m.tailTip = lerp(a.tailTip ?? 0, pi.tailTip ?? 0, kB);
+      if (a.tilt !== undefined || pi.tilt !== undefined) m.tilt = lerp(a.tilt ?? 0, pi.tilt ?? 0, wB);
       m.ears = lerp(a.ears, pi.ears, kH); m.earTwitch = lerp(a.earTwitch, pi.earTwitch, kH); m.mouth = lerp(a.mouth, pi.mouth, kM);
       m.lean = lerp(a.lean, pi.lean, wB);
       m.head = lerp(a.head, pi.head, wH);
@@ -810,17 +837,67 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
     // follow-through: a damped spring let go from rest half-way through the body's move, less where the body already is
     const sB = follow(t - (tb - bb / 2) - ACT.lag, 1.7, 0.55) - kB, sH = follow(t - (th - bh / 2) - ACT.lag, 2.1, 0.55) - kH;
     // (the tail trails toward the back as the body leans forward; the ears lag back, drooping, as the head nods down)
-    tail += -ACT.tail * (pi.lean - a.lean + 0.004 * (pi.dx - a.dx)) * sB;
+    const roll = pi.lean - a.lean + (pi.tilt ?? 0) - (a.tilt ?? 0) + 0.004 * (pi.dx - a.dx);
+    tail += -ACT.tail * roll * sB;
     // (the plume a beat behind its root, and further: the tail arrives as a soft thing, root first)
-    flex += -ACT.tail * ACT.flex * (pi.lean - a.lean + 0.004 * (pi.dx - a.dx) + 0.0025 * (pi.lift - a.lift)) * (follow(t - (tb - bb / 2) - ACT.lag - ACT.flexLag, 1.6, 0.5) - kB);
+    flex += -ACT.tail * ACT.flex * (roll + 0.0025 * (pi.lift - a.lift)) * (follow(t - (tb - bb / 2) - ACT.lag - ACT.flexLag, 1.6, 0.5) - kB);
     // (and the curl after that, the longest to settle)
-    tip += -ACT.tail * ACT.tip * (pi.lean - a.lean + 0.004 * (pi.dx - a.dx) + 0.003 * (pi.lift - a.lift)) * (follow(t - (tb - bb / 2) - ACT.lag - 2.4 * ACT.flexLag, 1.45, 0.4) - kB);
+    tip += -ACT.tail * ACT.tip * (roll + 0.003 * (pi.lift - a.lift)) * (follow(t - (tb - bb / 2) - ACT.lag - 2.4 * ACT.flexLag, 1.45, 0.4) - kB);
     ears += ACT.ears * (pi.head - a.head + .45 * ((pi.nod ?? 0) - (a.nod ?? 0)) + .5 * (pi.lean - a.lean)) * sH;
     p = m;
   }
   if (mark === mark) p = mark2 === mark2 ? { ...p, blinkIn: mark, blinkAlso: mark2 } : { ...p, blinkIn: mark };
   if (tail === 0 && ears === 0 && flex === 0 && tip === 0) return p;
-  return { ...p, tail: p.tail + softLimit(tail, ACT.max, 0.6), tailBend: (p.tailBend ?? 0) + softLimit(flex, ACT.flexMax, 0.6), tailTip: (p.tailTip ?? 0) + softLimit(tip, 0.3, 0.6), ears: p.ears + softLimit(ears, 0.35, 0.6) };
+  return loosen(p, tail, flex, tip, ears);
+}
+/** The loose parts carried behind a move, each within its limit. */
+function loosen(p: SqPose, tail: number, bend: number, tip: number, ears: number): SqPose {
+  const b: Behind = [softLimit(tail, ACT.max, .6), softLimit(bend, ACT.flexMax, .6), softLimit(tip, .3, .6), softLimit(ears, .35, .6)];
+  return { ...p, tail: p.tail + b[0], tailBend: (p.tailBend ?? 0) + b[1], tailTip: (p.tailTip ?? 0) + b[2], ears: p.ears + b[3], behind: b };
+}
+/**
+ * A whole act with its follow-through. Give the act as a function of time, the pose with its looks, gestures and holds
+ * all in it, and draw the pose this returns: the root of the tail, its plume and then its curl come along behind the
+ * body, and the ears behind the head. A start drags them, a stop lets them run on and settle, and a gesture put away is
+ * not the gesture played backwards. It looks back over the last second and a half of the act, so it is still a function
+ * of time. Only the tail and the ears change: every paw and foot stays where the act put it. `k` scales it.
+ *
+ *     const act = (t: number) => pip.indicate(x, y, ...mark(t), o, pip.watch(x, y, ...mark(t), o, N.alive(base, t, 3), look(t)), point(t));
+ *     pip.draw(st, x, y, N.perform(t, act), o);
+ *
+ * An act can return everything the frame needs (`{ near, small, held, signal }`): each pose in it comes back with its
+ * follow-through, and so does the pose inside a hold; the rest is returned as it is at t. The act is asked for t last,
+ * so one that also moves a card, a lever or the camera leaves them where they are now.
+ */
+export function perform<T extends object>(t: number, act: (t: number) => T, k = 1): T {
+  if (!(k > 0)) return act(t);
+  const past = lookBack(t, act) as any[], now = past[0];
+  if (isPose(now)) return trailing(past, k) as T;
+  const out = { ...now };
+  for (const [name, v] of Object.entries<any>(now)) {
+    if (isPose(v)) out[name] = trailing(past.map(p => p[name] ?? v), k);
+    else if (isPose(v?.pose)) out[name] = { ...v, pose: trailing(past.map(p => p[name]?.pose ?? v.pose), k) };
+  }
+  return out;
+}
+const isPose = (p: any): p is SqPose => typeof p?.lean === 'number' && typeof p.sy === 'number';
+function trailing(past: SqPose[], k: number): SqPose {
+  const p = past[0]!;
+  const root = springPull(1.7, .55, ACT.lag), plume = springPull(1.6, .5, ACT.lag + ACT.flexLag);
+  const curl = springPull(1.45, .4, ACT.lag + 2.4 * ACT.flexLag), ear = springPull(2.1, .55, ACT.lag);
+  const roll = (q: SqPose) => q.lean + (q.tilt ?? 0) + .004 * q.dx;
+  const face = (q: SqPose) => q.head + .45 * (q.nod ?? 0) + .5 * (q.lean + (q.tilt ?? 0));
+  let tail = 0, bend = 0, tip = 0, ears = 0;
+  for (let i = 1; i < past.length; i++) {
+    const q = past[i]!, r = roll(q) - roll(p), up = q.lift - p.lift;
+    tail += root[i]! * r;
+    bend += plume[i]! * (r + .0025 * up);
+    tip += curl[i]! * (r + .003 * up);
+    ears += ear[i]! * (face(q) - face(p));
+  }
+  const b = p.behind;
+  const own = b ? { ...p, tail: p.tail - b[0], tailBend: (p.tailBend ?? 0) - b[1], tailTip: (p.tailTip ?? 0) - b[2], ears: p.ears - b[3] } : p;
+  return loosen(own, -ACT.tail * k * tail, -ACT.tail * ACT.flex * k * bend, -ACT.tail * ACT.tip * k * tip, ACT.ears * k * ears);
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -931,6 +1008,7 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly n
     ...p,
     sy: p.sy * (1 + 0.02 * b),
     lean: p.lean + shift(t),
+    tilt: (p.tilt ?? 0) + 2.1 * shift(t),
     head: p.head + 0.016 * bH + k * 0.02 * drift1(t * 0.35, seed + 5) - 0.6 * shift(t - 0.15) + (free ? 0.02 * k * glanceAt(t - 0.2, seed).g[1] : 0),
     armN: arm(p.armN, p.reachN ? 1 - clamp(p.reachNw ?? 1) : 1, 13), armF: arm(p.armF, p.reachF ? 1 - clamp(p.reachFw ?? 1) : 1, 15),
     eye: p.eye * (1 - blinkDepth(p.expr) * shut),
@@ -1832,6 +1910,10 @@ function armFront(a: ArmAngles, out: 1 | -1, resting = false): { d1: Pt; d2: Pt 
   return { d1: [out * x, y], d2: [out * k * (ux * c + uy * s), k * (uy * c - ux * s)] };
 }
 
+/** From 0 at a to 1 at b in a straight line, its corners rounded h to
+ * either side. For the parts of a move whose weight is already eased:
+ * easing it again squeezes the whole arc into a few frames. */
+const slope = (a: number, b: number, h: number, x: number) => (roundedFloor(x - a, 0, h) - roundedFloor(x - b, 0, h)) / (b - a);
 function roundedFloor(v: number, floor: number, half: number) {
   if (v >= floor + half) return v;
   if (v <= floor - half) return floor;
@@ -2251,9 +2333,10 @@ function nosePath(G: FaceGeo) {
 /** One contour from cheek to chin. The pad widens under the near eye
  * through a turn. Its far side wraps under the short, projecting snout.
  * A union of a chin and three separate ovals left little corners here. */
+const muzzleLeft = (G: FaceGeo, e: { x: number }) => lerp(-71, e.x - 16, smootherstep(.02, .78, G.ps));
 function lowerFace(G: FaceGeo) {
   const p = G.ps, e = G.eyes[0]!, turn = smootherstep(.02, .78, p);
-  const left = lerp(-71, e.x - 16, turn), right = 71 + p * (46 + G.fwd);
+  const left = muzzleLeft(G, e), right = 71 + p * (46 + G.fwd);
   const x = G.nose.x - 11 * p, y = G.nose.y - 9.5 + 7.4 * turn;
   const path = new Path2D();
   path.moveTo(x, y);
@@ -2276,37 +2359,41 @@ const SHADE_BACK = 13, SHADE_NAPE = 8.8;
  * the socket meets the cheek, rounds the cheek and runs under the chin to the muzzle. The fur comes down between the
  * eyes in a wedge that ends on the nose. */
 function facePale(G: FaceGeo, e: EyeSpot, L: ReturnType<typeof headLobes>, grow = 1) {
-  const N = G.nose, side = smootherstep(.7, 1, G.ps), ck = L.cheekN[0], d = G.drop;
-  const w = e.rx + lerp(12.5, 11, side), top = e.y - e.ry - 18;
-  const out = e.x - w, full = lerp(ck - 23, ck - 27, side);
+  const N = G.nose, side = smootherstep(.7, 1, G.ps), ck = L.cheekN[0], d = G.drop, g = clamp(grow);
+  const w = lerp(.42 * e.rx, e.rx + lerp(12.5, 11, side), g), top = e.y - lerp(.6 * e.ry, e.ry + 18, g);
   // Its widest point sits level with the mouth. A round arc above
-  // and below it, never a straight back edge.
-  const back = lerp(e.x - 4, full, grow), r = lerp(19, 34, grow), my = -45 + .4 * d;
+  // and below it, never a straight back edge. Growing, it starts inside
+  // the muzzle and the patch and opens the gap between them.
+  const out = e.x - w, r = lerp(17, 34, g), my = -45 + .4 * d, inner = lerp(-7, 5, g);
+  const back = lerp(muzzleLeft(G, e) + 9, lerp(ck - 23, ck - 27, side), g);
+  const lx = lerp(e.x + 7, out - 5, g), ly = lerp(e.y + .74 * e.ry, e.y + 22, g);
   const p = new Path2D();
-  p.moveTo(N.x - 9, N.y - 4);
-  p.bezierCurveTo(N.x - lerp(34, 27, side), N.y - 1, e.x + w + 5, e.y + 28, e.x + w - 1, e.y - 5);
-  p.bezierCurveTo(e.x + w - 5, e.y - 33, e.x + 17, top - 1, e.x - 2, top);
-  p.bezierCurveTo(e.x - 22, top + 1, out, e.y - 27, out, e.y + 1);
-  p.bezierCurveTo(out, e.y + 10, out - 1 * grow, e.y + 17, out - 5 * grow, e.y + 22);
-  p.bezierCurveTo(lerp(out, back + r, grow) - 6 * grow, my - r + .5, back, my - .62 * r, back, my);
+  p.moveTo(N.x - 9, N.y - lerp(-3, 4, g));
+  p.bezierCurveTo(N.x - lerp(34, 27, side), N.y - lerp(-5, 1, g), e.x + w + inner, e.y + lerp(37, 28, g), e.x + w - 1, e.y - lerp(-9, 5, g));
+  p.bezierCurveTo(e.x + w - 5, e.y - 33 * g, e.x + 17 * g, top - 1, e.x - 2, top);
+  p.bezierCurveTo(e.x - 22 * g, top + 1, out, e.y - 27 * g, out, e.y + 1);
+  p.bezierCurveTo(out, e.y + 10, lx + 4, ly - 5, lx, ly);
+  p.bezierCurveTo(lerp(lx, back + r, g) - 6 * g, lerp(my - 12, my - r + .5, g), back, my - .62 * r, back, my);
   p.bezierCurveTo(back, my + .5 * r, back + .4 * r, my + .92 * r, back + 1.45 * r, my + 1.2 * r);
-  p.quadraticCurveTo(back + 2 * r, my + 1.33 * r, back + 2.7 * r, 12);
-  p.lineTo(N.x + 60, 24);
-  p.lineTo(N.x + 60, N.y);
-  p.lineTo(N.x, N.y);
+  p.quadraticCurveTo(back + 2 * r, my + 1.33 * r, back + 2.7 * r, lerp(-9, 12, g));
+  p.lineTo(N.x + 60 * g, lerp(-9, 24, g));
+  p.lineTo(N.x + 60 * g, N.y + 5 * (1 - g));
+  p.lineTo(N.x, N.y + 5 * (1 - g));
   p.closePath();
   return p;
 }
 /** The same marking beyond the bridge: the far eye's patch runs down the contour into the muzzle. */
-function facePaleFar(G: FaceGeo, e: EyeSpot) {
-  const N = G.nose, x = e.x - e.rx;
+function facePaleFar(G: FaceGeo, e: EyeSpot, grow = 1) {
+  const N = G.nose, g = clamp(grow), x = lerp(e.x - .4 * e.rx, e.x - e.rx, g), top = e.y - lerp(.6 * e.ry, e.ry + 18, g);
+  // the outside of the muzzle, and the same edge once the cheek has gone round
+  const rx = lerp(e.x + .3 * e.rx, e.x + 60, g), low = lerp(N.x + 34, N.x + 72, g);
   const p = new Path2D();
-  p.moveTo(N.x - 2, N.y - 3);
-  p.bezierCurveTo(lerp(N.x, x, .66) - 6, N.y - 17, x - 9, e.y + 7, x - 7, e.y - 13);
-  p.bezierCurveTo(x - 5, e.y - e.ry - 11, e.x - 1, e.y - e.ry - 19, e.x + 9, e.y - e.ry - 18);
-  p.lineTo(e.x + 60, e.y - e.ry - 18);
-  p.lineTo(N.x + 70, 10);
-  p.lineTo(N.x - 20, 10);
+  p.moveTo(N.x - 2, N.y - lerp(-5, 3, g));
+  p.bezierCurveTo(lerp(N.x, x, .66) - 6 * g, N.y - lerp(-5, 17, g), x - 9 * g, e.y + lerp(24, 7, g), x - 7 * g, e.y - 13 * g);
+  p.bezierCurveTo(x - 5 * g, e.y - lerp(.5 * e.ry, e.ry + 11, g), e.x - g, top - g, e.x + 9 * g, top);
+  p.bezierCurveTo(rx, top + 2, rx + 9 * g, e.y + 3, rx, e.y + lerp(.5, .8, g) * e.ry);
+  p.bezierCurveTo(rx + 7 * g, lerp(N.y, -58, g), low + 14 * g, -48, low, lerp(-22, 10, g));
+  p.lineTo(N.x - 20 * g, lerp(-20, 10, g));
   p.closePath();
   return p;
 }
@@ -2430,6 +2517,10 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     if (G.away >= .63) { c.restore(); return head; }
     c.clip(temple(G.away));
   }
+  const pad = c.createLinearGradient(G.nose.x, -72, -11, 1);
+  pad.addColorStop(0, T.cream);
+  pad.addColorStop(.56, mixs(T.cream, T.creamPlane, .12));
+  pad.addColorStop(1, mixs(T.cream, T.creamPlane, .21));
   if (facing) {
     gradE(c, G.nose.x - 6 * ps, G.nose.y - 5, 31, 14, [[0, css(T.rim, facing)], [.75, css(T.lit, .82 * facing)], [1, css(T.lit, 0)]]);
     // A bright sweep runs out from under each eye into the points of
@@ -2477,26 +2568,27 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     c.fill(patchPath(eyes[0]!, 1, ps));
     c.save();
     const lower = lowerFace(G);
-    const pad = c.createLinearGradient(G.nose.x, -72, -11, 1);
-    pad.addColorStop(0, T.cream);
-    pad.addColorStop(.56, mixs(T.cream, T.creamPlane, .12));
-    pad.addColorStop(1, mixs(T.cream, T.creamPlane, .21));
     c.fillStyle = pad; c.fill(lower);
     c.clip(lower);
     gradE(c, G.nose.x - 17 * ps, -44, 78, 47, [[0, css(T.creamLit, .19)], [1, css(T.creamLit, 0)]]);
     crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .43), 1.3 * ps, -4.92);
     c.restore();
   }
-  if (turned) {
+  const spread = smootherstep(.08, .54, ps);
+  if (spread) {
     const e = eyes[0]!, far = eyes[1], N = G.nose, k = clamp(creamCheeks);
-    c.save(); c.globalAlpha *= smootherstep(.1, .34, ps);
-    const pale = facePale(G, e, L, turned), beyond = far && far.vis > .02 ? facePaleFar(G, far) : undefined;
+    c.save(); c.globalAlpha *= smootherstep(.08, .12, ps);
+    // The marking grows out of the front's own as the cheek comes
+    // round: one crisp edge travelling over the fur, never a fade.
+    const pale = facePale(G, e, L, spread), beyond = far && far.vis > .02 ? facePaleFar(G, far, spread) : undefined;
     if (beyond) {
       c.save(); c.globalAlpha *= far!.vis;
-      c.fillStyle = T.cream; c.fill(beyond);
+      c.fillStyle = turned < 1 ? pad : T.cream; c.fill(beyond);
       c.restore();
     }
     c.save(); c.clip(pale);
+    if (turned < 1) { c.fillStyle = pad; c.fill(pale); }
+    c.globalAlpha *= turned;
     const back = L.cheekN[0] - 24, low = e.y + e.ry;
     // The cheek takes a little of the coat, warmer toward the nape.
     const tan = mixs(T.lit, T.cream, .3 + .7 * k);
@@ -2519,6 +2611,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     c.fill(ell(N.x + 9, G.mouth.y + 10, lerp(63, 56, smootherstep(.7, 1, ps)), 41, -.12));
     c.restore();
     c.clip(beyond ? union(pale, beyond) : pale);
+    c.globalAlpha *= turned;
     // Its underside turns away along the jaw.
     crescent(c, edge, mixs(T.cream, T.creamPlane, .55), 1.2, -6.4);
     crescent(c, edge, mixs(T.creamLit, f.glint, .4), -1.9, .6);
@@ -2672,14 +2765,26 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       c.translate(j ? -25.1 * G.ps : 1.1 * turnEye, -54.2 + (j ? 3.36 : 3) * turnEye - .45 * Math.min(0,G.drop) + (glasses ? -4 : 15 * heavy) + 6 * asym - 3 * ex.wide);
       c.rotate(-0.33 * inner * ex.slant);
       c.scale(inner, 1);
-      c.fillStyle = mixs(mixs(f.light, f.tailStrand, .39), mixs(f.earFold, f.lid, .59), brow);
       c.translate(5.1 * (1 - brow), (brow - 1) * 3.65 + .73 * turnEye + 4.96 * down);
       c.scale(.89 + (j ? .485 : .331) * turnEye - .24 * down - .234 * pleased, .80 + .11 * turnEye - .366 * pleased + .25 * clamp(Math.abs(ex.slant) + Math.abs(ex.asym)) - .32 * down);
       const arch = new Path2D();
       const peak = turnEye * (1 - down - .32 * pleased);
-      arch.moveTo(-24, 12 + 6 * peak); arch.bezierCurveTo(-18, -13, 5, -23, 23, 6 + 3 * peak);
-      arch.quadraticCurveTo(-4, -12 - 2.3 * peak - 9 * down - 2.9 * turnEye * (1 - down), -24, 12 + 6 * peak);
-      c.fill(arch);
+      const left = 12 + 6 * peak, right = 6 + 3 * peak, under = -12 - 2.3 * peak - 9 * down - 2.9 * turnEye * (1 - down);
+      arch.moveTo(-24, left); arch.bezierCurveTo(-18, -13, 5, -23, 23, right);
+      arch.quadraticCurveTo(-4, under, -24, left);
+      if (brow < 1) {
+        const alpha = c.globalAlpha;
+        c.globalAlpha = alpha * (1 - brow);
+        c.fillStyle = mixs(f.light, f.tailStrand, .39); c.fill(arch);
+        c.globalAlpha = alpha;
+      }
+      // The dark hairs come round the ridge as a line that thickens.
+      if (brow > 0) {
+        const dark = new Path2D(), thick = (from: number, to: number) => lerp(from, to, brow);
+        dark.moveTo(-24, left); dark.bezierCurveTo(-18, -13, 5, -23, 23, right);
+        dark.bezierCurveTo(thick(5, 5), thick(-23, lerp(right, under, 2 / 3)), thick(-18, -32 / 3), thick(-13, lerp(left, under, 2 / 3)), -24, left);
+        c.fillStyle = mixs(f.earFold, f.lid, .59); c.fill(dark);
+      }
       c.restore();
     }
     c.restore();
@@ -5559,7 +5664,7 @@ export class Squirrel {
     // in depth the shin shows as the planted step comes towards us.
     const lift = p.lift - (front ? .69 * clamp(p.gait ?? 0) * Math.max(0, p.lift - BASE_POSE.lift) : 0);
     const root: Pt = [p.dx, p.dy - lift];
-    const lean = front ? clamp(.74 * p.lean * quarter, -.22, .22) : p.lean, sy0 = p.sy * (front ? 1 - 0.06 * Math.max(0, p.lean) : 1), sy = sy0 * TORSO;
+    const lean = front ? clamp(.74 * p.lean * quarter, -.22, .22) + softLimit(p.tilt ?? 0, .18, .7) : p.lean, sy0 = p.sy * (front ? 1 - 0.06 * Math.max(0, p.lean) : 1), sy = sy0 * TORSO;
     // (the torso's length stretches the body from the line of the feet up, so its base stays on the ground: the body's
     // art and every point on it are placed from `rootT`, the seat point moved by what that takes)
     const hipRoll = !front ? hipLean(p, lean) : away ? lean : FRONT_HIPS * lean;
@@ -5862,6 +5967,25 @@ export class Squirrel {
     const short = Math.max(0, d - (L1 + L2p), Math.abs(L2p - L1) - d) * (o.scale ?? 1);
     return { pt, ok: short <= 0.5, short };
   }
+  /** End views. Shift the weight over the feet toward marks near the
+   * end of the arms, so the elbows keep a bend. Solve the hands after
+   * it, all of them at once: two that pull apart leave the body still. */
+  sway(x: number, y: number, marks: readonly { at: Pt; arm: 'N' | 'F'; toward?: Pt }[], o: SqDrawOpts, p: SqPose, weight = 1): SqPose {
+    if (!endOn(o.view) || weight <= 0) return p;
+    const rig = this.solve(p, o.view);
+    let pull = 0;
+    for (const { at, arm, toward } of marks) {
+      const [a, sh] = arm === 'N' ? [p.armN, rig.armN.sh] : [p.armF, rig.armF.sh], k = armK(p, arm);
+      // With the fingers turned the wrist is what has to get there.
+      const [u, v] = this.local(x, y, at[0], at[1], o), l = toward ? GRIP / Math.max(1e-6, Math.hypot(...toward)) : 0;
+      const dx = u - sh[0] - (toward ? l * toward[0] * (o.face ?? 1) : 0), dy = v - sh[1] - (toward ? l * toward[1] : 0);
+      const d = Math.max(1, Math.hypot(dx, dy)), span = k * (upperOf(a) + SK.fore) + (toward ? 0 : GRIP);
+      pull += roundedFloor(d - .84 * span, 0, 16) * dx / d;
+    }
+    if (!pull) return p;
+    const tilt = softLimit(pull / Math.max(60, rig.root[1] - rig.armN.sh[1]), .13, .6);
+    return { ...p, tilt: (p.tilt ?? 0) + clamp(weight) * tilt };
+  }
   /** Make room for a reach before pinning the hand. In profile, keep
    * the heels and counter a lean at the neck. From the front the two
    * shoulders can follow separate hands. Use the same weight and mark
@@ -5935,14 +6059,7 @@ export class Squirrel {
       const tilt = Math.asin(clamp((goal[0] - pivot[0] - aim) / radius, -0.98, 0.98)) - rest;
       delta = softLimit(tilt - p.lean, tilt < p.lean && touch?.pad ? .464 : .33, .75);
     }
-    delta *= clamp(weight);
-    return {
-      ...p,
-      lean: p.lean + delta,
-      head: p.head - 0.66 * delta,
-      plantN: p.plantN ?? (p.stepN ? null : heelOff(p, true)),
-      plantF: p.plantF ?? (p.stepF ? null : heelOff(p, false)),
-    };
+    return leanBy(p, delta * clamp(weight));
   }
   /** Put joints().tip (or tipF) on a world point with a pointing pose.
    * Solve to the tip, then return the middle of that paw for reachN or
@@ -6045,28 +6162,49 @@ export class Squirrel {
     const L = ((upperOf(arm === 'N' ? p.armN : p.armF) + SK.fore) * armK(p, arm) + SK.paw) * ext, d = Math.min(L, Math.max(0, Math.hypot(pt[0] - sh[0], pt[1] - sh[1]) - gap));
     return [sh[0] + side * Math.cos(rise) * d, sh[1] - Math.sin(rise) * d];
   }
-  /** Let the eyes track the same mark as a moving prop. Supply a
-   * drawing point (card.project for a distant object) and a weight
-   * for a glance. In front view a slight nod follows the mark.
-   * Set nod in p to direct it yourself, or to 0 to move just the eyes. */
+  /** Look at a mark: the eyes first, then the head turns and tips a
+   * little after them. Supply a drawing point (card.project for a
+   * distant object) and a weight for a glance. The body and the hands
+   * stay as they are, so this can follow a pin or a grasp. A pose that
+   * gives its own yaw or nod keeps it. nod: 0 moves just the eyes. */
   watch(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, weight = 1): SqPose {
     if (weight <= 0) return p;
-    const view = o.view ?? 'side', R = this.solve(p, view), G = faceAt(p, view);
-    const eye = R.onHead([lerp(G.eyes[0]!.x,G.eyes[1]!.x,.5 * G.eyes[1]!.vis), G.eyes[0]!.y]);
+    const view = o.view ?? 'side', front = endOn(view), was = p.gaze;
+    // The pose under an earlier watch. Its turn hands over to this one.
+    const rest = was ? { ...p, yaw: (p.yaw ?? 0) - was[0], nod: (p.nod ?? 0) - was[1], head: p.head - was[2] } : p;
     const target = this.local(x, y, wx, wy, o);
-    const [a,b] = rotP([target[0] - eye[0], target[1] - eye[1]], -R.headA);
-    const d = Math.hypot(a,b,72 * this.headK);
-    const pose = p.nod === undefined && endOn(view) ?
-      { ...p, nod: clamp(weight) * b / d * .191 } : p;
+    const see = (q: SqPose) => {
+      const R = this.solve(q, view), G = faceAt(q, view);
+      const eye = R.onHead([lerp(G.eyes[0]!.x,G.eyes[1]!.x,.5 * G.eyes[1]!.vis), G.eyes[0]!.y]);
+      const [a,b] = rotP([target[0] - eye[0], target[1] - eye[1]], -R.headA);
+      return { G, quarter: R.quarter, a, b, d: Math.hypot(a,b,72 * this.headK) };
+    };
+    const w = clamp(weight), turn = slope(.1, .94, .06, w), first = see(rest);
+    const u = first.a / first.d, v = first.b / first.d, ps = first.G.ps;
+    // Hands already on something keep the chin where they left it.
+    const free = 1 - locked(p), nod = was || p.nod === undefined, yaw = p.nod !== 0 && (was || p.yaw === undefined);
+    const goal: Gaze = [
+      yaw ? (view === 'away' ? .19 : .31) * softLimit(u - .82 * ps, 1, .5) : 0,
+      nod && front ? .21 * v : 0,
+      p.nod === 0 ? 0 : .25 * ps * (v > 0 ? v * free : v) / (front ? lerp(.35, .8, first.quarter) : 1),
+    ];
+    const gaze = goal.map((to, i) => lerp(was?.[i] ?? 0, to, turn)) as unknown as Gaze;
+    const pose: SqPose = { ...rest, head: rest.head + gaze[2], gaze };
+    if (gaze[0] || rest.yaw !== undefined) pose.yaw = (rest.yaw ?? 0) + gaze[0];
+    if (gaze[1] || rest.nod !== undefined) pose.nod = (rest.nod ?? 0) + gaze[1];
+    const { G, a, b, d } = see(pose);
     // At three-quarter the nose has already turned part of the way.
     // Leave the round iris visible at the inner corner.
-    const turn = smootherstep(9, 44, G.yaw) * (1 - smootherstep(51, 83, G.yaw));
-    const forward = .74 * G.ps + .42 * turn * smoothstep(0, .86, a / d) * (1 - .534 * smoothstep(.22, .75, b / d));
+    const side = smootherstep(9, 44, G.yaw) * (1 - smootherstep(51, 83, G.yaw));
+    const forward = .74 * G.ps + .42 * side * smoothstep(0, .86, a / d) * (1 - .534 * smoothstep(.22, .75, b / d));
     return express(pose, { ...p.expr, lookX: clamp(1.08 * a / d - forward, -1, 1),
-      lookY: clamp(1.08 * b / d, -1, 1), converge: .36 * smootherstep(345, 57, d / this.headK) }, weight);
+      lookY: clamp(1.08 * b / d, -1, 1), converge: .36 * smootherstep(345, 57, d / this.headK) }, slope(.03, .74, .03, w));
   }
 
-  /** Point with the whole arm. Feed 0..1 out and back. Clear the
+  /** Point with the whole body. Feed 0..1 out and back. The weight goes
+   * toward the mark ahead of the hand and comes home after it, the
+   * shoulder rises to a high one, and the tail balances. A hand that
+   * is already holding something keeps the body where it is. Clear the
    * cheek before raising the finger. In front view the free hand
    * on the target's side takes over as it crosses the chest.
    * Pick a hand explicitly to override, including a held prop.
@@ -6077,7 +6215,8 @@ export class Squirrel {
       } = {}): SqPose {
     if (weight <= 0) return p;
     const view = o.view ?? 'side', front = endOn(view);
-    const goal = this.local(x,y,wx,wy,o), restPose = this.solve(p, view);
+    const goal = this.local(x,y,wx,wy,o);
+    let restPose = this.solve(p, view);
     // Ease the arm down before the target passes its shoulder.
     // The automatic hand-off takes place with both hands at rest.
     if (arm === 'auto') {
@@ -6088,13 +6227,29 @@ export class Squirrel {
       else if (busyF || !front || p.armN.across) arm = 'N';
       else arm = p.armF.across || goal[0] < middle ? 'F' : 'N';
     }
-    const near = arm === 'N', sh = near ? restPose.armN.sh : restPose.armF.sh;
+    const near = arm === 'N';
+    let sh = near ? restPose.armN.sh : restPose.armF.sh;
     const a = near ? p.armN : p.armF, across = front && a.across;
     const lane = bendSide(front, a, near ? 1 : -1) * (goal[0] - sh[0]);
     const distance = Math.hypot(goal[0] - sh[0], goal[1] - sh[1]);
     const zone = Math.min(smoothstep(4, 215, lane), smoothstep(76, 187, distance));
     const k = clamp(weight) * zone;
     if (!k) return p;
+    // From the hips up. A low mark takes more of the lean, a high one
+    // lifts the chest. The weight settles before the finger opens.
+    const high = clamp((sh[1] - goal[1]) / Math.max(1, distance), -1, 1);
+    const body = slope(.03, .74, .03, k) * (1 - locked(p));
+    if (body) {
+      const way = Math.sign(goal[0] - sh[0]) * Math.sqrt(1 - high * high);
+      const lean = front ? (across ? .052 : .092) * way : .084 - .088 * high;
+      p = front ? { ...p, tilt: (p.tilt ?? 0) + body * lean } : leanBy(p, body * lean);
+      p = {
+        ...p, sy: p.sy * (1 + .018 * high * body),
+        tail: p.tail - .62 * body * lean, tailBend: (p.tailBend ?? 0) - .9 * body * lean, tailTip: (p.tailTip ?? 0) - 1.3 * body * lean,
+      };
+      restPose = this.solve(p, view);
+      sh = near ? restPose.armN.sh : restPose.armF.sh;
+    }
     const length = lerp(armK(p,arm), stretch, k);
     const q = near ? { ...p, reachK:length } : { ...p, reachKF:length };
     // The moving elbow projects toward us before the forearm
@@ -6118,7 +6273,7 @@ export class Squirrel {
         q[rest] = { ...hand, relax: tuck, ab: (hand.ab ?? .1) + .123 * tuck, slide: hand.slide ?? slide };
       }
     }
-    const raise = smootherstep(.34, 1, k), open = smootherstep(.16,.88,k);
+    const raise = slope(.17, .95, .05, k), open = smoothstep(.16, .82, k);
     // Stay above the other wrist, below the muzzle. The pointing
     // finger can finish higher or lower once the hand is clear.
     // The far shoulder rides higher in a lean. A high mark also
@@ -6132,18 +6287,22 @@ export class Squirrel {
         + .154 * restPose.quarter * close;
     }
     const dip = maxDrop ?? (across ? below + .011 : .43);
-    const sweep = across ? smootherstep(.28, .94, k) : raise;
+    const sweep = across ? slope(.17, .95, .05, k) : raise;
     const drop = across ? lerp(Math.min(.082, dip), dip, sweep) : dip;
     const lift = maxRise ?? (across ? -below : .62);
     let origin = sh;
     if (front && !across && !a.slide) {
       const axis = near ? 'armN' : 'armF';
-      const slide: Pt = [(near ? 18 : -18) * k * idleOf(a), 3 * k];
+      const slide: Pt = [(near ? 18 : -18) * k * idleOf(a), (3 - 11 * Math.max(0, high)) * k];
       q[axis] = { ...q[axis], slide };
       origin = addP(sh, slide);
+      // The other hand lets go of the chest as the weight leaves it.
+      const other = near ? 'armF' : 'armN', hand = p[other];
+      if (hand.relax === undefined && hand.rot === undefined && !(near ? p.reachF : p.reachN))
+        q[other] = { ...hand, relax: .55 * body, ab: abOf(hand) + .05 * body };
     }
     const point = this.pointFrom(origin,goal,q,extent,arm,Math.max(-drop,lift*sweep),drop,48,front);
-    const w = across ? smoothstep(0, .95, k) : smoothstep(0, .95, weight) * zone;
+    const w = across ? slope(.05, .95, .05, k) : slope(.05, .91, .05, clamp(weight)) * zone;
     const aimed = near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
       : { ...q, reachF:point, reachFw:w, pointF:lerp(p.pointF ?? 0,1,open) };
     // The elbow bends below a nearby target. Continuing the forearm
@@ -6153,8 +6312,10 @@ export class Squirrel {
     const r = this.solve(aimed, o.view ?? 'side');
     const { wrist:[u,v], a2 } = near ? r.armN : r.armF;
     const dx = goal[0]-u, dy = goal[1]-v;
-    const turn = lerpAng(a2,Math.atan2(dy,dx),1)-a2;
-    const direction = { angle: a2 + softLimit(turn,1.24,.84), weight: raise * smootherstep(12,42,Math.hypot(dx,dy)) };
+    // (a forearm still coming round from behind has no nearer side to
+    // turn to: the hand follows it until it has)
+    const turn = lerpAng(a2,Math.atan2(dy,dx),1)-a2, round = 1 - smootherstep(1.9, 3.1, Math.abs(turn));
+    const direction = { angle: a2 + round * softLimit(turn,1.24,.84), weight: raise * smootherstep(12,42,Math.hypot(dx,dy)) };
     return near ? { ...aimed, touchN: direction } : { ...aimed, touchF: direction };
   }
 

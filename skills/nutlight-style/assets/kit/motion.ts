@@ -84,6 +84,44 @@ const springRestV = (t: number, freq: number, damping: number) => {
   const z = clamp(damping, 0.02, 0.98), w = TAU * freq, wd = w * Math.sqrt(1 - z * z);
   return ((w * w) / wd) * Math.exp(-z * w * t) * Math.sin(wd * t);
 };
+/** How far apart, and how many, the looks back along a track are (s). */
+const LOOK = 1 / 12, LOOKS = 17;
+const pulls = new Map<string, Float64Array>();
+/** The share each look back has in where a spring is now. They add up to one. */
+export function springPull(freq: number, damping: number, lag = 0): Float64Array {
+  const key = freq + '/' + damping + '/' + lag;
+  let w = pulls.get(key);
+  if (!w) {
+    w = new Float64Array(LOOKS);
+    let last = 0;
+    for (let i = 0; i < LOOKS; i++) {
+      const s = i === LOOKS - 1 ? 1 : springRest((i + .5) * LOOK - lag, freq, damping);
+      w[i] = s - last;
+      last = s;
+    }
+    pulls.set(key, w);
+  }
+  return w;
+}
+/** The last second and a half of a track, newest first, for springPull(). It asks for the present last: a track that
+ * moves something as it is read leaves it where it is now. */
+export function lookBack<T>(t: number, at: (time: number) => T): T[] {
+  const past = new Array<T>(LOOKS);
+  for (let i = LOOKS; i--; ) past[i] = at(t - i * LOOK);
+  return past;
+}
+/**
+ * Where something loose has got to behind the thing that moves it: a damped spring pulled along by the smooth track
+ * `at` (a position or an angle over time). It leaves late, runs on past a stop and settles, and the way back is not the
+ * way out played backwards. It only reads the track's recent past, so it is still a function of time, and a hold is
+ * exact. For a hanging lamp, a ribbon, a strap, an antenna or a branch: `angle = amount * (drag(t, at) - at(t))`.
+ */
+export function drag(t: number, at: (time: number) => number, o: { freq?: number; damping?: number; lag?: number } = {}): number {
+  const w = springPull(o.freq ?? 1.6, o.damping ?? .45, o.lag ?? 0);
+  let y = 0;
+  for (let i = 0; i < w.length; i++) y += w[i]! * at(t - i * LOOK);
+  return y;
+}
 /** one layer of gradient noise: 0 on every whole x, sloping through it either way, so it never pauses there */
 const grad1 = (x: number, seed: number) => {
   const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10);

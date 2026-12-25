@@ -178,7 +178,7 @@ export default class Plans extends Scene {
   override init() {
     if (!this.ctx.params.rehearse) return;
     N.rehearse(0, 7, (t, check) => {
-      const { o, near, oj, small, held } = this.action(t);
+      const { o, near, oj, small, held } = this.acts(t);
       check(this.fore, near, { at: A, draw: o });
       check(this.child, small, {
         at: B,
@@ -194,6 +194,8 @@ export default class Plans extends Scene {
       if (this.planner.faceGap(...C, held.pose, edgeUp, held.opts) < 4) throw Error('tablet too high');
     });
   }
+  // Tails and ears trail behind the acting. Rehearsal and render both draw this.
+  acts = (t: number) => N.perform(t, (t) => this.action(t));
   // Pose and contact are pure functions of scene time. Rehearsal runs the same code.
   action(t: number) {
     const point = N.sweep((t - 0.75) / 0.98, 0.398) * (1 - N.sweep((t - 3.27) / 0.886, 0.425));
@@ -330,7 +332,7 @@ export default class Plans extends Scene {
     st.sprite(this.terrain, 0, 692);
     st.glow(287, 832, 318, k.windowWarm, { ry: 200, alpha: 0.34 });
     st.glow(1516, 476, 551, k.metalLit, { ry: 435, alpha: 0.14 });
-    const { o, near, oj, small, held, rise } = this.action(t);
+    const { o, near, oj, small, held, rise } = this.acts(t);
     const now = this.fore.drawBehind(st, ...A, near, o, 'elbow', 'F');
     this.planner.draw(st, ...C, held.pose, held.opts);
     const hands = this.child.drawBehind(st, ...B, small, oj, 'wrist');
