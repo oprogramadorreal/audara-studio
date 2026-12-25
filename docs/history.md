@@ -3104,12 +3104,13 @@ the loose parts follow", "A setting moves without being asked", "Painted in the 
   flank. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach and a walk seen
   head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through,
   and `drag` does it for a lamp or a ribbon.
-- The settings, redrawn from 03–08: open country in `nature.ts` and `shrubs.ts`, city towers in `towers.ts`, the
-  computing hall in `hall.ts`, a globe with the Earth's coastlines in `earth.ts`, and the data road. `paintTower` and
+- The settings, redrawn from 03–08: open country in `nature.ts`, `peaks.ts` and `shrubs.ts`, city towers in
+  `towers.ts` and the waterfront in `vista.ts`, the computing hall in `hall.ts`, the Moon base and its rover, planets
+  with weather and a globe with the Earth's coastlines in `earth.ts`, nebulas and the data road. `paintTower` and
   `paintSkyline` took the place of `paintSpire` and `paintHighrise`.
 - What moves by itself. `stir.ts` is one wind for both stages, and `valley` a lake view whose clouds and sun path
   move. `hover` floats a camera at rest, for a scene that asks for it.
-- Paint drawn far above its baked size is read smoothly (`stage-gl.ts`).
+- Paint drawn far above its baked size is read smoothly (`stage-gl.ts`). `bakeFit` finds the box of a prop by itself.
 - The examples and the two starter scenes in the guides use all of this, so a session that copies one has it from
   the start.
 
@@ -3120,9 +3121,10 @@ first render. Playing the first turn of a head stopped the preview for 60 ms at 
 the eye now fades in its colours like the iris, and so does every other gradient on the cast. The longest gap on a
 first play of the eleven examples is 18 ms. `verify` caught the frame before leaving a trace twice: the wind was laid
 out round the camera of the last frame, and the sky layer of a lake view ended in a half clear row at the horizon. The
-wind now waits for the shot's view and the sky goes on behind the shore. Looking back over the act costs about a
-quarter of a millisecond per squirrel. In the busiest 2D shot, with three, the preview's work per frame on the CPU went
-from 2.4 to 5.1 ms. It still draws 160 frames a second on an RTX 5070 Laptop.
+wind now waits for the shot's view and the sky goes on behind the shore. A render of every example with the cut sides
+of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
+Looking back over the act costs about a quarter of a millisecond per squirrel. In the busiest 2D shot, with three, the
+preview's work per frame on the CPU went from 2.4 to 5.1 ms. It still draws 160 frames a second on an RTX 5070 Laptop.
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Other GPUs and systems.
 Turned down: a wind-up before each gesture, a simulation carried from frame to frame, and a camera that never rests as

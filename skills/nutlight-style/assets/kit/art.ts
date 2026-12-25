@@ -200,6 +200,28 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
   return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim, flex: o.flex };
 }
 
+/** A drawing placed by its own origin, in a box found for you, so no side of it is cut. It is drawn twice: once small to
+ * see how far it reaches, then for real. Use `bakeAt` for a picture that fills or is cut by its box, like a wall or a sky. */
+export function bakeFit<T = unknown>(draw: (c: CanvasRenderingContext2D) => T,
+    o: Pick<BakeOpts, 'res' | 'rim' | 'flex'> & { defocus?: number } = {}): Art {
+  const far = 2048, step = 8, n = (2 * far) / step;
+  const c = scaleContext2D(makeCanvas(n, n).getContext('2d', cpu)!, 1 / step);
+  c.translate(far, far);
+  draw(c);
+  const px = c.getImageData(0, 0, n, n).data;
+  let x0 = n, y0 = n, x1 = -1, y1 = -1;
+  for (let i = 0; i < n * n; i++) {
+    if (!px[4 * i + 3]) continue;
+    const x = i % n, y = (i - x) / n;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = y;
+  }
+  if (x1 < 0) throw Error('bakeFit: nothing is drawn near the origin');
+  if (Math.min(x0, y0) === 0 || Math.max(x1, y1) === n - 1) throw Error(`bakeFit: the drawing reaches ${far} units from its origin. Give bakeAt the box to keep`);
+  // One more cell on every side, for what is too faint to show at this size.
+  const origin = [far - (x0 - 1) * step, far - (y0 - 1) * step] as const;
+  return bake((x1 - x0 + 3) * step, (y1 - y0 + 3) * step, draw, { origin, res: o.res, rim: o.rim ?? 0, pad: 4, defocus: o.defocus, flex: o.flex });
+}
+
 /** One seamless drawing repeated by the sampler. Paint all the way
  * to matching edges. The anchor and returned size span the whole run.
  * Socket marks and other painter data come from the first tile. */

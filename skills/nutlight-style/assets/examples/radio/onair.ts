@@ -39,7 +39,7 @@ export default class OnAir extends Scene {
   });
   lamp = N.bakeAt(510, 528, 301, 499, (c) => N.paintDeskLamp(c, R, 2.42));
   fern = N.bakeAt(322, 300, 161, 289, (c) => N.paintPottedPlant(c, R));
-  log = N.bakeAt(470, 250, 235, 172, (c) => N.paintNotebook(c, R, 312, { diagram: 'orbit' }));
+  log = N.bakeFit((c) => N.paintNotebook(c, R, 312, { diagram: 'orbit' }));
 
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st,

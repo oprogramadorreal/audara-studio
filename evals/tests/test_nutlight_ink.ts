@@ -835,6 +835,24 @@ try {
         }
         if (match < 1000) throw Error('empty ' + type);
       }
+    // One seed is one city. Its lamps go on at night and off by day, and
+    // no tower, tree or roof moves for it.
+    const street = (rig, seed) => {
+      c.clearRect(0, 0, w, h);
+      N.paintSkyline(c, N.rig(rig), { from: 0, to: w, y: h - 4, height: 230, centre: 410, gap: 130, ranks: 4, seed, glow: 0 });
+      return c.getImageData(0, 0, w, h).data;
+    };
+    for (const seed of [3, 8, 21]) {
+      const night = street('blueHour', seed), day = street('morning', seed);
+      let built = 0,
+        moved = 0;
+      for (let i = 3; i < night.length; i += 4) {
+        built += Number(night[i] > 128);
+        moved += Number(night[i] > 128 !== day[i] > 128);
+      }
+      // A red lamp on a mast is a few pixels.
+      if (built < 20000 || moved > 0.004 * built) throw Error('the city changed overnight ' + [seed, built, moved]);
+    }
     const treeLine = (seed, sun, rugged) => {
       c.clearRect(0, 0, w, h);
       const knots = [
@@ -2149,6 +2167,59 @@ try {
   });
   assert.deepEqual([again.seam, again.wind], [0, 0], 'the last frame left a trace');
   assert.ok(again.moved > 1000, 'nothing stirred');
+  // Two examples stood a laptop in a box worked out by hand, and it cut
+  // the top off the lid. A fitted box holds all that a roomy one does,
+  // with the origin in the same place, and nothing touches its sides.
+  const fitted = await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const R = N.rig('hub'), half = 1300, res = 0.5;
+    const things: Record<string, (c: CanvasRenderingContext2D) => void> = {
+      screen: (c) => N.paintNotebook(c, R, 492, { diagram: 'orbit', slant: 0.41 }),
+      lid: (c) => N.paintNotebook(c, R, 465, { back: true, slant: -0.31 }),
+      mast: (c) => {
+        c.fillStyle = '#FFFFFF';
+        c.fillRect(300, -900, 1, 700);
+      },
+      light: (c) => N.pool(c, -40, 60, 330, 90, '#FFD9A8', 0.9),
+      haze: (c) => {
+        c.filter = 'blur(14px)';
+        c.fillStyle = '#FFFFFF';
+        c.fillRect(-60, -500, 120, 90);
+      },
+    };
+    const wrong: string[] = [], sizes: Record<string, number[]> = {};
+    for (const [name, paint] of Object.entries(things)) {
+      const fit = N.bakeFit(paint, { res }), roomy = N.bakeAt(2 * half, 2 * half, half, half, paint, { res });
+      const [a, b] = [fit, roomy].map(({ tex: { image } }) =>
+        image.getContext('2d').getImageData(0, 0, image.width, image.height)
+      );
+      // Pages of this check paint at twice the size, so here a unit is a pixel.
+      const dx = half - fit.ox, dy = half - fit.oy;
+      let outside = 0, apart = 0, edge = 0;
+      for (let y = 0, i = 0; y < b.height; y++)
+        for (let x = 0; x < b.width; x++, i += 4) {
+          const u = x - dx, v = y - dy;
+          if (u < 0 || v < 0 || u >= a.width || v >= a.height) {
+            outside += b.data[i + 3];
+            continue;
+          }
+          const j = 4 * (v * a.width + u);
+          // Colour counts as much as it covers. A few edges round another way at another place in the canvas.
+          if ([0, 1, 2].some((q) => Math.abs(a.data[j + q] * a.data[j + 3] - b.data[i + q] * b.data[i + 3]) > 8 * 255)) apart++;
+          if (!u || !v || u === a.width - 1 || v === a.height - 1) edge += a.data[j + 3];
+        }
+      if (outside || apart > 60 || edge) wrong.push([name, outside, apart, edge].join(' '));
+      sizes[name] = [fit.w, fit.h];
+    }
+    for (const paint of [() => {}, (c) => c.fillRect(-10, -10, 3000, 20)])
+      try {
+        N.bakeFit(paint);
+        wrong.push('no complaint');
+      } catch {}
+    return { wrong, sizes };
+  });
+  assert.deepEqual(fitted.wrong, [], 'a fitted box cut its drawing');
+  console.log({ fitted: fitted.sizes });
   // The browser builds another raster pass the first time it paints a
   // gradient under a globalAlpha. In the preview the first turn of a
   // head used to stop for it. A part that fades does so in its colours.

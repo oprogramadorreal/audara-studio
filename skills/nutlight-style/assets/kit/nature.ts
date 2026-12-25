@@ -171,11 +171,13 @@ function skyTones(R: Rig, base: string, lit: string) {
     far: (col: string) => mixs(col, mixs(k.skyMid, k.skyLow, 0.32), 0.42),
   };
 }
+const crescent = (edge = 0.3) => edge < 0 ? lerp(0.44, 1, clamp(-edge)) : lerp(0.44, 0.13, clamp(edge));
 export interface CloudOptions { seed?: number; base?: string; lit?: string; light?: Pt; streak?: boolean; edge?: number }
 /**
  * A cloud by itself in the box (0..w, 0..h) (07, 08): a high head off the middle with its shoulders, billows running
  * out along a flat base, a fainter heap standing behind it, and a streak or two across the foot. The sun side of the
- * outer billows is lit. `edge` 0..1 narrows that light to a sliver. `streak` gives one of the thin level clouds that
+ * outer billows is lit. `edge` 0..1 narrows that light to a sliver; toward −1 the whole heap is lit and the shade keeps
+ * to its foot, as when the sun is down behind you. `streak` gives one of the thin level clouds that
  * lie near a low sun instead. The base sinks into the sky. The same seed gives the same cloud.
  */
 export function paintCloud(c: C2, w: number, h: number, R: Rig, o: CloudOptions = {}) {
@@ -193,7 +195,7 @@ export function paintCloud(c: C2, w: number, h: number, R: Rig, o: CloudOptions 
     return;
   }
   const left = rnd() < 0.5, u0 = left ? 0.3 + 0.12 * rnd() : 0.58 + 0.12 * rnd(), s = left ? 1 : -1;
-  const foot = h * 0.9, H = foot * 0.97, turn = lerp(0.44, 0.13, clamp(o.edge ?? 0.3));
+  const foot = h * 0.9, H = foot * 0.97, turn = crescent(o.edge);
   // Never wider than a full dome allows. A long box takes a second, lower dome down the slope.
   const second: [number, number][] = w > h * 2.1 ? [[clamp(u0 + s * (0.2 + 0.16 * rnd()), 0.1, 0.9), 0.4 + 0.22 * rnd()]] : [];
   sheetOver(c, 0, 0, w, h, (g) => {
@@ -222,7 +224,7 @@ export function paintCloud(c: C2, w: number, h: number, R: Rig, o: CloudOptions 
 export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: Omit<CloudOptions, 'streak'> & { n?: number } = {}) {
   if (!(w > 0 && h > 0)) return;
   const rnd = mulberry32(o.seed ?? 7), T = skyTones(R, o.base ?? R.c.cloud, o.lit ?? R.c.cloudLit), L = skyward(R, o.light);
-  const foot = h * 0.92, H = foot * 0.97, turn = lerp(0.34, 0.13, clamp(o.edge ?? 0.3));
+  const foot = h * 0.92, H = foot * 0.97, turn = Math.min(crescent(o.edge), 0.9 * crescent(o.edge) - 0.02);
   const count = Math.max(2, Math.round((o.n ?? w / 70) / 6.5));
   sheetOver(c, 0, 0, w, h, (g) => {
     g.translate(0, foot);
@@ -416,8 +418,11 @@ function tuft(c: C2, rnd: Rnd, x: number, y: number, w: number, h: number, s: nu
   c.fillStyle = lgrad(c, 0, y - h, 0, y, [[0, body], [0.4, body], [1, low]]);
   c.fill(p);
   if (k <= 0.03) return;
+  // Atop, or the lit side would grow a thicker edge than the other.
+  c.globalCompositeOperation = 'source-atop';
   c.fillStyle = lgrad(c, x + s * r * 0.9, y - h * 0.98, x - s * r * 0.3, y - h * 0.4, [[0, css(light, k)], [0.26, css(light, 0.56 * k)], [0.8, css(light, 0)]]);
   c.fill(p);
+  c.globalCompositeOperation = 'source-over';
 }
 /**
  * The woods on a hill (05, 07): tree behind tree down the slope, one dark quiet mass, with the light gathered where the
@@ -468,7 +473,8 @@ function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree:
       if (f > 0.16 && t > 7) { c.save(); onto(c, p); c.fillStyle = css(warm(base, lits[0]!, 0.6), clamp(1.2 * f)); c.fill(beyond(p, -s * wide * 0.16, t * 0.05), 'evenodd'); c.restore(); }
       continue;
     }
-    const tw = tree * (0.26 + 0.4 * rnd() ** 1.8), th = Math.min(tw * (1.3 + 0.9 * rnd()), tree * 0.8, y - 1), f = clamp(faces(x, y - th * 0.5) * (0.36 + 0.9 * rnd())), own = body(v), tone = mixs(own, rnd() < 0.5 ? deep : air, 0.14 * rnd()), lit = lits[Math.floor(rnd() * lits.length)]!;
+    // Smaller all round where the picture leaves no room above it. Its leaves rise a tenth higher than its head.
+    const wide = tree * (0.26 + 0.4 * rnd() ** 1.8), tall = Math.min(wide * (1.3 + 0.9 * rnd()), tree * 0.8), th = Math.min(tall, (y - 1) * 0.88), tw = wide * (th / tall), f = clamp(faces(x, y - th * 0.5) * (0.36 + 0.9 * rnd())), own = body(v), tone = mixs(own, rnd() < 0.5 ? deep : air, 0.14 * rnd()), lit = lits[Math.floor(rnd() * lits.length)]!;
     if (th > 0) tuft(c, rnd, x, y, tw, th, s, warm(tone, lit, 0.1 * f), mixs(own, deep, 0.8 - 0.4 * v), f > 0.04 ? warm(tone, lit, 0.4 + 0.3 * f) : mixs(tone, air, 0.5), f > 0.04 ? clamp(0.2 + 1.2 * f) : 0.12);
   }
   c.restore();
@@ -859,19 +865,20 @@ export function paintBoulder(c: C2, R: Rig, w: number, h: number, o: Omit<RockOp
 // Trees up close
 // ------------------------------------------------------------------------------------------------------------
 /**
- * A spruce up close, its foot at (x, foot): a bare spike, then thick drooping boughs that end in rounded lobes. The two
- * sides are staggered and no bough repeats, so it never turns into a stack of triangles. `side` is where the light comes
- * from, 1 right or −1 left: there the upper edges of the boughs catch it. The other side stays one dark mass.
+ * A spruce up close, its foot at (x, foot): a bare spike, then many boughs that droop and lift again at their ends, a
+ * long one and a short one in turn, with sky showing between the tips (07). The two sides are staggered and no bough
+ * repeats, so it never turns into a stack of triangles. `side` is where the light comes from, 1 right or −1 left: there
+ * the upper edges of the boughs catch it. The other side stays one dark mass.
  */
 function spruce(c: C2, rnd: Rnd, x: number, foot: number, t: number, w: number, side: number, base: string, deep: string, rim: string, glow: number) {
-  const top = foot - t, stem = t * (0.03 + 0.02 * rnd()), cap = t * (0.13 + 0.05 * rnd()), lean = (rnd() - 0.5) * w * 0.1, n = clamp(Math.round(5 + t / 46), 5, 10);
+  const top = foot - t, stem = t * (0.03 + 0.02 * rnd()), cap = t * (0.1 + 0.05 * rnd()), lean = (rnd() - 0.5) * w * 0.1, n = clamp(Math.round(5.5 + t / 40), 6, 14);
   const ax = (y: number) => x + (lean * (foot - y)) / t, wide = (y: number) => (w / 2) * (0.13 + 0.87 * clamp((y - top) / (t - stem)) ** 0.94);
   const boughs: { y: number; s: number; r: number; d: number }[] = [];
   for (const s of [1, -1]) {
     const m = n + (rnd() < 0.5 ? 0 : 1), step = (t - stem - cap) / m;
     for (let j = 0; j < m; j++) {
-      const y = top + cap + step * (j + 0.6 + 0.34 * (rnd() - 0.5));
-      boughs.push({ y, s, r: wide(y) * (0.84 + 0.3 * rnd()), d: step * (0.95 + 0.3 * rnd()) });
+      const y = top + cap + step * (j + 0.6 + 0.4 * (rnd() - 0.5));
+      boughs.push({ y, s, r: wide(y) * ((j + (s > 0 ? 1 : 0)) % 2 ? 0.98 + 0.18 * rnd() : 0.72 + 0.2 * rnd()), d: step * (0.92 + 0.34 * rnd()) });
     }
   }
   boughs.sort((a, b) => b.y - a.y);
@@ -883,18 +890,18 @@ function spruce(c: C2, rnd: Rnd, x: number, foot: number, t: number, w: number, 
   c.fill(polyPath([[ax(top + cap * 0.6), top + cap * 0.6], [ax(foot - stem) + w * 0.27, foot - stem * 1.4], [ax(foot - stem) - w * 0.27, foot - stem * 1.4]]));
   for (const { y, s, r, d } of boughs) {
     const cx = ax(y), X = (v: number) => cx + s * r * v, Y = (v: number) => y + d * v, p = new Path2D(), lit = s === side && glow > 0;
-    p.moveTo(cx - s * w * 0.02, Y(-1.15));
-    p.quadraticCurveTo(X(0.5), Y(-0.66), X(0.82), Y(-0.06));
-    p.bezierCurveTo(X(1.02), Y(0.16), X(1.02), Y(0.58), X(0.8), Y(0.48));
-    p.quadraticCurveTo(X(0.68), Y(0.4), X(0.6), Y(0.3));
-    p.quadraticCurveTo(X(0.52), Y(0.72), X(0.32), Y(0.46));
-    p.quadraticCurveTo(X(0.18), Y(0.74), cx - s * w * 0.02, Y(0.5));
+    p.moveTo(cx - s * w * 0.02, Y(-1.25));
+    p.bezierCurveTo(X(0.3), Y(-0.9), X(0.6), Y(0.02), X(0.9), Y(0.1));
+    p.bezierCurveTo(X(1.04), Y(0.1), X(1.05), Y(0.42), X(0.9), Y(0.46));
+    p.quadraticCurveTo(X(0.76), Y(0.5), X(0.66), Y(0.24));
+    p.bezierCurveTo(X(0.68), Y(0.66), X(0.5), Y(0.78), X(0.42), Y(0.36));
+    p.bezierCurveTo(X(0.42), Y(0.74), X(0.2), Y(0.86), cx - s * w * 0.02, Y(0.5));
     p.closePath();
     c.fillStyle = lgrad(c, cx, 0, X(1), 0, [[0, mixs(deep, base, 0.4)], [0.45, mixs(deep, base, 0.8)], [1, lit ? sunny : base]]);
     c.fill(p);
     c.save(); onto(c, p);
-    c.fillStyle = lgrad(c, 0, Y(-0.6), 0, Y(0.16), [[0, css(deep, 0.72)], [1, css(deep, 0)]]);
-    c.fillRect(Math.min(cx - s * w * 0.03, X(1.1)), Y(-1.3), Math.abs(X(1.1) - cx) + w * 0.03, d * 1.5);
+    c.fillStyle = lgrad(c, 0, Y(-0.7), 0, Y(0.2), [[0, css(deep, 0.78)], [1, css(deep, 0)]]);
+    c.fillRect(Math.min(cx - s * w * 0.03, X(1.1)), Y(-1.4), Math.abs(X(1.1) - cx) + w * 0.03, d * 1.5);
     if (lit) {
       c.fillStyle = lgrad(c, cx, 0, X(1), 0, [[0, css(rim, 0)], [0.42, css(rim, 0.16 * glow)], [0.8, css(rim, 0.9 * glow)], [1, css(rim, glow)]]);
       c.fill(beyond(p, -side * e * 0.7, Math.max(e, d * 0.15)), 'evenodd');
@@ -902,14 +909,14 @@ function spruce(c: C2, rnd: Rnd, x: number, foot: number, t: number, w: number, 
     c.restore();
   }
   // The spike: slightly hollow sides, and small lobes where the first boughs begin.
-  const y1 = top + cap * 1.02, r1 = wide(y1) * 0.86, hx = ax(y1), tip = ax(top), p = new Path2D();
+  const y1 = top + cap * 1.02, r1 = wide(y1) * 0.62, hx = ax(y1), tip = ax(top), p = new Path2D();
   p.moveTo(tip, top);
-  p.quadraticCurveTo(hx + r1 * 0.3, y1 - cap * 0.5, hx + r1, y1 - cap * 0.08);
+  p.quadraticCurveTo(hx + r1 * 0.24, y1 - cap * 0.42, hx + r1, y1 - cap * 0.08);
   p.quadraticCurveTo(hx + r1 * 1.02, y1 + cap * 0.1, hx + r1 * 0.62, y1 + cap * 0.02);
   p.quadraticCurveTo(hx + r1 * 0.34, y1 + cap * 0.22, hx, y1 + cap * 0.06);
   p.quadraticCurveTo(hx - r1 * 0.4, y1 + cap * 0.24, hx - r1 * 0.66, y1 + cap * 0.03);
   p.quadraticCurveTo(hx - r1 * 1.04, y1 + cap * 0.08, hx - r1, y1 - cap * 0.1);
-  p.quadraticCurveTo(hx - r1 * 0.3, y1 - cap * 0.5, tip, top);
+  p.quadraticCurveTo(hx - r1 * 0.24, y1 - cap * 0.42, tip, top);
   p.closePath();
   c.fillStyle = lgrad(c, hx - side * r1, 0, hx + side * r1, 0, [[0, mixs(deep, base, 0.6)], [0.5, base], [1, mixs(base, rim, 0.3 * glow)]]);
   c.fill(p);

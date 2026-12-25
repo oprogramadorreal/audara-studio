@@ -1,14 +1,15 @@
 // Distant planes for a window, a terrace or an outdoor shot. The
 // skyline and the rail each own their reflections at the water's edge.
 import { clamp, mod, mulberry32, noise2, pointAtLength, smoothstep, type V2 } from '../engine/util';
-import { pack, rr, type Art, type Illustration } from './art';
+import { pack, rr, type Art, type Illustration, type Pt } from './art';
 import { css, mixs } from './color';
 import { band, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import { drawSun, StarField } from './live';
 import { Path } from './motion';
 import { bakeAt, drawGlints, ell, lgrad, paintWaterline } from './props';
-import { firMark, paintCloud, paintCloudBank, paintCrown, paintLake, paintRidge, planted, planting } from './nature';
+import { firMark, paintCloud, paintCrown, paintLake, paintRidge, planted, planting } from './nature';
+import { paintRange } from './peaks';
 import type { Stage } from './stage';
 import { paintSkyline } from './towers';
 
@@ -22,8 +23,8 @@ export interface SkyOptions {
   res?: number;
 }
 
-/** A sky with the horizon tied to the camera, two ranks of clouds,
- * separate streaks of light and the sun or first stars behind them. */
+/** A sky with the horizon tied to the camera, heaped clouds on both sides of the view,
+ * thin level ones across it and the sun or first stars behind them. */
 export class Horizon {
   readonly sun: SkyOptions['sun'];
   readonly y: number;
@@ -50,31 +51,38 @@ export class Horizon {
         size: [0.62, 1.86],
       });
     const res = (o.res ?? 1) * 0.67;
-    const air = { ...R, c: { ...k, hill: day ? k.skyLow : mixs(k.skyMid, k.cloud, 0.56) } };
-    for (const i of [0, 1]) {
-      const w = i ? 1190 : 1430,
-        h = i ? 288 : 198;
+    // Heaps of unequal size, lit from over the opening between them. By night the greater group stands where the last
+    // light is and takes its colour; the other keeps closer to the sky.
+    const heaps = [
+      { w: 1420, h: 118, side: 1, of: [[0.82, 1], [0.9, 0.56], [0.67, 0.62], [0.55, 0.3], [0.3, 0.86], [0.2, 0.5], [0.05, 0.6]] },
+      { w: 1330, h: 158, side: -1, of: [[0.5, 1], [0.38, 0.74], [0.27, 0.5], [0.15, 0.28], [0.64, 0.7], [0.78, 0.9], [0.92, 0.6]] },
+    ] as const;
+    heaps.forEach(({ w, h, side, of }, i) => {
+      // The nearer group takes the last light all over, the other the sky's, and both turn rose at the foot.
+      const lit = day ? mixs(k.cloudLit, k.lampLight, 0.3) : i ? mixs(k.cloudLit, k.paper, 0.12) : mixs(k.cloud, k.skyMid, 0.16),
+        base = day ? mixs(mixs(k.cloud, k.cloudLit, 0.3), k.skyMid, 0.24) : mixs(k.cloud, k.cloudLit, i ? 0.52 : 0.16);
       this.clouds.push(
         bakeAt(
           w,
-          h,
+          h + 110,
           0,
           h,
           (c) => {
-            c.translate(0, -h);
-            paintCloudBank(c, w, h, air, {
-              seed: seed + i * 5,
-              n: i ? 26 : 23,
-              edge: day ? 0.37 : 0.16,
-              light: [i ? -0.79 : 0.82, -0.49],
-              base: i ? mixs(k.cloud, k.cloudLit, day ? 0.56 : 0.3) : mixs(k.cloud, k.skyMid, day ? 0 : 0.15),
-              lit: i ? mixs(k.cloudLit, k.lampLight, day ? 0.69 : 0.24) : mixs(k.cloudLit, k.skyMid, day ? 0 : 0.21),
-            });
+            // The last light lies along the horizon under the heaps.
+            if (!day) pool(c, w * (i ? 0.4 : 0.62), 4, w * 0.36, 78, k.skyLow, i ? 0.8 : 0.42);
+            for (const [at, size] of [...of].sort((a, b) => b[1] - a[1])) {
+              const high = h * 0.94 * size,
+                wide = Math.min(w, high * (2.1 + 0.5 * size));
+              c.save();
+              c.translate(clamp(at * w - wide / 2, 0, w - wide), -high * 0.96);
+              paintCloud(c, wide, high, R, { seed: seed + Math.round(at * 90) + 7 * i, edge: day ? 0.24 : -0.8, light: [side * (day ? 1 : 0.4), day ? -0.55 : -1], base, lit });
+              c.restore();
+            }
           },
           { res }
         )
       );
-    }
+    });
     this.clouds.push(
       bakeAt(
         1920,
@@ -104,11 +112,11 @@ export class Horizon {
       day = this.R.night < 0.45;
     const b = st.project(960, y, 12).y;
     st.sky({
-      top: day ? mixs(k.skyTop, k.slotDim, 0.22) : mixs(k.towerSide, k.towerEdge, 0.49),
-      bottom: day ? k.skyLow : mixs(k.metalLit, k.towerEdge, 0.54),
+      top: day ? mixs(k.skyTop, k.slotDim, 0.22) : mixs(k.skyTop, k.skyMid, 0.5),
+      bottom: day ? k.skyLow : mixs(k.skyMid, k.haze, 0.62),
       yTop: b - Math.max(313, y),
       yBottom: b - 57,
-      horizon: { y: b - 56, width: 105, color: day ? k.lampLight : k.skyLow, k: day ? 0.15 : 0.58 },
+      horizon: { y: b - 40, width: day ? 105 : 74, color: day ? k.lampLight : k.skyLow, k: day ? 0.15 : 0.4 },
     });
     this.stars?.draw(st, t, { alpha: 0.93, gain: 1.52 });
     if (this.sun) {
@@ -122,11 +130,11 @@ export class Horizon {
     }
     for (let i = 0; i < this.clouds.length; i++) {
       const shift = 124 * Math.sin(t * (0.019 + 0.007 * i) + i * 2.5);
-      st.sprite(this.clouds[i]!, [-128, 934, 0][i]! + shift, y - [95, 78, day ? 157 : 58][i]!, {
+      st.sprite(this.clouds[i]!, [-420, 985, 0][i]! + shift * (i < 2 ? 0.4 : 1), y - [122, 112, day ? 157 : 96][i]!, {
         depth: 11 - i,
         haze: 0,
-        alpha: day ? (i === 2 ? 0.42 : 0.79) : i === 2 ? 0.42 : i ? 0.91 : 0.77,
-        sy: day ? 0.786 : i === 0 ? 0.771 : i === 1 ? 0.805 : 0.68,
+        alpha: i === 2 ? 0.42 : day ? 0.92 : 1,
+        sy: i < 2 ? 1 : day ? 0.786 : 0.68,
       });
     }
   }
@@ -173,8 +181,8 @@ export function paintQuay(c: C2, R: Rig, w: number, h: number, seed = 2) {
     }
   }
   c.restore();
-  // Lamps among the leaves, in twos and threes.
-  for (let i = 0; i < w / 46; i++) {
+  // Lamps among the leaves, in twos and threes. By day they are out.
+  for (let i = 0; i < (R.night < 0.45 ? 0 : w / 46); i++) {
     const a = rnd() * Math.PI,
       y = (0.91 * Math.sin(a) - 1.82) * d;
     for (let j = 0; j < 1 + Math.floor(3 * rnd()); j++) {
@@ -188,7 +196,7 @@ export function paintQuay(c: C2, R: Rig, w: number, h: number, seed = 2) {
   c.beginPath();
   c.ellipse(0, -d * 1.47, r, d, 0, 0, Math.PI);
   c.lineWidth = 0.91 + d * 0.08;
-  c.strokeStyle = k.windowWarm;
+  c.strokeStyle = R.night < 0.45 ? mixs(k.deckLit, k.paper, 0.5) : k.windowWarm;
   c.stroke();
 }
 
@@ -254,8 +262,8 @@ export function paintTerrace(
       a = r * (i === n - 1 ? 1.06 : i === 0 && n > 1 ? 0.94 : 1),
       ry = Math.min(dy * 0.39, a * pitch),
       thick = Math.min(0.2 * dy, 0.24 * a),
-      warm = rnd() < 0.8,
-      room = day ? mixs(k.skyMid, k.paper, 0.5) : warm ? k.windowWarm : mixs(k.towerEdge, k.slot, 0.36),
+      warm = rnd() < 0.88,
+      room = day ? mixs(k.skyMid, k.paper, 0.5) : warm ? k.windowWarm : mixs(k.tower, k.slot, 0.36),
       bright = day ? k.paper : warm ? mixs(k.lampLight, k.paper, 0.36) : mixs(k.slot, k.paper, 0.4);
     // The rooms: one soft light across the drum, dim at both turns and under the ceiling.
     const drum = new Path2D();
@@ -427,6 +435,7 @@ export function bakeTrack(R: Rig, route: Path, o: SkyrailOpts = {}): Art {
     (c) => {
       // Bake against the same samples as the tyres. On a steep slope
       // crop the column capitals under the rail.
+      const pale = R.night < 0.45 ? 0 : 1, side = mixs(k.deck, k.haze, 0.42 * pale), top = mixs(k.deckLit, k.paper, 0.5 * pale);
       const path = new Path2D();
       for (const p of route.pts) path.lineTo(p.x, p.y);
       const below = new Path2D(path);
@@ -475,7 +484,7 @@ export function bakeTrack(R: Rig, route: Path, o: SkyrailOpts = {}): Art {
       }
       c.restore();
       for (const [a, b, color] of [
-        [0, 25, k.towerSide], [0, 19, k.deck], [0, 5, k.deckLit],
+        [0, 25, k.towerSide], [0, 19, side], [0, 5, top],
         [0, 2.3, k.lampLight], [14, 15, k.towerEdge],
       ] as const) {
         const strip = new Path2D();
@@ -685,8 +694,10 @@ export class Vista {
   readonly sky: Horizon;
   readonly rail?: Skyrail;
   private ridge: Art;
+  private lake: Art;
   private city: Art;
   private banks: Art;
+  private lamps?: StarField;
   private centre: number;
 
   constructor(
@@ -712,75 +723,51 @@ export class Vista {
       480,
       438 - y,
       (c) => {
-        const color = mixs(mixs(k.skyMid, k.cloud, 0.4), day ? k.tower : k.towerSide, day ? 0.42 : 0.34),
-          glow = mixs(k.skyMid, k.cloudLit, day ? 0.5 : 0.38);
+        // One great mountain off the middle with lower ones beside it, far hills in the sky's own colour behind them and
+        // wooded ones in front.
+        const v = clamp((x + 480) / 2880, 0.3, 0.76),
+          rock = day ? mixs(mixs(k.skyMid, k.cloud, 0.4), k.tower, 0.38) : mixs(k.skyMid, k.hill, 0.5),
+          glow = day ? mixs(k.skyMid, k.cloudLit, 0.6) : mixs(rock, mixs(k.cloud, k.cloudLit, 0.3), 0.5),
+          air = { ...R, c: { ...k, hillFar: day ? rock : mixs(rock, k.haze, 0.4) } };
         c.save();
-        c.translate(-480, y - 298);
-        const v = clamp((x + 480) / 2880, 0.34, 0.72);
-        paintRidge(c, 2880, 343, R, {
+        c.translate(-480, y - 226);
+        paintRange(c, 2880, 232, air, {
           seed,
-          knots: [
-            [0, 0.7],
-            [v - 0.26, 0.74],
-            [v - 0.18, 0.72],
-            [v - 0.051, 0.232],
-            [v - 0.034, 0.36],
-            [v, 0.471],
-            [v + 0.023, 0.531],
-            [v + 0.04, 0.509],
-            [v + 0.084, 0.552],
-            [v + 0.116, 0.47],
-            [v + 0.129, 0.543],
-            [v + 0.24, 0.28],
-            [1, 0.37],
-          ],
-          base: mixs(color, k.haze, 0.2),
-          lit: mixs(color, glow, 0.82),
-          sun: 0.88,
-        });
-        c.translate(0, 85);
-        paintRidge(c, 2880, 239, R, {
-          seed: seed + 11,
-          knots: [
-            [0, 0.32],
-            [v - 0.22, 0.21],
-            [v - 0.114, 0.48],
-            [v - 0.08, 0.36],
-            [v - 0.049, 0.51],
-            [v - 0.032, 0.46],
-            [v - 0.02, 0.553],
-            [v + 0.02, 0.51],
-            [v + 0.08, 0.45],
-            [v + 0.14, 0.61],
-            [v + 0.21, 0.24],
-            [1, 0.38],
-          ],
-          base: mixs(color, k.haze, 0.44),
-          lit: mixs(color, mixs(glow, k.haze, 0.4), 0.7),
-          sun: 0.78,
+          sun: 1.3,
+          peaks: [[v - 0.045, 0.98], [v + 0.05, 0.52], [v + 0.13, 0.4], [v - 0.15, 0.46], [v - 0.24, 0.6], [v + 0.24, 0.58], [v + 0.36, 0.42], [v - 0.36, 0.44], [v + 0.5, 0.56], [v - 0.5, 0.5]],
+          base: rock,
+          lit: glow,
         });
         c.restore();
-        // The town in the valley: lamps along a few streets that climb and thin out.
-        if (!day)
-          for (let j = 0; j < 7; j++) {
-            const wide = 640 - j * 66,
-              slope = (rnd() - 0.5) * 0.05;
-            for (let u = -wide; u < wide; u += 5 + 26 * rnd() ** 2) {
-              const at = noise2(u * 0.013, j * 3.7, seed);
-              if (at < 0.42) continue;
-              c.fillStyle = css(rnd() < 0.3 ? k.windowWarm : k.lampLight, (0.3 + 0.6 * rnd()) * (1 - j * 0.09));
-              c.fillRect(x + u, y - 9 - j * 7.6 - 9 * at + u * slope, 1.1 + 1.5 * rnd(), 1.1);
-            }
+        for (let i = 0; i < 2; i++) {
+          const high = i ? 74 : 112, hills: Pt[] = [];
+          for (let u = 0, n = 0; ; n++) {
+            // Lower where the view opens.
+            const open = clamp(Math.abs(u - v) / 0.16);
+            hills.push([u, 1 - (0.3 + 0.66 * open) * (n % 2 ? 0.42 + 0.2 * rnd() : 0.8 + 0.2 * rnd())]);
+            if (u === 1) break;
+            u = Math.min(1, u + 0.03 + 0.045 * rnd());
           }
+          c.save();
+          c.translate(-480, y - high + 4);
+          const body = day ? mixs(rock, k.leafMid, 0.1 + 0.14 * i) : mixs(rock, k.hill, 0.12 + 0.24 * i);
+          paintRidge(c, 2880, high, R, { seed: seed + 11 * i + 3, knots: hills, base: body, lit: mixs(body, glow, 0.3), sun: 0.9, forest: 5 + 4 * i });
+          c.restore();
+        }
       },
-      { res: 0.59 * res }
+      { res: 0.72 * res }
     );
-    const water = Math.ceil(clamp(o.waterHeight ?? 970, 0, 970));
-    this.city = bakeAt(
+    // Some of the valley's lamps twinkle.
+    const open = (spires ? 330 : 280) * 0.56;
+    if (!day) this.lamps = new StarField({ seed: seed + 5, n: 30, x: x - open, y: y - 60, w: 2 * open, h: 50, size: [0.7, 1.7], sparkle: 0 });
+    const water = Math.ceil(clamp(o.waterHeight ?? 970, 0, 970)),
+      shine = day ? 0.24 : 1; // of windows and lamps in the water
+    // The water is soft and the city is full of fine light, so each has its own scale.
+    this.lake = bakeAt(
       2760,
-      610 + water,
+      Math.max(8, water + 2),
       420,
-      610 - y,
+      2 - y,
       (c) => {
         const sun = this.sky.sun,
           streaks: V2[] = [];
@@ -793,6 +780,33 @@ export class Vista {
           lit: day ? k.windowWarm : k.waterLit,
         });
         c.restore();
+        for (let u = -410; u < 2330; u += 34 + 120 * rnd()) streaks.push({ x: u, y: 60 + 190 * rnd() ** 2 });
+        // Strips of light from the lit windows at the far shore, broken
+        // by rows of increasingly long ripples toward the viewer.
+        for (const p of streaks) {
+          const l = p.y,
+            color = rnd() < 0.6 ? k.windowWarm : k.slot;
+          c.fillStyle = lgrad(c, 0, y, 0, y + l, [
+            [0, css(color, 0.55 * shine)],
+            [0.28, css(color, 0.3 * shine)],
+            [1, css(color, 0)],
+          ]);
+          c.fillRect(p.x, y, 2 + 5 * rnd(), l);
+          for (let i = 0; i < 36; i++) {
+            const v = rnd();
+            c.fillStyle = css(color, (1 - v) * 0.33 * rnd() * shine);
+            c.fillRect(p.x - 6 * rnd(), y + v * l, 6 + v * rnd() * 18, 0.62 + v);
+          }
+        }
+      },
+      { res: res * 0.56 }
+    );
+    this.city = bakeAt(
+      2760,
+      610,
+      420,
+      610 - y,
+      (c) => {
         paintSkyline(c, R, {
           from: -420,
           to: 2340,
@@ -803,33 +817,33 @@ export class Vista {
           seed,
           ranks: 4,
         });
-        for (let u = -410; u < 2330; u += 34 + 120 * rnd()) streaks.push({ x: u, y: 60 + 190 * rnd() ** 2 });
-        // Strips of light from the lit windows at the far shore, broken
-        // by rows of increasingly long ripples toward the viewer.
-        for (const p of streaks) {
-          const l = p.y,
-            color = rnd() < 0.6 ? k.windowWarm : k.slot;
-          c.fillStyle = lgrad(c, 0, y, 0, y + l, [
-            [0, css(color, 0.55)],
-            [0.28, css(color, 0.3)],
-            [1, css(color, 0)],
-          ]);
-          c.fillRect(p.x, y, 2 + 5 * rnd(), l);
-          for (let i = 0; i < 36; i++) {
-            const v = rnd();
-            c.fillStyle = css(color, (1 - v) * 0.33 * rnd());
-            c.fillRect(p.x - 6 * rnd(), y + v * l, 6 + v * rnd() * 18, 0.62 + v);
+        // The town in the valley, where the towers leave the view open: streets of lamps that climb the slopes, thickest
+        // near the water.
+        // (Numbers of their own, so the gardens below stand where they do by day.)
+        const spark = mulberry32(seed + 211);
+        for (let j = 0; j < (day ? 0 : 30); j++) {
+          const half = (spires ? 330 : 280) * 0.62,
+            up = 10 + 66 * spark() ** 1.4,
+            wide = 50 + 190 * spark(),
+            from = x + (spark() - 0.5) * 2 * half - wide / 2,
+            slope = (spark() - 0.5) * 0.16,
+            bow = 9 * (spark() - 0.5);
+          for (let u = 0; u < wide; u += 2.6 + 11 * spark() ** 2) {
+            const side = 1 - Math.abs(from + u - x) / half;
+            if (spark() > 2.4 * side || noise2((from + u) * 0.03, j * 3.7, seed) < 0.36) continue;
+            const s = 1.1 + 1.5 * spark() ** 2;
+            c.fillStyle = css(spark() < 0.26 ? k.windowWarm : mixs(k.lampLight, k.paper, 0.4), (0.55 + 0.45 * spark()) * (1 - up * 0.006));
+            c.fillRect(from + u, y - up + u * slope + bow * Math.sin((u / wide) * Math.PI), s, s);
           }
         }
         c.fillStyle = k.deck;
-        c.fillRect(-420, y - 6, 2760, 6);
+        c.fillRect(-420, y - 5, 2760, 5);
         for (let u = -420; u < 2340; u += 4 + 15 * rnd() + 60 * rnd() ** 8) {
           const wide = 1.4 + 9 * rnd() ** 3;
-          strip(c, u, y - 5, wide, 1.5 + 0.8 * rnd(), rnd() < 0.12 ? k.slot : k.lampLight, k.paper, 0.45 + 0.55 * rnd());
+          strip(c, u, y - 4.4, wide, 1.5 + 0.8 * rnd(), rnd() < 0.12 ? k.slot : k.lampLight, k.paper, 0.45 + 0.55 * rnd());
         }
-        pool(c, x, y - 7, 812, 79, k.metalLit, 0.14);
       },
-      { res: res * 0.81 }
+      { res }
     );
     if (o.rail !== false) {
       const route = Path.through(
@@ -884,11 +898,14 @@ export class Vista {
               const col = rnd() > 0.75 ? k.netCyan : k.lampLight;
               for (let l = 0; l < 50; l++) {
                 const q = l / 50;
-                c.fillStyle = css(col, 0.34 * rnd() * (1 - q));
+                c.fillStyle = css(col, 0.34 * rnd() * (1 - q) * shine);
                 c.fillRect(p + rnd() * 4, q * 165, size * rnd(), 1.5 + 6 * rnd());
               }
-              pool(c, p, 42, 11, 82, col, 0.19);
+              pool(c, p, 42, 11, 82, col, 0.19 * shine);
             }
+            // By night the far gardens sink into the blue, and only the near ones keep their green.
+            const sink = day ? 0 : 0.62 - 0.12 * i,
+              grove = { ...R, c: { ...k, plant: mixs(k.plant, k.towerSide, sink * 0.7), plantLit: mixs(k.plantLit, k.leafTealLit, sink), leafTealLit: mixs(k.leafTealLit, k.tower, sink * 0.6) } };
             const height = 39 + 14 * i;
             const d = quayInset(w, height);
             paintWaterline(
@@ -896,21 +913,23 @@ export class Vista {
               w + 34,
               151 + 76 * i,
               (c) => {
-                const count = i === 0 ? 1 : Math.floor(rnd() * 2 + 1);
+                // One house to a garden, a second one on the wide near quays. Low and broad, or a stack of floors.
+                const count = i > 2 && rnd() < 0.6 ? 2 : 1,
+                  low = (i + (side > 0 ? 1 : 0)) % 2 === 0;
                 for (let j = 0; j < count; j++) {
                   const slot = (w * 0.93) / count,
                     anchor = (j + 0.5 - count / 2) * slot,
                     slide = rnd() - 0.5,
-                    radius = 31 + rnd() * (i ? 69 : 29);
+                    radius = low ? 52 + rnd() * (16 + 14 * i) : 27 + rnd() * (16 + 9 * i);
                   const r = Math.min(radius, slot * 0.378);
                   const tx = side * (anchor + slide * (slot - r * 2.61));
-                  const h = 67 + rnd() * i * 77;
+                  const h = height + (low ? 14 + 16 * rnd() : 44 + rnd() * (10 + 40 * i)); // clear of its own trees
                   c.save();
                   c.translate(tx, -14);
-                  paintTerrace(c, R, r, h, { floors: Math.ceil(h / (28 + r * 0.49)), seed: seed + side * i * 11 + j });
+                  paintTerrace(c, grove, r, h, { floors: Math.ceil(h / (28 + r * 0.49)), seed: seed + side * i * 11 + j });
                   c.restore();
                 }
-                paintQuay(c, R, w, height, seed + side * 14 + i);
+                paintQuay(c, grove, w, height, seed + side * 14 + i);
               },
               { seed: seed + 11 * i + side, alpha: 0.689, stretch: 0.79, ripple: 1.86, inset: d }
             );
@@ -938,9 +957,11 @@ export class Vista {
       k = this.R.c,
       y = this.sky.y;
     this.sky.draw(st, t);
-    st.sprite(this.ridge, 0, 0, { depth: depth * 1.68, blur: blur + 0.23, haze: 0.09 });
+    st.sprite(this.ridge, 0, 0, { depth: depth * 1.68, blur: blur * 0.8, haze: 0 });
     o.flight?.(depth * 1.32);
-    st.sprite(this.city, 0, 0, { depth, haze: 0.027, blur });
+    st.sprite(this.lake, 0, 0, { depth, haze: 0, blur });
+    st.sprite(this.city, 0, 0, { depth, haze: 0, blur });
+    this.lamps?.draw(st, t, { depth, twinkle: 2.4, gain: 1.2, mask: (_x, v) => clamp((v - y + 72) / 40) });
     this.rail?.draw(st, t, { depth, blur, speed: o.train });
     st.reflect(960, y + 1, 2640, 363, { depth, alpha: 0.41, blur: 1.46, stretch: 1.3, waterTime: t });
     st.sprite(this.banks, 0, 0, { depth: depth * 0.74, haze: 0.021, blur: blur * 0.71 });

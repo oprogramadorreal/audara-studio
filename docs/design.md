@@ -1179,9 +1179,12 @@ the user's own library. They wanted it repeatable without a session reading the 
   Lamplight mixed straight into navy goes grey, and the references take it through rose and violet. `litBy`
   does the same for pools, halos and lit walls. A far tower or a rack is a quiet dark shape with a few warm
   windows, and one or two rooms with someone in them carry the scale. Turning the light never moves an outline,
-  so a setting can be relit without its trees changing place. A camera that comes in magnifies the paint, and
+  so a setting can be relit without its trees changing place, and one seed is the same city after dark. A camera that comes in magnifies the paint, and
   reading it in straight lines between texels showed as stairs along a slope. Paint drawn well above its size is
   read with a cubic now, since a sheet baked larger for the closest frame would fill the scene's budget.
+  A prop's box is measured, not guessed. The boxes worked out by hand had cut the lid of the laptop in two shipped
+  scenes, one of them the starter that sessions copy, and nobody had seen it. `bakeFit` paints the prop small once to
+  find how far it reaches. A wall or a sky keeps the box its author gives, since there the cut is meant.
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. One smooth ramp spread the movement

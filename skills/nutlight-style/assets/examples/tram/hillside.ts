@@ -10,7 +10,7 @@ export function hillside(st: N.DepthStage) {
     (c) => {
       N.paintPines(c, 1792, 554, { base: N.mixs(k.leafTeal, k.leafMid, 0.18), lit: N.mixs(k.leafTealLit, gold, 0.3), seed: 34, n: 26, hr: [130, 500], ground: 0 });
     },
-    { res: 0.612, anchor: [0.5, 1], flex: { root: [0, 554], tip: [0, 60], sway: 9, flutter: 0.3 } }
+    { res: 0.8, anchor: [0.5, 1], flex: { root: [0, 554], tip: [0, 60], sway: 9, flutter: 0.3 } }
   );
   const forest = [-11, 7].map((x) => st.place(trees, 18, [x, -4.253, -4.62], { facing: 'fixed', castShadow: false }));
   const twig = N.bake(1024, 672, (c) => N.paintBough(c, R, 1024, 672, { seed: 21 }), { res: 0.776, flex: { root: [170, 230], tip: [930, 290], sway: 12, flutter: 0.3, leaf: 70 } });

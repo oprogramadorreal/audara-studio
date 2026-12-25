@@ -152,6 +152,8 @@ export interface RangeOptions {
   /** Half the width left open there for the sun, in the painter's units (default a third of h). */
   gap?: number;
   base?: string; lit?: string;
+  /** Your own summits instead of the painter's: how far across the box and how high, both 0..1. */
+  peaks?: readonly Pt[];
 }
 /**
  * A range of mountains in the box (0..w, 0..h), highest far from the sun and lowest beside it, over a far line of hills
@@ -202,7 +204,8 @@ export function paintRange(c: C2, w: number, h: number, R: Rig, o: RangeOptions 
   }
   // The summits on each side, from the sun outward.
   const all: { x: number; tall: number; side: number; n: number }[] = [];
-  for (const side of [-1, 1]) {
+  if (o.peaks) for (const [u, v] of o.peaks) all.push({ x: u * w, tall: v * h * 0.985, side: u * w < at ? -1 : 1, n: v });
+  else for (const side of [-1, 1]) {
     let x = at + side * (gap * 1.5 + h * (0.4 + 0.22 * rnd())), n = 0;
     while (x > -h * 1.6 && x < w + h * 1.6) {
       // Up to the full height in four steps. Then massifs: a high one, a lower shoulder, a high one again.

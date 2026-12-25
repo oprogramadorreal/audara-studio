@@ -396,12 +396,12 @@ export const LIGHTS = {
   blueHour: {
     palette: {
       ...DUSK,
-      skyTop: '#06148E', skyMid: '#3561EA', skyLow: '#FFB195', cloud: '#704CAD', cloudLit: '#FFA387',
-      hill: '#142677', tower: '#0B2588', towerSide: '#070F47', towerEdge: '#357EF6', towerHaze: '#284EE2',
-      towerFar: '#203DB7', struct: '#081549', structLit: '#205AED', metal: '#102970', metalLit: '#628EFF',
+      skyTop: '#0E43B2', skyMid: '#2C69DA', skyLow: '#FFB3A6', haze: '#769CF0', cloud: '#8B88DA', cloudLit: '#FFB6A2',
+      hill: '#1B49AE', hillLit: '#7A7AD2', hillFar: '#6690EA', tower: '#0C3390', towerSide: '#061D56', towerEdge: '#3B78E6', towerHaze: '#3A69D8',
+      towerFar: '#2A57C2', struct: '#081549', structLit: '#205AED', metal: '#102970', metalLit: '#628EFF',
       slot: '#26CCFF', holo: '#40DEFF', deck: '#173EA8', deckLit: '#4989FF', rack: '#142468',
       leafNear: '#030C1D', leafMid: '#102961', leafTeal: '#081539', leafTealLit: '#185967', plant: '#21482F', plantLit: '#86A138',
-      water: '#071A9A', waterLit: '#35A1FF', lampLight: '#FFE1BB', screenGlow: '#2B89FF', paper: '#F1F9FF'
+      water: '#0B3AA6', waterLit: '#4AA6FF', lampLight: '#FFE1BB', screenGlow: '#2B89FF', paper: '#F1F9FF'
     },
     key: '#FFD3A1', fill: '#1C369B', rim: '#FFAD75', shadow: '#130D37', angle: -128, elevation: .35,
     rimK: .66, hazeK: .14, night: .86, post: { ...POST_NIGHT, vignette: .21, ca: .19, bloom: .8, bloomThreshold: 1.36, bloomKnee: .19 }

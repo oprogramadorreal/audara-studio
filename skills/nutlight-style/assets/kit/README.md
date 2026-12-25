@@ -46,11 +46,11 @@ export default class Stack extends Scene {
   pip = new N.Squirrel(N.CAST.amber);
   dais = N.bakeAt(1740, 300, 870, 108, c =>
     N.paintPlatform(c, R, 850, 93, 81, { ring: .79, band: .04, base: R.c.metalLit, polish: 1 }));
-  desk = N.bakeAt(920, 620, 460, 301, c => {
+  desk = N.bakeFit(c => {
     N.paintWorktop(c, R, 690, { cabinet: 250 });
     c.translate(53, -6); N.paintNotebook(c, R, 492, { diagram: 'orbit', slant: .41 });
   });
-  edge = N.bakeAt(860, 602, 416, 340, c => {
+  edge = N.bakeFit(c => {
     N.paintWorktop(c, R, 624, { shift: 46 });
     N.paintNotebook(c, R, 465, { back: true, slant: -.31 });
     c.translate(56, 57); N.paintBooks(c, R, 234);
@@ -453,7 +453,8 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   alignment and aiming at part of it.
 - `new Vista(R,{horizon,centre,waterHeight,seed,res})` makes a waterfront city with trains.
   Set `district: 'spires'` or `'harbour'` and keep the seed and layout to light the same
-  streets and track by day and by night. Use `draw(st,t,{depth,blur,train})` where train is speed.
+  streets and track by day and by night. The lamps go on when the rig's `night` passes .45.
+  Use `draw(st,t,{depth,blur,train})` where train is speed.
   For birds or other traffic between the hills and buildings, add a draw option such as
   `flight: depth => st.sprite(kite, 405 + 86*t, 120, { depth })`.
   For a custom railway set `rail:false`
@@ -576,7 +577,10 @@ keeps one sprite out of it.
   `sun` and `horizon` are fractions of the width and height. `radius` and `relief` (height
   of the peaks) are in drawing units. `sun: null` leaves the lake in shade.
   The return value gives the disc centre, radius and horizon in pixels.
-  For individual parts, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
+  For individual parts, `paintRange(c,w,h,R,{sun,seed,peaks,bare})` is the bare rock far off: mountains in a box,
+  highest far from the `sun` (0–1 across) and lowest beside it. `peaks: [[.3,.98],[.42,.5]]` places summits of your own,
+  across and up. `bare: true` is for a moon: hard light, deep shade and no air at the foot. Put wooded hills or water
+  in front. `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
   Use `rugged` (0–1) for harder planes on a rocky or icy slope. `forest` sets the height
   of the tallest trees in drawing units. With both, cliffs open under the trees, and from `rugged: .5` up the
   hill is a cliff itself (05): a wall of blocks stepping down, with trees only on its shelves.
@@ -608,7 +612,8 @@ keeps one sprite out of it.
   const stem = N.Path.through([{x:34,y:41}, {x:102,y:73}, {x:91,y:211}]);
   N.paintVine(c, R, stem, {size:22, seed:12, edge:R.c.leafLit, light:[1,-.4]});
   ```
-  In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 narrows the light on the billows to a sliver.
+  In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 narrows the light on the billows to a sliver. Below 0 it
+  covers the heap, and at −1 only the foot is in shade: a cloud that faces the last light.
 - `paintBushes(c,w,h,top,{base,lit,r,seed})` fills a bank from the ground up to an uneven line near `top`. Heads of
   the default size are the middle distance: a hedge, the planting under a deck. With `r` reaching 100 or more
   they are the plants near the camera, broad leaves that arch over with sprigs standing out of them, and
@@ -633,9 +638,9 @@ keeps one sprite out of it.
   from 0 to 1. Use `st.reflect` for a moving subject.
   `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
   takes a draw function for its sloping screen (`{ draw }`, 490 × 275). `paintGripper` takes elbow and
-  wrist points from its mounting. `paintDome` sits on its baseline and takes
-  `inside(c)` under the long ribs. In that callback the dome is 2 units wide and
-  1.12 high, with the origin under its centre.
+  wrist points from its mounting. `paintDome` sits on its baseline, broad bands with tall lit glass between them, and
+  takes `inside(c)` for the middle bay. In that callback the dome is 2 units wide and 1.12 high, with the origin under
+  its centre.
 - `paintVitrine(c,R,w,h,inside,{light,brass})` puts a round case on the floor at (0,0).
   Paint from bottom centre inside `inside(c,width,height)`. For a moving exhibit, pass
   `undefined` there and bake twice, with `part:'back'` and `part:'glass'`. Place the subject
@@ -660,10 +665,11 @@ keeps one sprite out of it.
 - In a window or on the open ground, `paintScree(c,R,w,h,{rock,base,lit,seed})`
   scatters receding stones across a plane. Start at the upper left. Use
   `clear(x,y,width)` to leave a road open and `stone(c,w,h,seed)` to replace
-  each stone with another drawing centred at the foot.
+  each stone with another drawing centred at the foot. `paintStone(c,R,w,h,{seed,ground})` is one of them.
   `paintPod(c,R,w,h,{ribs,end})` and `paintArray(c,R,w,h,{slant,draw})` stand
   at bottom centre. `end(c)` draws into a circular cap of radius 1, `draw(c)`
-  into the tilted glass from (0,0) to (w,h).
+  into the tilted glass from (0,0) to (w,h). So that no two hulls of a base are alike, give one a
+  `tower`, another a half-round `fan` window, or `glow: true` for the lit glass tunnel that joins them.
   `paintOpening(c,R,w,h,{outline:d=>path})` follows a custom shape at each
   inset distance `d`, in the same coordinates as the wall. Paint the view
   first, or supply `inside(c)` to clip and draw it inside the opening. Set
@@ -721,9 +727,10 @@ keeps one sprite out of it.
   `pair.follow(a)`.
 - A city is `paintSkyline(c,R,{from,to,y,height,centre,gap,ranks})`: towers in small groups with sky between them,
   low where the view opens at `centre` and tall at the sides. `ranks` goes from 1, a hint of a city behind a hill,
-  to 4, which adds close towers that can run out of the top and frame the picture.
+  to 4, which adds close towers that can run out of the top and frame the picture. One `seed` is one city by day and
+  by night. `glow` (0–1) is the light of its streets, standing between the towers.
   `paintTower(c,R,x,y,w,h,{kind,far,sun,bay,model})` is one building centred at its foot. Its `kind` is the outline:
-  `slab`, `setback`, `peak`, `round`, `blade`, `lantern`, `twin` or a low `block`. `far` from 0 to 1 sinks it in the air,
+  `slab`, `setback`, `peak`, `round`, `arch`, `blade`, `lantern`, `twin` or a low `block`. `far` from 0 to 1 sinks it in the air,
   `sun` is the side its light comes from and `bay` a tall lit window up that side. With `model: 1` it is the
   glass building of a lit model on a table.
 - For an angled cutaway, give `paintInterior(c,R,room)` a `floor` at the left edge, `floorRight` at the
@@ -740,7 +747,9 @@ keeps one sprite out of it.
   Each row overlaps the one below it. Its lit edge stays visible on the gable even with `back:[0,0]`.
 - Live things (`live.ts`): `StarField` (every star twinkles, a few sparkle; fine dust between them), `Counter` (a rolling counter),
   `drawSun`, `drawMoon`, `flare`, `fadeIn`, `corner` (a safe-area corner for a small overlay).
-- Helpers: `bakeAt`, `ell`, `lgrad`, `rgrad`, `smooth`, `rr`, `polyPath`, `label`.
+- Helpers: `bakeFit`, `bakeAt`, `ell`, `lgrad`, `rgrad`, `smooth`, `rr`, `polyPath`, `label`.
+  `bakeFit(paint,{res,flex,defocus})` finds the box of a prop or a group of props drawn from one origin, and that origin is
+  its anchor. `bakeAt(w,h,x,y,paint)` is for a picture with a size of its own, such as a wall. Whatever leaves that box is cut.
 
 ## Camera and transitions (`camera.ts`, `motion.ts`)
 
@@ -826,10 +835,12 @@ keeps one sprite out of it.
   `Flight`. Use `roll(t)` from 0 to 1 to interpolate all three coordinates.
 - Bake a band of mist or suspended flecks along any path with
   `paintMist(c, R, path, width, {base, lit, accent, dust:970, seed:4})`.
-  Width is a radius. Leave space on either side for the fading edges. `lean` (1 or −1) is the side that billows.
+  Width is a radius. Leave space on either side for the fading edges. `lean` (1 or −1) is the side that billows,
+  the upper one unless you say.
   `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands.
   Craters face the light, thin out at a distance and give way to `surface`
-  when drawing a map. `surface: {map:'earth', spin:-.35, tilt:.7}` draws the real continents, here with the North
+  when drawing a map. `surface: {clouds:.8, cities:1, drift:.02*t}` is a living world, whose storms turn as `drift`
+  grows. `surface: {map:'earth', spin:-.35, tilt:.7}` draws the real continents, here with the North
   Atlantic in the middle.
 - `path.roll(distance, radius)` rolls a wheel or a ball on a smooth track
   from left to right. Use the returned `x,y` for the axle, `rot` for the
