@@ -269,21 +269,17 @@ export default class Signal extends Scene {
     const st = this.st;
     // Paint the far shore once, then arrange the paving, colonnade
     // and vegetation at their real distances in front of it.
-    const distant = N.bake(
-      3584,
-      1536,
-      (c) =>
-        N.paintValley(c, 3584, 1536, R, {
-          horizon: 826 / 1536,
-          sun: 2276 / 3584,
-          radius: 91,
-          islands: 10,
-          relief: 448,
-          seed: 49,
-        }),
-      { anchor: [0.5, 826 / 1536], res: 0.634 }
-    );
-    const sky = st.place(distant, 74, [0, 1.33, -32], { facing: 'fixed', backdrop: true });
+    const distant = N.valley(3584, 1536, R, {
+      horizon: 826 / 1536,
+      sun: 2276 / 3584,
+      radius: 91,
+      islands: 10,
+      relief: 448,
+      seed: 49,
+      res: 0.634,
+    });
+    // Its horizon is 58 units below the centre. Bring that to the eye.
+    const sky = st.place(distant, 74, [0, 1.33 + (58 * 74) / 3584, -32], { facing: 'fixed', backdrop: true });
     const floor = N.bake(
       1820,
       1200,
@@ -336,7 +332,7 @@ export default class Signal extends Scene {
       429,
       (c) =>
         N.paintSpray(c, R, 640, 418, { seed: 136, flowers: 6, base: N.mixs(k.leafTeal, k.plant, 0.5), lit: k.plantLit }),
-      { res: 0.86 }
+      { res: 0.86, flex: { root: [0, 0], tip: [0, -400] } }
     );
     const small = N.bakeAt(
       584,
@@ -345,7 +341,7 @@ export default class Signal extends Scene {
       279,
       (c) =>
         N.paintSpray(c, R, 453, 255, { seed: 7, base: N.mixs(k.leafTeal, k.plant, 0.62), lit: k.fieldLit, flowers: 2 }),
-      { res: 0.81 }
+      { res: 0.81, flex: { root: [0, 0], tip: [0, -245] } }
     );
     for (const side of [-1, 1]) {
       for (let i = 0; i < 4; i++) {
@@ -461,7 +457,7 @@ export default class Signal extends Scene {
       ],
       [-1.084 + 0.911 * open + 0.87 * wide, 1.053 + 0.055 * open + 0.81 * wide, -4.48 + 4.48 * open - 1.22 * wide],
       31.21 + 2.79 * open + 4.12 * wide
-    );
+    ).hover(t);
     const card = this.messenger;
     // Lock the actor's plane to the torch and the wick for the touch.
     if (open === 1) card.mesh.rotation.y = 0;
@@ -604,7 +600,7 @@ export default class Signal extends Scene {
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st,
       t = f.lt;
-    st.begin(out);
+    st.begin(out).stir(t);
     const { q, card, fx, fy, o, hit, take, rise } = this.acts(t);
     st.clear(k.skyMid);
     card.paint(st, (x, y) => {

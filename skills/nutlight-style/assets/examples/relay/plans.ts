@@ -115,7 +115,7 @@ export default class Plans extends Scene {
         light: [0.46, -0.5],
         density: 10,
       }),
-    { res: 0.457, defocus: 3.4 }
+    { res: 0.457, defocus: 3.4, flex: { root: [0, 0], tip: [0, -380] } }
   );
   tablet = N.bakeAt(
     239,
@@ -325,7 +325,7 @@ export default class Plans extends Scene {
     const st = this.st,
       t = f.lt;
     st.cam = f.tout ? N.matchCam(globe, cross(t, f.tout)) : balcony(t);
-    st.begin(out);
+    st.begin(out).stir(t);
     this.coast.draw(st, t, { blur: 0.029 });
     st.sprite(this.balcony, -84, 588, { depth: 1.61, haze: 0.01 });
     st.sprite(this.balcony, 2048, 625, { depth: 1.6, scale: 0.89, haze: 0.05 });

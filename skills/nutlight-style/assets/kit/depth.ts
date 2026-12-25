@@ -15,6 +15,7 @@ import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
 import { Lamp, mount, type Face } from './lamp';
 import type { Focus } from './camera';
+import { floating } from './motion';
 import { breeze, Field, PAPER_STIR, stirMesh, type Wind } from './stir';
 import { walkTo } from './squirrel';
 
@@ -516,6 +517,7 @@ export class DepthStage extends Stage {
   private normalQ = new THREE.Quaternion();
   private vertical = new THREE.Vector3(0, 1, 0);
   private lookDir = new THREE.Vector3();
+  private aim = new THREE.Vector3();
 
   // Keep the width along +X on level ground and use the same
   // tangent plane for the artwork and its cast shadows.
@@ -1195,13 +1197,25 @@ export class DepthStage extends Stage {
     return this.view(p, at, fov);
   }
 
+  /** A camera that rests longer than a beat turns the picture into a still. Call this after view, arc or frameOn: the eye
+   * circles what it looks at, by one degree and slowly, so the subject stays put and the world in front of it and behind
+   * it slides. For a shot that looks past its subject give the subject as `about`. `k` fades it: 0 where a join needs
+   * the exact frame. The setting must reach a little past the frame (coverScale). */
+  hover(t: number, k = 1, o: { seed?: number; about?: Position } = {}) {
+    if (!k) return this;
+    const f = floating(t, o.seed), aim = this.aim.clone(), c = o.about ? setPoint(new THREE.Vector3(), o.about) : aim.clone();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.eye.matrixWorld, 0), up = new THREE.Vector3(0, 1, 0);
+    const turn = (p: THREE.Vector3) => p.sub(c).multiplyScalar(1 + 0.008 * k * f.z).applyAxisAngle(right, -0.006 * k * f.y).applyAxisAngle(up, 0.019 * k * f.x).add(c);
+    return this.view(turn(this.eye.position.clone()), turn(aim), this.eye.fov);
+  }
+
   /** Set each frame before projecting any reaches or anchors. */
   view(from: Position, at: Position, fov = 34) {
     const eye = this.eye;
     this.lens(fov);
     setPoint(eye.position, from);
-    eye.lookAt(setPoint(this.lookDir, at));
-    this.sightHeight = this.lookDir.y;
+    eye.lookAt(setPoint(this.aim, at));
+    this.sightHeight = this.aim.y;
     eye.updateMatrixWorld();
     const d = eye.getWorldDirection(this.lookDir);
     const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);

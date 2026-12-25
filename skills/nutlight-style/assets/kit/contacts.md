@@ -281,7 +281,9 @@ to let go. Move the handle only after contact. Give `other:[dx,dy]` in the prop'
 for a second hand, `lead` to stagger the approach and `otherVia` for a different arc.
 `angle` turns clockwise in the picture. `socket` places a different point, such as the base,
 at the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)`
-to guide another touch. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top
+to guide another touch. Something carried on a walk goes with the shoulders: add most of the way
+`actor.joints(...origin, pose, opts).neck` moves, up, down and side to side, to its mark, or the chin
+comes down on the paws. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top
 is 68 units above the handle. Keep the base on its support while it rests there.
 Call `watch` before `grasp` so the chin check includes the nod. Recheck on the final
 pose with `actor.faceGap(...origin, pose, prop.edge([0,-68]), opts)`. Compare it with the

@@ -3127,7 +3127,9 @@ try {
               throw Error('Light at internal join ' + [face, t, x, y]);
             if (Math.hypot(x - elbowN[0], y - elbowN[1]) < 39) elbow++;
           }
-          if (elbow < 10) throw Error('No light at elbow ' + [face, t, elbow]);
+          // (as the arm comes round, the paw passes in front of the elbow)
+          const covered = Math.hypot(wristN[0] - elbowN[0], wristN[1] - elbowN[1]) < 25;
+          if (elbow < 10 && !covered) throw Error('No light at elbow ' + [face, t, elbow]);
         }
       }
       // A wave starts behind the shoulder. On the return neither
@@ -3143,8 +3145,10 @@ try {
             const p = N.wavePaw({ ...N.walk(t * 1.13), turn: N.window01(t, .25, 3.9, 1.5, 1.14) }, t, 1.55);
             st.begin(out);
             card.draw(st, coat, p, { view: 'away', face, light: false });
-            const x = Math.round((card.x + face * 97) * SCALE) - 12;
-            const y = card.image.height - Math.round((card.y - 184) * SCALE) - 28;
+            // (the walk rolls the shoulders from foot to foot: follow the elbow)
+            const [arm, still] = [p, { ...p, tilt: 0 }].map(q => coat.joints(0, 0, q, { view: 'away', face }).elbowN);
+            const x = Math.round((card.x + face * 97 + arm[0] - still[0]) * SCALE) - 12;
+            const y = card.image.height - Math.round((card.y - 184 + arm[1] - still[1]) * SCALE) - 28;
             renderer.readRenderTargetPixels(card.image, x, y, 24, 55, stamp);
             for (let j = 0; j < stamp.length; j += 4) {
               const r = DataUtils.fromHalfFloat(stamp[j]), g = DataUtils.fromHalfFloat(stamp[j + 1]);

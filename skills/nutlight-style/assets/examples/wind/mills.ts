@@ -157,7 +157,7 @@ export default class Mills extends Scene {
       travel = N.sweep(u, 0.46);
     const focus = tin < 1 ? bridge(t, tin) : N.matchAt(u, aim, { x: 761, y: 413, r: 202 }, { bow: -21 });
     const hero = this.mills[0]!.rotor.position;
-    this.st.frameOn(hero, 1.5, focus, { yaw: 0.291 * travel, pitch: 0.096 * travel }).air(hero, 25, air);
+    this.st.frameOn(hero, 1.5, focus, { yaw: 0.291 * travel, pitch: 0.096 * travel }).hover(t, N.smootherstep(4.6, 7.4, t)).air(hero, 25, air);
     // The first mill continues the toy's rotation. In the world +Y is up, so reverse the sign.
     const angle = spin(t);
     for (const [i, { rotor, rate }] of this.mills.entries()) {

@@ -72,7 +72,7 @@ export default class Library extends Scene {
     st.begin(out).stir(t)
     st.arc(
       { from: [-.5, 1.74, 5.52], at: [-1.59, 1.04, -1] },
-      { from: [2.35, 1.14, 5.89], at: [2.11, 1.04, 0], fov: 33 }, k)
+      { from: [2.35, 1.14, 5.89], at: [2.11, 1.04, 0], fov: 33 }, k).hover(t)
     st.air(7, 15)
     const pose = card.walk(reader, this.path, st.eye, t, .29, 5.31, { gait: 'walk' })
     const [x, y] = card.project(st.eye, this.sun)

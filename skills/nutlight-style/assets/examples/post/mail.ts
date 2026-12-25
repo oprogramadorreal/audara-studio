@@ -202,6 +202,7 @@ export default class Mail extends Scene {
         slide(t, 4.15, 5.98) * (1 - slide(t, 8.92, 10.93))
       );
     } else st.view(from, at, 33.6);
+    st.hover(t);
     // Face the travelling camera. Turn back to the fixed supports
     // for pickup and release so their contact planes coincide.
     card.mesh.rotation.y *= edge;
@@ -248,20 +249,22 @@ export default class Mail extends Scene {
     p.armN.across = true;
     p.armF.across = true;
     // The rings sit on the tray. Lift into the chest in an arc.
-    // While walking, pass some of the gait to the load. The two
-    // grips then solve to that one moving attachment.
+    // While walking, the load goes with the shoulders, up, down and
+    // side to side. The two grips then solve to that one attachment.
     this.pickup.material.opacity = 1 - slide(t, 1.16, 1.551);
     this.pickup.visible = this.pickup.material.opacity > 0;
     this.landing.material.opacity = slide(t, 5.95, lower);
     this.landing.visible = this.landing.material.opacity > 0 && shut < 0.96;
     let prop = this.seated;
     if (carry > 0) {
-      const lever = 0.78 * (-actor.joints(0, 0, p, o).neck[1] - 246);
+      const neck = actor.joints(0, 0, p, o).neck;
+      const lever = 0.78 * (-neck[1] - 246);
+      const sway = 0.86 * (neck[0] - actor.joints(0, 0, { ...p, tilt: 0 }, o).neck[0]);
       const ang = (-0.047 + 0.046 * Math.sin(t * 7.9)) * carry;
       // The nearer knee comes up under the rings on the turn.
       // Lower the load before looking down to find the cradle.
       const rise = 53 + 11 * edge - 5 * slide(t, 3.24, 4.32);
-      const mark: N.Pt = [N.lerp(dock, 103, carry), -seat - radius - (rise + lever) * carry - 16 * Math.sin(Math.PI * carry)];
+      const mark: N.Pt = [N.lerp(dock, 103 + sway, carry), -seat - radius - (rise + lever) * carry - 16 * Math.sin(Math.PI * carry)];
       prop = new N.Attachment(mark, ang, 1, center);
     } else if (t <= pick) {
       capsule.position.set(A + (dock + grip) * s, (seat + radius) * s, U);

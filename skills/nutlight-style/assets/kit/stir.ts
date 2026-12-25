@@ -39,13 +39,15 @@ export interface Flex {
   /** The line that stays put and the one that travels most: for grass [0, its roots] and [0, the tops]. For a bough, the
    * trunk and the far twigs. The paint moves across that direction. */
   root: Pt; tip: Pt;
-  /** How far the tips travel in a full gust. A tenth to a sixth of a blade's length. */
-  sway: number;
+  /** How far the tips travel in a full gust. Default 0.07 of the way from root to tip: a shrub or a crown. Up to twice
+   * that for single stems and tall grass, a hundredth for a bough or a pine. */
+  sway?: number;
   /** The leaves' own small movement, as a share of `sway` (default 0.12), and their size (default 60). */
   flutter?: number; leaf?: number;
 }
+const swayOf = (f: Flex) => f.sway ?? 0.07 * Math.hypot(f.tip[0] - f.root[0], f.tip[1] - f.root[1]);
 /** Room beside a painting for what the wind moves out of its rectangle. */
-export const flexPad = (f: Flex | undefined) => (f ? Math.ceil(Math.abs(f.sway) * (1.1 + (f.flutter ?? 0.12))) + 2 : 0);
+export const flexPad = (f: Flex | undefined) => (f ? Math.ceil(Math.abs(swayOf(f)) * (1.1 + (f.flutter ?? 0.12))) + 2 : 0);
 
 // The tips answer a gust this much later than the stems (s).
 const LAG = 0.16;
@@ -97,13 +99,13 @@ export function movesOf(a: Art): Moves | null {
     const { pad, flex: f } = a, W = a.w + 2 * pad, H = a.h + 2 * pad, ox = a.ox ?? 0, oy = a.oy ?? 0;
     let give: Give | null = null;
     if (f) {
-      const dx = f.tip[0] - f.root[0], dy = f.tip[1] - f.root[1], l2 = dx * dx + dy * dy;
-      if (!(l2 > 0 && Number.isFinite(l2 + f.sway))) throw Error('Put the tips of a flex away from its root');
+      const dx = f.tip[0] - f.root[0], dy = f.tip[1] - f.root[1], l2 = dx * dx + dy * dy, sway = swayOf(f);
+      if (!(l2 > 0 && Number.isFinite(l2 + sway))) throw Error('Put the tips of a flex away from its root');
       // Up from the ground, "across" points right: the way the wind pushes.
       const l = Math.sqrt(l2), leaf = 6.283 / Math.max(4, f.leaf ?? 60);
       give = {
         root: [(f.root[0] + ox + pad) / W, (f.root[1] + oy + pad) / H], ramp: [(dx * W) / l2, (dy * H) / l2],
-        shift: [(-dy / l) * (f.sway / W), (dx / l) * (f.sway / H)], leaf: [leaf * W, leaf * H], flutter: f.flutter ?? 0.12,
+        shift: [(-dy / l) * (sway / W), (dx / l) * (sway / H)], leaf: [leaf * W, leaf * H], flutter: f.flutter ?? 0.12,
       };
     }
     const p = a.data?.path as SunPath | undefined;

@@ -369,6 +369,9 @@ export interface SqPose {
   /** End views. The weight over one foot (rad, + toward the drawing's right before mirroring).
    * The hips follow a little, the spine bends and the soles stay where they are. */
   tilt?: number;
+  /** End views. Tip the head to one side (rad, + toward the drawing's right before mirroring): curious, listening, warm.
+   * 0.1 shows, 0.2 is a question. */
+  headTilt?: number;
   /** What watch() has turned the head by: its yaw, nod and tilt. A second
    * watch starts again from the pose underneath. */
   gaze?: Gaze;
@@ -658,6 +661,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
   if (a.tailBend !== undefined || b.tailBend !== undefined) o.tailBend = lerp(a.tailBend ?? 0, b.tailBend ?? 0, k);
   if (a.tailTip !== undefined || b.tailTip !== undefined) o.tailTip = lerp(a.tailTip ?? 0, b.tailTip ?? 0, k);
   if (a.tilt !== undefined || b.tilt !== undefined) o.tilt = lerp(a.tilt ?? 0, b.tilt ?? 0, k);
+  if (a.headTilt !== undefined || b.headTilt !== undefined) o.headTilt = lerp(a.headTilt ?? 0, b.headTilt ?? 0, k);
   if (a.gaze || b.gaze) o.gaze = [0, 1, 2].map(i => lerp(a.gaze?.[i] ?? 0, b.gaze?.[i] ?? 0, k)) as unknown as Gaze;
   [o.reachN, o.reachNw] = mixReach(a.reachN, b.reachN, a.reachNw, b.reachNw, k, plain);
   [o.reachF, o.reachFw] = mixReach(a.reachF, b.reachF, a.reachFw, b.reachFw, k, plain);
@@ -796,6 +800,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       m.head = lerp(a.head, pi.head, wH);
       if (a.yaw !== undefined || pi.yaw !== undefined) m.yaw = lerp(a.yaw ?? 0, pi.yaw ?? 0, wH);
       if (a.nod !== undefined || pi.nod !== undefined) m.nod = lerp(a.nod ?? 0, pi.nod ?? 0, wH);
+      if (a.headTilt !== undefined || pi.headTilt !== undefined) m.headTilt = lerp(a.headTilt ?? 0, pi.headTilt ?? 0, wH);
       m.turn = headTurn(kH, pi.turn, a.turn, dwell);
       // an arm that makes a gesture: fast out and slow in, the upper arm ahead of the forearm, once past its mark.
       // An arm let down a long way makes none: it is let go, slow to leave and soft to arrive, all through its window
@@ -888,8 +893,9 @@ function trailing(past: SqPose[], k: number): SqPose {
   const p = past[0]!;
   const root = springPull(1.7, .55, ACT.lag), plume = springPull(1.6, .5, ACT.lag + ACT.flexLag);
   const curl = springPull(1.45, .4, ACT.lag + 2.4 * ACT.flexLag), ear = springPull(2.1, .55, ACT.lag);
-  const roll = (q: SqPose) => q.lean + (q.tilt ?? 0) + .004 * q.dx;
-  const face = (q: SqPose) => q.head + .45 * (q.nod ?? 0) + .5 * (q.lean + (q.tilt ?? 0));
+  // (a walk swings the tail itself, so its roll from foot to foot adds nothing here)
+  const roll = (q: SqPose) => q.lean + (q.tilt ?? 0) * (1 - clamp(q.gait ?? 0)) + .004 * q.dx;
+  const face = (q: SqPose) => q.head + .45 * (q.nod ?? 0) + .7 * (q.headTilt ?? 0) + .5 * (q.lean + (q.tilt ?? 0));
   let tail = 0, bend = 0, tip = 0, ears = 0;
   for (let i = 1; i < past.length; i++) {
     const q = past[i]!, r = roll(q) - roll(p), up = q.lift - p.lift;
@@ -1030,34 +1036,39 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly n
   if (g[0] !== 0 || g[1] !== 0) out.expr = { ...(p.expr ?? {}), lookX: k * g[0]!, lookY: k * g[1]! };
   return out;
 }
-/** Wave one free paw and settle back into the pose underneath.
- * The shoulder and elbow lead the wrist, the fingers come last.
- * In profile the far shoulder has less room under the muzzle. */
+/** Wave one free paw and settle back into the pose underneath. The body greets first: it rises, leans off the arm and
+ * tips the head toward the paw. The shoulder and elbow lead the wrist, the fingers come last. A paw that holds something
+ * keeps the body still. In profile the far shoulder has less room under the muzzle. */
 export function wavePaw(p: SqPose, t: number, start: number, arm: 'N'|'F' = 'N', beats = 2): SqPose {
-  const near = arm === 'N', d = t - start, lift = .65, period = .54;
-  const rest = lift + beats * period;
-  if (d <= 0 || d >= rest + lift || beats <= 0) return p;
+  const near = arm === 'N', d = t - start, up = .62, down = .68, period = .54;
+  const rest = up + beats * period, end = rest + down;
+  if (d <= 0 || d >= end || beats <= 0) return p;
   const reach = near ? p.reachN && (p.reachNw ?? 1) : p.reachF && (p.reachFw ?? 1);
   const touch = near ? p.touchN : p.touchF;
   const free = 1 - clamp(Math.max(p.foldArms ?? 0, reach ?? 0, touch?.weight ?? 0));
   if (!free) return p;
-  const u = free * smootherstep(0, lift, d) * (1 - smootherstep(rest, rest + lift, d));
-  const k = smootherstep(lift - .19, lift + .08, d) * (1 - smootherstep(rest - .17, rest + .09, d));
+  const u = free * smootherstep(.04, up, d) * (1 - smootherstep(rest, end - .06, d));
+  const k = smootherstep(up - .16, up + .1, d) * (1 - smootherstep(rest - .17, rest + .09, d));
   // A broader first arc. Leave a little more time for the last.
-  const q = smootherstep(lift, rest, d);
-  const ph = TAU * ((d - lift) / period + .26 * q * (1 - q));
+  const q = smootherstep(up, rest, d);
+  const ph = TAU * ((d - up) / period + .26 * q * (1 - q));
   const snap = (lag: number) => k * (1 - .18 * q) * Math.sin(ph - lag);
   const a = near ? p.armN : p.armF;
   const b = {
-    sh: (near ? 1.088 : .926) - p.lean * 1.34 + .087 * snap(-.6),
-    el: .933 + .147 * snap(0),
+    sh: (near ? 1.13 : .95) - p.lean * 1.34 + .07 * snap(-.6),
+    el: .86 + .135 * snap(0),
     ab: 1.39 + .161 * snap(-.82), rot: -.155 + .379 * snap(0),
     flex: .643 + .294 * snap(.8), curl: .21 - .18 * snap(1.16),
   };
   const r = swingArm(a, b, u, lerpArm(a, b, u));
+  const body = free * (1 - locked(p)) * smootherstep(0, up * .85, d) * (1 - smootherstep(rest + .1, end, d)), side = near ? 1 : -1;
+  const greet = {
+    sy: p.sy * (1 + .02 * body), tilt: (p.tilt ?? 0) - side * body * (.064 + .018 * snap(-.4)),
+    headTilt: (p.headTilt ?? 0) + side * body * (.1 + .035 * snap(.5)), ears: p.ears + .1 * body, tail: p.tail + .03 * body * snap(1),
+  };
   return near
-    ? { ...p, armN: r, reachK: lerp(p.reachK, 1.228, u), pointN: p.pointN * (1 - u) }
-    : { ...p, armF: r, reachKF: lerp(p.reachKF ?? 1, 1.265, u), pointF: (p.pointF ?? 0) * (1 - u) };
+    ? { ...p, ...greet, armN: r, reachK: lerp(p.reachK, 1.228, u), pointN: p.pointN * (1 - u) }
+    : { ...p, ...greet, armF: r, reachKF: lerp(p.reachKF ?? 1, 1.265, u), pointF: (p.pointF ?? 0) * (1 - u) };
 }
 
 /**
@@ -1195,6 +1206,8 @@ function walkBody(c: number, w: number, m: number, q = 1, duty: number = GAIT.du
   return {
     ...s,
     gait: w,
+    // (head-on: the weight rolls over the foot that stands, the hips with it, and the head stays level)
+    tilt: (0.066 - 0.022 * run) * m * Math.sin(A - 0.3),
     lean: G(GAIT.lean) * w + G(GAIT.rock) * mq * Math.cos(2 * A - at - 2.5),
     lift: s.lift + w * (G(GAIT.ride) - G(GAIT.bob) * m * Math.pow(q, 1.5) * Math.cos(2 * A - at) - 0.5 * mq * Math.cos(A - 0.3)),
     sy: 1 - G(GAIT.squash) * mq * Math.cos(2 * A - at - 0.55),
@@ -5667,7 +5680,7 @@ export class Squirrel {
     // From the front the rise is a smaller weight shift. On a walk
     // in depth the shin shows as the planted step comes towards us.
     const lift = p.lift - (front ? .69 * clamp(p.gait ?? 0) * Math.max(0, p.lift - BASE_POSE.lift) : 0);
-    const root: Pt = [p.dx, p.dy - lift];
+    const root: Pt = [p.dx + (front ? 95 * clamp(p.gait ?? 0) * (p.tilt ?? 0) : 0), p.dy - lift];
     const lean = front ? clamp(.74 * p.lean * quarter, -.22, .22) + softLimit(p.tilt ?? 0, .18, .7) : p.lean, sy0 = p.sy * (front ? 1 - 0.06 * Math.max(0, p.lean) : 1), sy = sy0 * TORSO;
     // (the torso's length stretches the body from the line of the feet up, so its base stays on the ground: the body's
     // art and every point on it are placed from `rootT`, the seat point moved by what that takes)
@@ -5713,7 +5726,7 @@ export class Squirrel {
     // (the hips and the tail's root: where they are at any length of the torso)
     const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : hipRoll));
     const neck = onBody(front ? [32 * quarter, SKF.neck[1] - 6 - 8 * quarter] : back ? SK.neckBack : SK.neck);
-    const headA = front ? lerp(.35, .8, quarter) * p.head : lean + p.head;
+    const headA = front ? lerp(.35, .8, quarter) * p.head + (p.headTilt ?? 0) : lean + p.head;
     const hk = this.headK;
     const onHead = (q: Pt): Pt => addP(neck, rotP([q[0] * hk, q[1] * hk], headA));
     // (from the front a posed arm leaves from the shoulder's outer corner, so a raised paw comes up beside the cheek;

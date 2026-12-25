@@ -70,7 +70,7 @@ export default class Tram extends Scene {
     opacity: 0.62,
   });
   origin = this.key.position.clone();
-  friend = this.st.cutout(1.465, [8.89, -0.05, 0.21], { facing: 'fixed', res: 1.49, size: [636, 605], origin: [239, 584] });
+  friend = this.st.cutout(1.465, [8.89, -0.05, 0.21], { facing: 'fixed', res: 1.49, size: [636, 624], origin: [239, 603] });
   scout = this.friend.actor({ ...N.CAST.coral, head: 1.1, plume: 0.82, creamCheeks: 1 });
   override init() {
     const { st, car, seat, card, art } = this;
@@ -168,7 +168,7 @@ export default class Tram extends Scene {
       [cx + d * Math.sin(yaw), 1.98 - 0.54 * lift + 0.27 * stop, d * Math.cos(yaw)],
       [cx, 1.06 - 0.19 * lift + 0.21 * stop, 0],
       33
-    );
+    ).hover(t);
     st.air([x, 1, 0], 26, k.hill);
     const pull = ease(4.06, 4.78, t);
     const lever = 0.25 + 0.104 * ease(3.68, 4.12, t) - 0.72 * pull + 0.29 * ease(6.08, 6.59, t);

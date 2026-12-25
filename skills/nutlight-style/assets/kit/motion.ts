@@ -442,6 +442,17 @@ export function camKeys(t: number, ks: [number, Cam][], ends: 'rest' | 'free' = 
   const comp = (f: (c: Cam) => number) => smoothKeys(t, ks.map(([tt, c]) => [tt, f(c)] as [number, number]), ends);
   return { x: comp((c) => c.x), y: comp((c) => c.y), zoom: Math.exp(comp((c) => Math.log(c.zoom))), rot: comp((c) => c.rot), back: Math.exp(comp((c) => Math.log(1 + (c.back ?? 0)))) - 1 };
 }
+/** Where a resting camera floats: three slow swings of unrelated lengths (14, 18 and 23 s), −1..1 each. */
+export const floating = (t: number, seed = 0) => ({
+  x: Math.sin((TAU * t) / 14 + 1.9 * seed), y: Math.sin((TAU * t) / 18 + 2.3 * seed + 1.1), z: Math.sin((TAU * t) / 23 + 3.1 * seed + 0.4),
+});
+/** A camera that rests longer than a beat turns the picture into a still. This keeps the layers parting: a slow slide of
+ * up to 18 px at depth 1, under 9 px a second. `st.cam = N.hover(camera(t), t)`. `k` fades it: 0 where a join needs the
+ * exact frame. On a DepthStage use st.hover. */
+export function hover(c: Cam, t: number, k = 1, seed = 0): Cam {
+  const f = floating(t, seed);
+  return { ...c, x: c.x + (18 * k * f.x) / c.zoom, y: c.y + (7 * k * f.y) / c.zoom, zoom: c.zoom * (1 + 0.008 * k * f.z) };
+}
 /** The camera that frames a world rect (x, y, w, h: top-left and size) lying at `depth`, with a margin. */
 export function frameRect(x: number, y: number, w: number, h: number, o: { depth?: number; pad?: number; rot?: number } = {}): Cam {
   const d = o.depth ?? 1, s = Math.min(W / w, H / h) * (1 - (o.pad ?? 0.08));

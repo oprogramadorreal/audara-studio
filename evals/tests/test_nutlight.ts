@@ -53,11 +53,23 @@ const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldT
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, paceReaches, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
-const { strike, sweep, travel, retime, cameraTrack, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
+const { strike, sweep, travel, retime, cameraTrack, compareAt, Flight, Path, follow, cam, hover, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin, hex } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
 
+// A resting camera keeps sliding, slowly, and leaves the exact frame
+// alone where a join asks for it.
+{
+  const base = cam(1130, 402, 2.3, 0.04, 0.2);
+  assert.deepEqual(hover(base, 5.1, 0), base);
+  for (let i = 0; i < 1800; i++) {
+    const a = hover(base, i / 60), b = hover(base, (i + 1) / 60);
+    assert.ok(Math.hypot(a.x - base.x, a.y - base.y) * base.zoom < 20);
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) * base.zoom * 60 < 9);
+    assert.ok(a.rot === base.rot && a.back === base.back && Math.abs(a.zoom / base.zoom - 1) < 0.009);
+  }
+}
 // Once the ramps end, the translation component of screen velocity
 // stays level on the selected plane, even during a push and dolly.
 {
@@ -3753,6 +3765,27 @@ if (project) {
     assert.deepEqual(stage.exposedEdges(backdrop),[]);
     assert.throws(()=>stage.exposedEdges(round),/placed/);
     stage.world.remove(rail);
+    stage.view([0,1,6],[0,1,0]);
+  }
+  // The eye circles its subject: the mark keeps its place and nearly its
+  // size, the world behind it slides. Also for a shot that looks past it.
+  {
+    const mark=[.4,1.2,-.3] as const, behind=[1,2,-14] as const;
+    let slid=0;
+    for(let i=0;i<240;i++) {
+      const t=i*.17;
+      const was=stage.view([2,1.6,6],mark).focusAt(behind);
+      const now=stage.hover(t).focusAt(mark), then=stage.focusAt(behind);
+      close(now.x,960); close(now.y,540);
+      slid=Math.max(slid,Math.hypot(was.x-then.x,was.y-then.y));
+      const before=stage.view([2,1.6,6],[1.4,1.7,-20]).focusAt(mark);
+      const kept=stage.hover(t,1,{about:mark}).focusAt(mark);
+      close(kept.x,before.x,1e-3); close(kept.y,before.y,1e-3);
+      assert.ok(Math.abs(kept.r/before.r-1)<.009);
+    }
+    assert.ok(slid>12 && slid<45,String(slid));
+    const eye=stage.view([2,1.6,6],mark).eye.position.toArray();
+    assert.deepEqual(stage.hover(9,0).eye.position.toArray(),eye);
     stage.view([0,1,6],[0,1,0]);
   }
   // One wind moves everything in a setting. It is a plain function, so

@@ -6,7 +6,7 @@ import { makeRadio, R } from './radio';
 
 export const desk: N.Pt = [986, 797];
 export const camera = (t: number) =>
-  N.cam(888 + 98 * N.smootherstep(0.24, 2.02, t), 580, 1.45 + 0.38 * N.smootherstep(0.23, 2.57, t));
+  N.hover(N.cam(888 + 98 * N.smootherstep(0.24, 2.02, t), 580, 1.45 + 0.38 * N.smootherstep(0.23, 2.57, t)), t);
 
 export default class OnAir extends Scene {
   st = new N.Stage(this.ctx, R);

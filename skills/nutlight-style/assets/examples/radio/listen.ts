@@ -50,7 +50,7 @@ export default class Receiver extends Scene {
         c.restore();
       }
       N.paintMeadow(c, 1720, 242, R, { body: 0.35, n: 238, flowers: 41 });
-    });
+    }, { flex: { root: [0, 236], tip: [0, 50], sway: 17, leaf: 40 } });
     st.place(petals, 18.94, [0, 1.331, -3.03], { facing: 'fixed' });
     const pots = N.pack(
       {
@@ -127,7 +127,7 @@ export default class Receiver extends Scene {
       t = f.lt,
       k = N.smootherstep(0.11, 5.49, t);
     st.begin(out).stir(t);
-    st.view([-1.75 + 3 * k, 1.74 - 0.44 * k, 5.35 - 0.73 * k], [0.36 - 0.73 * k, 1.024, 0], 32);
+    st.view([-1.75 + 3 * k, 1.74 - 0.44 * k, 5.35 - 0.73 * k], [0.36 - 0.73 * k, 1.024, 0], 32).hover(t);
     st.air(6.2, 18);
     let tip!: N.Pt;
     // Notice the light, follow it to the lamp, then look back at the sender.
