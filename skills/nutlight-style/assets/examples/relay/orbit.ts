@@ -91,6 +91,7 @@ export default class Orbit extends Scene {
         cities: 1.93,
         hot: mark,
         spin: time * 0.32,
+        drift: time * 0.06,
         tilt: 0.15,
         roll: 0.13,
       },

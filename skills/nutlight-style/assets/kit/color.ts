@@ -84,6 +84,8 @@ export function litBy(base: Col, light: Col, k: number): string {
   const h = a[1] < 0.02 ? b[2] : b[1] < 0.02 ? a[2] : a[2] + turn * (Math.abs(turn) < 60 ? t : t ** 2.4);
   return hex(fromLch([lerp(a[0], b[0], t), lerp(a[1], b[1], t), h]));
 }
+/** The same colour with `k` times as much colour in it. Its lightness and hue stay. Mixing a blue with an orange loses it. */
+export const vivid = (c: Col, k: number): string => { const [L, C, H] = lch(c); return hex(fromLch([L, C * k, H])); };
 /** What a light looks like where it is nearly gone: a lamp's yellow sinks to amber and rose, a cyan to blue. */
 export function ebb(light: Col): string {
   const [L, C, H] = lch(light), warm = smoothstep(20, 60, (H + 360) % 360) * (1 - smoothstep(110, 135, (H + 360) % 360)), cool = smoothstep(175, 195, (H + 360) % 360) * (1 - smoothstep(250, 270, (H + 360) % 360));

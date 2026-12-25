@@ -22,51 +22,7 @@ export function camp() {
     -146,
     (c) => {
       const L = exterior;
-      at(c, 210, 164, (g) => {
-        N.paintRidge(g, 1890, 199, L, {
-          knots: [
-            [0, 0.13],
-            [0.091, 0.521],
-            [0.156, 0.358],
-            [0.18, 0.435],
-            [0.249, 0.149],
-            [0.286, 0.37],
-            [0.371, 0.62],
-            [0.451, 0.54],
-            [0.502, 0.59],
-            [0.556, 0.489],
-            [0.61, 0.66],
-            [0.68, 0.47],
-            [0.751, 0.65],
-            [0.853, 0.352],
-            [0.91, 0.45],
-            [1, 0.16],
-          ],
-          ...outpost.far,
-          forest: 0,
-          sun: 1.1,
-          seed: 86,
-          rugged: 0.872,
-        });
-      });
-      at(c, 218, 239, (g) =>
-        N.paintRidge(g, 1830, 128, L, {
-          knots: [
-            [0, 0.26],
-            [0.105, 0.417],
-            [0.164, 0.349],
-            [0.227, 0.436],
-            [0.284, 0.368],
-            [0.47, 0.573],
-            [0.81, 0.23],
-            [1, 0.434],
-          ],
-          ...outpost.near,
-          sun: 1,
-          seed: 616,
-          rugged: 0.623,
-        })
-      );
+      at(c, 210, 158, (g) => N.paintRange(g, 1890, 170, L, { ...outpost.range, bare: true, sun: 0.66, gap: 330, seed: 86 }));
       // Split at the near edge of the road, before baking the ground.
       // A moving wheel disappears behind a foreground boulder and
       // the rock keeps the same cast shadow as its distant neighbours.
@@ -81,9 +37,9 @@ export function camp() {
               front: { c: front, edge: 158 },
               ...outpost.scree,
               maxSize: 115,
-              density: 3.79,
+              density: 4.6,
               seed: 58,
-              clear: (x, y, w) => (y < 92 && w > 14) || (y < 168 && x > 738 && w > 5),
+              clear: (x, y, w) => (y < 64 && w > 9) || (y > 96 && y < 162 && x > 700 && w > 7),
             })
           ),
         { res: 1.19, rim: 0 }
@@ -108,61 +64,33 @@ export function camp() {
             g.stroke();
           }
         });
-      at(c, 1401, 393, (g) =>
-        N.paintDome(g, L, 273, 134, {
-          light: outpost.dome,
-          inside: (e) => {
-            e.fillStyle = outpost.frame;
-            e.fill(N.rr(-0.163, -0.382, 0.36, 0.38, 0.022));
-            e.fillStyle = k.windowWarm;
-            e.fillRect(-0.125, -0.352, 0.27, 0.26);
-            e.fillStyle = outpost.mullion;
-            e.fillRect(0, -0.352, 0.016, 0.32);
-            N.pool(e, -0.016, -0.134, 0.31, 0.29, k.windowWarm, 0.57);
-          },
-        })
-      );
-      for (const x of [752, 932, 1112]) at(c, x, 376, (g) => N.paintPod(g, L, 231, 56, { ribs: 9, base: outpost.copper }));
-      for (const [x, w, h] of [
-        [1205, 156, 82],
-        [1072, 148, 97],
-        [885, 179, 88],
-        [1557, 62, 34],
-      ])
-        at(c, x, 386, (g) => {
-          N.paintPod(g, L, w, h, {
-            base: outpost.alloy,
-            ribs: 3,
-            end:
-              x === 1072
-                ? (e) => {
-                    e.fillStyle = k.ink;
-                    e.fillRect(-0.84, -0.48, 1.14, 1.48);
-                    e.fillStyle = k.windowWarm;
-                    e.fillRect(-0.72, -0.34, 0.98, 1.4);
-                    e.fillStyle = k.lampLight;
-                    e.fillRect(-0.67, -0.32, 0.112, 1.4);
-                  }
-                : undefined,
-          });
-          g.fillStyle = k.metalLit;
-          g.fillRect(-12, -h - 17, 2, 20);
-          if (x === 885 || x === 1072) {
-            g.translate(12, -h + 3);
-            N.paintPod(g, L, 76, 22, { ribs: 2 });
-          }
-        });
+      // Lit tunnels first, so every hull stands over the ends of its own.
+      for (const [x, w] of [
+        [976, 84],
+        [1140, 74],
+      ] as const)
+        at(c, x, 379, (g) => N.paintPod(g, L, w, 46, { glow: true, ribs: 2 }));
+      at(c, 1222, 384, (g) => N.paintPod(g, L, 130, 74, { ribs: 4, door: false }));
+      at(c, 1401, 391, (g) => N.paintDome(g, L, 290, 146));
+      at(c, 1061, 385, (g) => N.paintPod(g, L, 126, 96, { ribs: 2, fan: true, door: true }));
+      at(c, 850, 386, (g) => N.paintPod(g, L, 208, 86, { tower: true }));
+      at(c, 1572, 386, (g) => N.paintPod(g, L, 76, 36, { ribs: 2, door: true }));
       for (const [x, y, h] of [
-        [654, 374, 51],
-        [735, 374, 63],
-        [472, 389, 39],
-        [542, 389, 39],
+        [576, 374, 51],
+        [656, 376, 62],
+        [404, 390, 38],
+        [476, 390, 38],
         [1284, 410, 56],
         [1445, 412, 56],
       ])
         at(c, x, y, (g) => N.paintArray(g, L, 1.71 * h, h, { slant: x > 1017 ? -0.778 : 0.622 }));
       at(c, 1658, 390, (g) => {
-        N.paintPod(g, L, 78, 34);
+        g.fillStyle = L.c.metal;
+        g.fill(N.polyPath([[-46, 2], [-40, -30], [38, -30], [48, 2]]));
+        g.fillStyle = L.c.baseMetal;
+        g.fill(N.polyPath([[6, 2], [8, -30], [38, -30], [48, 2]]));
+        g.fillStyle = L.c.structDeep;
+        g.fill(N.rr(-32, -23, 28, 8, 2));
         g.fillStyle = N.metal(g, L, -7, 7);
         g.fillRect(-7, -68, 14, 39);
         g.strokeStyle = L.c.structDeep;

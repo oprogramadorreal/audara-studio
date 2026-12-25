@@ -266,6 +266,8 @@ export const EMBER: SettingPalette = {
   deck: '#4A1E2A', deckLit: '#AE5840', conduit: '#3E1828', windowWarm: '#FFA048',
   struct: '#2C1022', structLit: '#A0503E', structDeep: '#0A0410', brick: '#5C2630',
   device: '#1C0C1A', metal: '#4A2236', metalLit: '#D8906A',
+  // the country under that sky: plum hills, a wine-dark lake (the night's blue ones stood in it like cut-outs)
+  hill: '#3E1A32', hillLit: '#A04C3C', hillFar: '#5C2A3A', water: '#2A1228', waterLit: '#E68C50',
   charRim: '#FFB07A',
 };
 

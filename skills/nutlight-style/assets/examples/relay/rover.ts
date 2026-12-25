@@ -2,7 +2,8 @@ import * as N from '../../../src/nutlight';
 
 import { R, buggy } from './paint';
 const k = R.c,
-  radius = 18;
+  radius = 23,
+  axle = 51;
 const road = N.Path.through(
   [
     { x: 790, y: 441 },
@@ -17,139 +18,121 @@ const road = N.Path.through(
 );
 
 export const wake = 5.67;
-const mast: N.Pt = [-9, -86];
+const mast: N.Pt = [-13, -112];
 export function chassis(t: number) {
   // The track is measured along the surface. Decrease the
   // distance to drive left. The chassis rides on both axles.
   const s = 937 - 607 * N.sweep((t - wake - 0.25) / 2.521, 0.47);
-  const a = road.roll(s - 47, radius),
-    b = road.roll(s + 47, radius);
+  const a = road.roll(s - axle, radius),
+    b = road.roll(s + axle, radius);
   const slope = Math.atan2(b.y - a.y, b.x - a.x);
   const frame = new N.Attachment([0.5 * (a.x + b.x), 0.5 * (a.y + b.y)], slope);
   return { frame, a, b, beacon: frame.point(mast), s };
 }
 export class Cart {
-  wheel = N.bakeAt(44, 44, 22, 22, (c) => N.paintWheel(c, R, radius, { rim: buggy.rim, accent: k.windowWarm, tread: 11 }), {
+  wheel = N.bakeAt(54, 54, 27, 27, (c) => N.paintWheel(c, R, radius, { rim: buggy.rim, accent: k.windowWarm, tread: 13 }), {
     res: 2,
   });
+  // A tractor for rough ground (04): the driver's glass cab over the middle, a blunt nose with a window of its own.
   cabin = N.bakeAt(
-    222,
-    155,
-    114,
-    111,
+    240,
+    170,
+    122,
+    136,
     (c) => {
-      for (const x of [-72, 25]) {
+      const plate = (pts: N.Pt[], top: string, foot: string) => {
+        const y = pts.map((p) => p[1]);
+        c.fillStyle = N.lgrad(c, 0, Math.min(...y), 0, Math.max(...y), [[0, top], [1, foot]]);
+        c.fill(N.polyPath(pts));
+      };
+      // The far wheels, and the frame between them.
+      for (const x of [-81, 24]) {
         c.fillStyle = k.ink;
-        c.fill(N.ell(x, -2, 16, 17));
-        c.fill(N.rr(x - 10, -19, 21, 34, 6));
+        c.fill(N.ell(x, -2, 18, 22));
+        c.fillStyle = buggy.hatch;
+        c.fill(N.ell(x - 2, -3, 7, 11));
       }
-      c.fillStyle = k.structDeep;
-      c.fill(N.rr(-74, -21, 142, 26, 6));
-      N.relief(
-        c,
-        R,
-        new Path2D('M-87 -10L-81 -44L-66 -54L-49 -76Q-15 -84 25 -73L42 -48H61Q68 -48 71 -39L76 -11L68 -6H-81Z'),
-        [-87, -80, 163, 76],
-        buggy.body,
-        {
-          lit: buggy.lit,
-          edge: 5,
-          detail: (g) => {
-            g.fillStyle = buggy.shade;
-            g.fill(
-              N.polyPath([
-                [-103, -75],
-                [-27, -70],
-                [-38, -37],
-                [-51, -12],
-                [-114, -1],
-              ])
-            );
-            g.fillStyle = buggy.hatch;
-            g.fill(N.rr(-91, -44, 57, 26, 3));
-            g.fillStyle = buggy.window;
-            g.fill(
-              N.polyPath([
-                [-63, -50],
-                [-49, -71],
-                [-29, -71],
-                [-34, -49],
-              ])
-            );
-            g.fill(
-              N.polyPath([
-                [-28, -49],
-                [-23, -71],
-                [7, -71],
-                [9, -49],
-              ])
-            );
-            g.fill(
-              N.polyPath([
-                [14, -49],
-                [12, -70],
-                [24, -68],
-                [35, -49],
-              ])
-            );
-            g.fillStyle = buggy.flash;
-            g.fill(
-              N.polyPath([
-                [-19, -50],
-                [-10, -71],
-                [-2, -71],
-                [-12, -50],
-              ])
-            );
-            g.fillStyle = k.metal;
-            g.fill(N.rr(43, -43, 27, 21, 2));
-            g.fillStyle = k.windowWarm;
-            g.fillRect(-74, -21, 151, 4);
-            g.fillStyle = buggy.seam;
-            g.fillRect(11, -46, 2, 27);
-            g.fill(N.rr(2, -43, 7, 3, 1));
-            g.fillStyle = k.structDeep;
-            g.fillRect(-76, -40, 22, 13);
-            g.fillStyle = buggy.vent;
-            for (let i = 0; i < 3; i++) g.fillRect(-74, -38 + 4 * i, 19, 1);
-            g.fillStyle = k.led;
-            for (const i of [-80, -52, 63]) g.fill(N.rr(i, -36, 7, 7, 2));
-          },
-        }
-      );
-      for (const x of [-47, 47]) {
-        c.fillStyle = buggy.guard;
-        c.fill(N.rr(x - 22, -23, 45, 14, 5));
-        c.fillStyle = k.structDeep;
-        c.beginPath();
-        c.arc(x, 0, 21, Math.PI, 2 * Math.PI);
-        c.fill();
-        c.fillStyle = k.baseMetal;
-        c.fillRect(x - 11, -24, 20, 2);
+      c.fillStyle = buggy.under;
+      c.fill(N.rr(-70, -24, 146, 25, 5));
+      c.fillStyle = buggy.hatch;
+      c.fill(N.rr(-22, -12, 46, 11, 3));
+      c.fillStyle = k.windowWarm;
+      c.fillRect(-14, -9, 13, 3);
+      c.fillRect(4, -9, 9, 3);
+      // The bed behind the cab, and the guard over the back wheel.
+      plate([[28, -52], [84, -46], [92, -36], [90, -26], [28, -22]], buggy.lit, buggy.body);
+      plate([[24, -30], [36, -38], [70, -38], [88, -26], [90, -16], [80, -16], [68, -26], [38, -26], [28, -14], [20, -14]], buggy.body, buggy.shade);
+      // The nose: its front in shade, the flank in the light.
+      plate([[-92, -52], [-60, -58], [-56, -20], [-88, -18]], buggy.shade, buggy.guard);
+      plate([[-60, -58], [-30, -60], [-22, -22], [-56, -20]], buggy.lit, buggy.body);
+      c.fillStyle = buggy.window;
+      c.fill(N.polyPath([[-88, -47], [-65, -52], [-63, -33], [-85, -30]]));
+      c.fillStyle = buggy.flash;
+      c.fill(N.polyPath([[-85, -46], [-76, -48], [-81, -32], [-84, -31]]));
+      for (const [x, y] of [[-86, -26], [-64, -28]] as const) {
+        c.fillStyle = buggy.hatch;
+        c.fill(N.ell(x + 1, y, 5.4, 4.6));
+        c.fillStyle = k.windowWarm;
+        c.fill(N.ell(x, y, 3.8, 3.4));
       }
-      c.fillStyle = k.metalLit;
-      c.fillRect(19, -107, 1.8, 36);
-      c.fillRect(-69, -59, 2.1, 24);
-      c.fillStyle = k.metal;
-      c.fill(N.rr(-19, -85, 23, 9, 2));
+      c.fillStyle = k.windowWarm;
+      c.fill(N.rr(-50, -51, 9, 4, 1));
+      c.fillStyle = buggy.seam;
+      c.fillRect(-46, -42, 14, 1.4);
+      c.fillRect(-45, -38, 14, 1.4);
+      // Guard over the near front wheel.
+      plate([[-84, -14], [-78, -26], [-64, -32], [-38, -32], [-24, -24], [-18, -10], [-26, -10], [-36, -22], [-66, -22], [-76, -10]], buggy.lit, buggy.body);
+      // The cab: roof, posts and three panes.
+      plate([[-44, -56], [-29, -101], [25, -101], [34, -54], [30, -46], [-42, -48]], buggy.lit, buggy.body);
+      plate([[-44, -56], [-29, -101], [-21, -101], [-34, -48], [-42, -48]], buggy.shade, buggy.guard);
+      for (const pane of [
+        [[-39, -57], [-27, -95], [-9, -95], [-14, -57]],
+        [[-8, -57], [-4, -95], [10, -95], [11, -57]],
+        [[16, -57], [15, -95], [22, -95], [28, -57]],
+      ] as N.Pt[][]) {
+        plate(pane, buggy.glass, buggy.window);
+        c.save();
+        c.clip(N.polyPath(pane));
+        c.fillStyle = N.css(buggy.flash, 0.8);
+        const x = pane[1]![0];
+        c.fill(N.polyPath([[x + 3, -99], [x + 11, -99], [x - 7, -52], [x - 15, -52]]));
+        c.restore();
+      }
+      c.fillStyle = buggy.lit;
+      c.fill(N.rr(-33, -106, 61, 7, 3));
+      c.fillStyle = buggy.shade;
+      c.fillRect(-29, -99.5, 53, 1.6);
+      c.fillStyle = buggy.seam;
+      c.fillRect(-7, -52, 1.6, 26);
+      c.fill(N.rr(3, -46, 8, 2.6, 1));
+      // On the roof: the beacon's lamp, and a mast.
+      c.fillStyle = buggy.hatch;
+      c.fill(N.rr(-22, -110, 19, 5, 2));
       c.fillStyle = k.led;
-      c.fill(N.rr(-13, -89, 9, 6, 2));
+      c.fill(N.rr(-18, -115, 11, 6, 2.4));
+      c.fillStyle = k.metalLit;
+      c.fillRect(17, -130, 1.7, 26);
+      c.fillRect(64, -66, 1.7, 20);
     },
     { res: 1.88 }
   );
   draw(st: N.Stage, t: number) {
     const { frame, a, b, beacon } = chassis(t);
     const power = N.sweep((t - wake) / 0.12);
-    const [x, y] = frame.point([-31, 16]);
-    st.contact(x, y, 304, 36, { rot: frame.angle, alpha: 0.874 });
+    const [x, y] = frame.point([-26, 21]);
+    st.contact(x, y, 330, 36, { rot: frame.angle, alpha: 0.874 });
     st.sprite(this.cabin, ...frame.pivot, frame.sprite());
     for (const q of [a, b]) {
-      st.contact(q.contact.x, q.contact.y, 56, 7, { alpha: 0.92, rot: q.tangent });
+      st.contact(q.contact.x, q.contact.y, 66, 8, { alpha: 0.92, rot: q.tangent });
       st.sprite(this.wheel, q.x, q.y, { rot: q.rot });
     }
     const pulse = power * (0.57 + 0.43 * Math.sin((t - wake) * 14));
     st.glow(...beacon, 21, k.led, { alpha: pulse, gain: 3.4 });
-    st.glow(...frame.point([-79, -32]), 32, k.lampLight, { alpha: power, gain: 1.29 });
-    for (const x of [-77, -49]) st.disc(...frame.point([x, -32]), 4, k.paper, { alpha: power, gain: 2.7 });
+    st.glow(...frame.point([-84, -27]), 34, k.lampLight, { alpha: power, gain: 1.29 });
+    for (const [x, y] of [
+      [-86, -26],
+      [-64, -28],
+    ] as const)
+      st.disc(...frame.point([x, y]), 3.4, k.paper, { alpha: power, gain: 2.7 });
   }
 }

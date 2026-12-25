@@ -6,7 +6,7 @@ import { ell, lgrad, rgrad } from './props';
 import { rr, smooth, type Pt } from './art';
 import type { Rig } from './light';
 import type { Path } from './motion';
-import { fbm1, mulberry32 } from '../engine/util';
+import { clamp, fbm1, mulberry32 } from '../engine/util';
 
 export type C2 = CanvasRenderingContext2D;
 type Fill = string | CanvasGradient;
@@ -254,10 +254,11 @@ export function gleam(
   c.restore();
 }
 
-/** A painted bank of light or dust along any path: a nebula, distance haze, steam, sediment. A few flat tones, each a
- * smaller shape inside the last, billow on one side and thin out on the other. Bake it once in a soft layer. Width is
- * the radius of the main mass. Leave another width free at its edges. `dust` is the number of small flecks near its
- * light, `lean` the side that billows (1 or −1, across the path). */
+/** A painted bank of light or dust along any path: a nebula, distance haze, steam, sediment. It gathers in a few masses
+ * of unequal length. Each is heaped up like cloud on one side, its heads cut out clean and sinking into its own colour
+ * behind them, and trails off in a long slow line on the other. The brighter tones are smaller heaps inside. Bake it
+ * once in a soft layer. Width is the radius of the main mass. Leave another width free at its edges. `dust` is the
+ * number of small flecks near its light, `lean` the side that billows (1 or −1, across the path; default the upper). */
 export function paintMist(
   c: C2,
   R: Rig,
@@ -274,7 +275,8 @@ export function paintMist(
   } = {}
 ) {
   if (!(width > 0 && path.len > 0)) return;
-  const { base = R.c.cloud, lit = R.c.cloudLit, accent = R.c.paper, seed = 19, dust = 0, alpha = 1, lean = 1 } = o;
+  const { base = R.c.cloud, lit = R.c.cloudLit, accent = R.c.paper, seed = 19, dust = 0, alpha = 1 } = o;
+  const lean = o.lean ?? (path.atU(1).x < path.atU(0).x ? 1 : -1);
   const rng = mulberry32(seed);
   const at = (u: number, d: number): Pt => {
     const p = path.atU(u);
@@ -291,24 +293,55 @@ export function paintMist(
       r = width * (0.9 + 0.8 * rng());
     pool(c, x, y, r * 1.3, r, base, 0.13 * Math.sin(Math.PI * u) ** 0.6);
   }
-  const tones = [base, mixs(base, lit, 0.36), mixs(base, lit, 0.72), mixs(lit, accent, 0.16), mixs(lit, accent, 0.5)];
+  const line = (u: number) => width * 0.42 * fbm1(u * span * 0.5, 3, seed + 57) * lean;
+  // One long bank, and on it the masses where it thickens.
+  const masses: [from: number, long: number, size: number][] = [[0, span, 0.74]];
+  for (let v = 0.2 * rng(); v < span - 0.5; ) {
+    const long = Math.min(span - v, 1.2 + 2.4 * rng());
+    masses.push([v, long, 0.62 + 0.5 * rng()]);
+    v += long * (0.62 + 0.34 * rng());
+  }
+  const pts = Array.from({ length: 25 }, (_, i) => path.atU(i / 24)), pad = width * 2.2;
+  const x0 = Math.min(...pts.map((p) => p.x)) - pad, y0 = Math.min(...pts.map((p) => p.y)) - pad;
+  const bw = Math.max(...pts.map((p) => p.x)) + pad - x0, bh = Math.max(...pts.map((p) => p.y)) + pad - y0;
+  const tones = [base, mixs(base, lit, 0.4), mixs(base, lit, 0.8), mixs(lit, accent, 0.24), mixs(lit, accent, 0.62)];
   tones.forEach((tone, n) => {
-    const wide = width * [0.92, 0.68, 0.45, 0.25, 0.1][n]!,
-      a = seed + n * 13;
-    // Billows of unequal size on one edge, a long slow line on the other.
-    const billow: Pt[] = [],
-      quiet: Pt[] = [];
-    for (let u = 0.02 * n; u <= 1 - 0.02 * n; ) {
-      const v = u * span,
-        end = Math.sin((Math.PI * (u - 0.02 * n)) / (1 - 0.04 * n)) ** 0.62,
-        mid = width * 0.5 * (fbm1(v * 0.5, 3, seed + 57) - 0.1 * n) * lean;
-      const swell = 0.4 + 1.1 * fbm1(v * 0.8, 2, a) ** 2;
-      billow.push(at(u, mid + lean * wide * end * (0.66 + 0.5 * swell + (billow.length % 2 ? 0.3 : -0.16) * swell)));
-      if (billow.length % 2) quiet.push(at(u, mid - lean * wide * end * (0.5 + 0.6 * fbm1(v * 0.42, 2, a + 5))));
-      u += (0.15 + 0.5 * rng() ** 1.6) / Math.max(1, span) + 0.0015;
-    }
-    c.fillStyle = css(tone, [0.34, 0.42, 0.44, 0.4, 0.42][n]!);
-    c.fill(smooth([...billow, ...quiet.reverse()], true, 0.5));
+    c.save();
+    c.globalAlpha *= [0.4, 0.5, 0.5, 0.42, 0.4][n]!;
+    sheetOver(c, x0, y0, bw, bh, (g) => {
+      for (const [from, long, size] of n ? masses.slice(1) : masses) {
+        const wide = width * size * [0.86, 0.66, 0.43, 0.24, 0.11][n]!, trim = long * [0, 0.05, 0.13, 0.22, 0.3][n]! * (0.6 + 0.8 * rng());
+        const a = from + trim * rng() * 1.6, len = long - trim * 1.7;
+        if (len < 0.3) continue;
+        const swell = (v: number) => Math.sin(Math.PI * clamp((v - a) / len)) ** 0.7;
+        const heads: { x: number; y: number; r: number; in: Pt }[] = [], crest: Pt[] = [], tail: Pt[] = [];
+        for (let v = a; v < a + len; ) {
+          const u = v / span, k = wide * swell(v), up = 0.2 + 0.42 * rng();
+          // never so big that its underside shows below the long edge
+          const r = Math.min(Math.max(k * (0.24 + 0.2 * n * rng() + 0.62 * rng() ** 2.4), width * 0.035 * swell(v)), k * (up + 0.36)) + 0.5, d = line(u) + lean * k * up, [x, y] = at(u, d);
+          heads.push({ x, y, r, in: at(u, d - lean * r * 0.5) });
+          crest.push([x, y]);
+          v += (r / width) * (0.7 + 1.05 * rng() ** 1.5) + 0.02;
+        }
+        for (let i = 0; i <= 16; i++) {
+          const v = a + (len * i) / 16, u = v / span;
+          tail.push(at(u, line(u) - lean * wide * swell(v) * (0.34 + 0.5 * fbm1(v * 0.7, 2, seed + 13 * n + 5))));
+        }
+        g.fillStyle = tone;
+        g.fill(smooth([...crest, ...tail.reverse()], true, 0.5));
+        for (const p of heads) g.fill(ell(p.x, p.y, p.r, p.r));
+        // Behind its bright brow each head sinks back into the mass.
+        g.save();
+        g.globalCompositeOperation = 'source-atop';
+        const deep = n ? mixs(tone, tones[n - 1]!, 0.8) : mixs(tone, R.hex.shadow, 0.3);
+        for (const p of heads) {
+          g.fillStyle = rgrad(g, ...p.in, p.r * 1.4, [[0, css(deep, 0.62)], [0.5, css(deep, 0.42)], [1, css(deep, 0)]]);
+          g.fill(ell(p.x, p.y, p.r, p.r));
+        }
+        g.restore();
+      }
+    });
+    c.restore();
   });
   for (let i = 0; i < dust; i++) {
     const u = rng(),

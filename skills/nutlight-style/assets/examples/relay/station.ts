@@ -237,6 +237,7 @@ export default class Station extends Scene {
         ...outpost.surface,
         clouds: 0.681,
         spin: -1.5 + t * 0.033,
+        drift: t * 0.03,
         tilt: 0.26,
         roll: 0.14,
       },

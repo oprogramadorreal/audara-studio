@@ -2,7 +2,7 @@
 // with parallax depth, the act's Look (palette, key light, haze, post), and an immediate-mode draw API that
 // batches on the GPU in call order. See index.ts for the guide.
 import * as THREE from 'three';
-import { earthMap } from './earth';
+import { earthMap, weather } from './earth';
 import { planetFrame } from './globe';
 export { planetFrame, surfacePoint, surfaceView } from './globe';
 import type { SceneCtx } from '../engine/scene';
@@ -199,6 +199,8 @@ export interface PlanetSurface {
   level?: number; scale?: number;
   /** cloud cover 0..1 (default 0.8) and its scale; city lights' strength (0 none) and density (cells per radius) */
   clouds?: number; cloudScale?: number; cities?: number; cityScale?: number;
+  /** how far the weather has run along its belts and round its lows, in radians: `t * 0.02` keeps it alive (default 0) */
+  drift?: number;
   /** the planet's turn (radians about its axis) and its axis's tilt toward the viewer: which face we see */
   spin?: number; tilt?: number; roll?: number;
   /** a bright cluster of lights at this point of the surface (unit vector in the planet's frame; see surfacePoint) */
@@ -207,7 +209,7 @@ export interface PlanetSurface {
    * the number of meridians (default 20). Land and ocean replace
    * the terrain, city and cloud passes at this size. */
   grid?: Col; meridians?: number;
-  /** the sun's glint on the oceans (default 1, 0.3 on the Earth) */
+  /** the sun's glint on the oceans (default 0.2, none on the drawn Earth) */
   glint?: number;
   /** close to the ground (they fade out by themselves as the planet shrinks on screen): fields on a lattice of
    * `fields` cells per radius with roads on some borders, a river; `field` the third field colour (default the
@@ -1367,16 +1369,19 @@ export class Stage implements ArtOwner {
       u.surfK!.value = 1; u.landLevel!.value = sf.level ?? (drawn ? 0 : 0.05); u.surfScale!.value = sf.scale ?? 1.6;
       u.cloudK!.value = sf.clouds ?? 0.8; u.cloudScale!.value = sf.cloudScale ?? 2.2;
       u.cityK!.value = sf.cities ?? 0; u.cityScale!.value = cs; u.pxCell!.value = R / cs; // logical px per lattice cell
-      set3('cLand', hzc(lin(sf.land ?? mt.land))); set3('cLand2', hzc(lin(sf.land2 ?? mt.foliageDeep))); set3('cOcean', hzc(lin(sf.ocean ?? mt.water)));
-      set3('cCloud', hzc(lin(sf.cloud ?? mt.cloud))); set3('cCloudSh', hzc(lin(sf.cloudShade ?? mt.cloudShade))); set3('cCity', lin(sf.city ?? mt.city));
+      // a world is lit by its own sun, not by the air of the setting it is seen from: these are daylight's
+      set3('cLand', hzc(lin(sf.land ?? '#4A7C68'))); set3('cLand2', hzc(lin(sf.land2 ?? '#7BAA78'))); set3('cOcean', hzc(lin(sf.ocean ?? '#0C49B4')));
+      set3('cCloud', hzc(lin(sf.cloud ?? '#F8FBFF'))); set3('cCloudSh', hzc(lin(sf.cloudShade ?? '#93B2F0'))); set3('cCity', lin(sf.city ?? mt.city));
       const hp = sf.hot ?? [0, 0, 1]; set3('hotDir', [hp[0], hp[1], hp[2]]); u.hotK!.value = sf.hotK ?? 0; u.hotR2inv!.value = 1 / Math.max(1e-4, (sf.hotR ?? 0.05) ** 2);
-      u.glintK!.value = sf.glint ?? (drawn ? 0.3 : 1);
+      u.glintK!.value = sf.glint ?? (drawn ? 0 : 0.2);
+      weather(drawn ? undefined : o.seed ?? 0, u.lows!.value as THREE.Vector4[], u.lowR!.value as Float32Array);
+      (u.driftCS!.value as THREE.Vector2).set(Math.cos(sf.drift ?? 0), Math.sin(sf.drift ?? 0));
       const fs = sf.fields ?? 0, cellPx = fs > 0 ? R / fs : 0;
       u.fieldK!.value = fs > 0 ? smootherstep(30, 110, cellPx) : 0; u.fieldScale!.value = fs || 1; u.roadW!.value = cellPx > 0 ? Math.min(0.08, 1.3 / cellPx) : 0;
       const rw = (0.012 * R) / 38; // the river's width in px at this size
       u.riverK!.value = (sf.river ?? 0) * smootherstep(0.6, 2.2, rw); u.riverW!.value = 0.012;
       u.hotLand!.value = sf.hotLand ?? 0; u.speckK!.value = sf.specks ?? 0;
-      set3('cField', hzc(lin(sf.field ?? l.accents[3]!))); set3('cRoad', hzc(lin(sf.road ?? mt.street))); set3('cSpeck', hzc(lin(sf.speck ?? mt.wall)));
+      set3('cField', hzc(lin(sf.field ?? '#D0A65C'))); set3('cRoad', hzc(lin(sf.road ?? mt.street))); set3('cSpeck', hzc(lin(sf.speck ?? mt.wall)));
       // the half vector between the light and the viewer (0, 0, 1), from the CPU
       const hx = L3[0]! / m3, hy = L3[1]! / m3, hz2 = L3[2]! / m3 + 1, hm = Math.hypot(hx, hy, hz2) || 1;
       set3('glintH', [hx / hm, hy / hm, hz2 / hm]);

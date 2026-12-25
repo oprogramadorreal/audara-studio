@@ -11,14 +11,7 @@ export const space = {
   river: { base: '#241C86', lit: '#6A3BB4', accent: '#F2A0B8' },
   lane: { base: '#15559A', lit: '#3C8BD6', accent: '#E4F0FF' },
   earth: { day: '#5FA0EF', night: '#171046', atmosphere: '#3186FF', warm: '#DCF5FF' },
-  surface: {
-    ocean: '#0A48B8',
-    land: '#3E8A6C',
-    land2: '#7DBB72',
-    field: '#D9B878',
-    cloud: '#FAFFFF',
-    cloudShade: '#86BAFF',
-  },
+  surface: { ocean: '#0A48B8', land: '#46806A', land2: '#80B27A' },
   moon: { day: '#F5E6D1', day2: '#A097AE', night: '#221F53', atmosphere: '#ADA9FF', warm: '#FFE5B1' },
 };
 
@@ -47,8 +40,9 @@ export const exterior = N.relight('moonbase', {
     leafMid: '#616379',
     leafNear: '#242851',
     metalLit: '#D2D8E9',
-    solar: '#122B6C',
-    baseMetal: '#D7D5DF',
+    solar: '#1F3FA6',
+    metal: '#3C4270',
+    baseMetal: '#D3D0E0',
     windowWarm: '#FFAA2D',
     lampLight: '#FFE182',
   },
@@ -57,26 +51,13 @@ export const exterior = N.relight('moonbase', {
 export const outpost = {
   sky: { top: '#001435', bottom: '#114482' },
   earth: { day: '#D1E6FF', night: '#14244A', atmosphere: '#75BFFF' },
-  surface: {
-    ocean: '#0C46A4',
-    land: '#4A8468',
-    land2: '#7FA66A',
-    field: '#CDAE78',
-    cloud: '#F4FAFF',
-    cloudShade: '#8FB0F0',
-  },
+  surface: { ocean: '#0B43A2' },
   projection: { day: '#79E7FF', day2: '#023ADB', night: '#004BCC' },
   orbit: '#8CEFFF',
   beacon: '#FF2520',
   core: '#FF634D',
-  far: { base: '#2D3551', lit: '#AFB1C4' },
-  near: { lit: '#CDD3DA', base: '#6B7283' },
+  range: { base: '#29365C', lit: '#A6A3BA' },
   scree: { base: '#514F70', lit: '#D0CADA', rock: '#151939' },
-  dome: '#FFB735',
-  frame: '#404369',
-  mullion: '#582532',
-  copper: '#B57842',
-  alloy: '#898CAA',
 };
 
 export const cabin = {
@@ -105,14 +86,15 @@ export const cabin = {
 };
 
 export const buggy = {
-  rim: '#7D8FAD',
-  body: '#C9CED5',
-  lit: '#FFF9E3',
-  shade: '#8191A9',
-  hatch: '#4D5168',
-  window: '#092244',
-  flash: '#56AAC2',
-  seam: '#4E5C7D',
-  vent: '#57749B',
-  guard: '#687790',
+  rim: '#8E93B4',
+  body: '#C3C1D3',
+  lit: '#EFECF2',
+  shade: '#8087A8',
+  guard: '#666C92',
+  hatch: '#4D5178',
+  under: '#20264A',
+  window: '#0C2C54',
+  glass: '#1C7F98',
+  flash: '#62C9D8',
+  seam: '#7C80A0',
 };

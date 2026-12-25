@@ -1,7 +1,7 @@
 // The real Earth for `st.planet(…, { surface: { map: 'earth' } })`: coastlines simplified to what still reads on a globe,
 // with its deserts and its ice. The shader adds the small bays, the hills and the weather.
 import * as THREE from 'three';
-import { clamp } from '../engine/util';
+import { clamp, mulberry32 } from '../engine/util';
 
 /** Outlines in longitude, latitude pairs (east and north positive). Past 180 they run on round the globe. */
 const LAND: Record<string, number[]> = {
@@ -52,8 +52,23 @@ const WATER: Record<string, number[]> = {
 /** Dry country as ellipses: longitude, latitude, half width, half height, strength. */
 const DRY = [[8,23,27,9,1], [46,23,11,9,1], [62,40,16,8,0.85], [98,41,17,6,0.85], [71,27,5,4,0.8], [132,-25,16,9,1], [20,-24,7,8,0.85], [-108,33,9,9,0.85], [-69,-33,4,17,0.75], [46,6,5,6,0.75], [58,31,8,6,0.85]] as const;
 
+/** The Earth's lows: longitude, latitude, reach (in radii), how far each winds the air (radians at its middle). */
+const EARTH_LOWS = [[-34,53,0.44,2.9], [-150,46,0.42,2.8], [-92,52,0.22,2.2], [-58,27,0.21,2.3], [133,19,0.21,2.4], [170,47,0.36,2.7], [18,60,0.24,2.2], [-118,-49,0.46,2.9], [-14,-45,0.42,2.8], [72,-46,0.42,2.8], [84,-15,0.2,2.3], [152,-52,0.36,2.6]] as const;
+/** The weather for a planet's shader: the Earth's own, or lows of a seed's choosing round the middle latitudes. */
+export function weather(seed: number | undefined, lows: THREE.Vector4[], reach: Float32Array) {
+  const rnd = mulberry32(9 + (seed ?? 0) * 13), DEG = Math.PI / 180;
+  for (let i = 0; i < lows.length; i++) {
+    const north = i % 2 ? -1 : 1, small = i % 4 === 3;
+    const [lon, lat, r, turn] = seed === undefined ? EARTH_LOWS[i]!
+      : [(i + 0.8 * rnd()) * (360 / lows.length), north * (small ? 14 + 12 * rnd() : 40 + 16 * rnd()), small ? 0.18 + 0.05 * rnd() : 0.26 + 0.22 * rnd(), small ? 2.3 : 2.1 + 0.9 * rnd()];
+    const a = lon * DEG, b = lat * DEG;
+    lows[i]!.set(Math.cos(b) * Math.sin(a), -Math.sin(b), Math.cos(b) * Math.cos(a), lat > 0 ? turn : -turn);
+    reach[i] = 1 / (r * r);
+  }
+}
+
 let map: THREE.DataTexture | undefined;
-/** Equirectangular, north in the first row: land in red and dry country in green and ice in blue, each with a soft edge for the shader to cut along. */
+/** Equirectangular, north in the first row: land in red and dry country in green and ice in blue, each with a soft edge for the shader to cut along, and the land spread wide in alpha (the shelf round it). */
 export function earthMap(): THREE.DataTexture {
   if (map) return map;
   const W = 1024, H = 512, cv = document.createElement('canvas');
@@ -95,8 +110,9 @@ export function earthMap(): THREE.DataTexture {
     c.globalAlpha = 1;
   });
   const ice = channel(3, () => { shapes(ICE); c.fillRect(0, 0, W, (9 / 180) * H); });
+  const shelf = channel(9, () => { shapes(LAND); shapes(ICE); });
   const data = new Uint8Array(W * H * 4);
-  for (let i = 0; i < W * H; i++) { data[4 * i] = land[i]!; data[4 * i + 1] = dry[i]!; data[4 * i + 2] = ice[i]!; data[4 * i + 3] = 255; }
+  for (let i = 0; i < W * H; i++) { data[4 * i] = land[i]!; data[4 * i + 1] = dry[i]!; data[4 * i + 2] = ice[i]!; data[4 * i + 3] = shelf[i]!; }
   map = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
   map.wrapS = THREE.RepeatWrapping; map.minFilter = map.magFilter = THREE.LinearFilter;
   map.needsUpdate = true;

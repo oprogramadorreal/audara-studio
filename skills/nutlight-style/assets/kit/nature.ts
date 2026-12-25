@@ -4,7 +4,7 @@
 // only on the side toward the sun. Detail gathers there and at the skyline. The rest stays quiet.
 import { clamp, hash, lerp, mulberry32, smootherstep, TAU } from '../engine/util';
 import { polyPath, type Pt } from './art';
-import { css, mixs } from './color';
+import { css, mixs, vivid } from './color';
 import type { C2 } from './finish';
 import type { Rig } from './light';
 import { GroundLine, lgrad, rgrad } from './props';
@@ -193,7 +193,7 @@ export function paintCloud(c: C2, w: number, h: number, R: Rig, o: CloudOptions 
     return;
   }
   const left = rnd() < 0.5, u0 = left ? 0.3 + 0.12 * rnd() : 0.58 + 0.12 * rnd(), s = left ? 1 : -1;
-  const foot = h * 0.9, H = foot * 0.97, turn = lerp(0.34, 0.13, clamp(o.edge ?? 0.3));
+  const foot = h * 0.9, H = foot * 0.97, turn = lerp(0.44, 0.13, clamp(o.edge ?? 0.3));
   // Never wider than a full dome allows. A long box takes a second, lower dome down the slope.
   const second: [number, number][] = w > h * 2.1 ? [[clamp(u0 + s * (0.2 + 0.16 * rnd()), 0.1, 0.9), 0.4 + 0.22 * rnd()]] : [];
   sheetOver(c, 0, 0, w, h, (g) => {
@@ -253,7 +253,7 @@ export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: Omit<Clou
  * wider than the last and no two alike. `foot` is the ground, `t` its height, `w` the spread of its lowest boughs.
  */
 export function firMark(p: Path2D, rnd: () => number, x: number, foot: number, t: number, w: number) {
-  const n = t < 11 ? 2 : t < 24 ? 3 : t < 60 ? 4 : 6, top = foot - t, lean = (rnd() - 0.5) * w * 0.1;
+  const n = t < 11 ? 2 : t < 24 ? 4 : t < 60 ? 5 : 6, top = foot - t, lean = (rnd() - 0.5) * w * 0.1;
   const right: Pt[] = [], left: Pt[] = [];
   for (let i = 0; i < n; i++) {
     const u = (i + 1) / n, y = top + t * (0.12 + 0.86 * u ** 0.92), half = (w / 2) * (0.24 + 0.76 * u ** 0.86);
@@ -263,9 +263,20 @@ export function firMark(p: Path2D, rnd: () => number, x: number, foot: number, t
     }
   }
   p.moveTo(x + lean, top);
-  for (const q of right) p.lineTo(q[0], q[1]);
+  // A bough sweeps out and down from the trunk. Its end is round, not cut to a point.
+  const round = t < 14 ? 0 : 0.3;
+  let [px, py] = [x + lean, top];
+  for (let i = 0; i < right.length; i += 2) {
+    const [ex, ey] = right[i]!, [nx, ny] = right[i + 1]!;
+    if (round) { const qx = lerp(ex, px, round * 0.5), qy = lerp(ey, py, round); p.quadraticCurveTo(lerp(px, ex, 0.4), lerp(py, ey, 0.66), qx, qy); p.quadraticCurveTo(ex, ey, lerp(ex, nx, round), lerp(ey, ny, round) + (t / n) * 0.04); } else p.lineTo(ex, ey);
+    p.lineTo(nx, ny); px = nx; py = ny;
+  }
   p.lineTo(x, foot);
-  for (let i = left.length - 1; i >= 0; i -= 2) { p.lineTo(left[i]![0], left[i]![1]); p.lineTo(left[i - 1]![0], left[i - 1]![1]); }
+  for (let i = left.length - 1; i >= 0; i -= 2) {
+    const [nx, ny] = left[i]!, [ex, ey] = left[i - 1]!, [ix, iy] = i > 1 ? left[i - 2]! : [x + lean, top];
+    p.lineTo(nx, ny);
+    if (round) { p.lineTo(lerp(ex, nx, round), lerp(ey, ny, round) + (t / n) * 0.04); const qx = lerp(ex, ix, round * 0.5), qy = lerp(ey, iy, round); p.quadraticCurveTo(ex, ey, qx, qy); p.quadraticCurveTo(lerp(ix, ex, 0.4), lerp(iy, ey, 0.66), ix, iy); } else p.lineTo(ex, ey);
+  }
   p.closePath();
 }
 
@@ -387,60 +398,110 @@ function paintClump(c: C2, ps: readonly Puff[], L: Pt, turn: number, rim: string
   c.restore();
 }
 /**
- * The woods on a hill: clumps of rounded crowns, back to front, each lit on its own sunny side, and only as far as the
- * slope it stands on faces the sun. Away from the light they nearly melt into one dark mass. Firs stand along the
- * crest in loose groups with sky between them, and a few among the crowns. `rocks` break through where they stand.
+ * One tree among many on a slope, its foot at (x, y): a ragged head over straight sides that sink into the dark behind
+ * the next one. `light` comes in over its sunny shoulder (`s`) and is gone half way across.
+ */
+function tuft(c: C2, rnd: Rnd, x: number, y: number, w: number, h: number, s: number, body: string, low: string, light: string, k: number) {
+  const p = new Path2D(), r = w / 2, own = rnd() < 0.5 ? -1 : 1;
+  const lobe = (u: number, v: number, a: number, b: number) => { p.moveTo(x + u + a, y - v); p.ellipse(x + u, y - v, a, b, 0, 0, TAU); };
+  // Three heads of unequal height, then what hangs from them.
+  const u0 = own * r * 0.2 * rnd(), u1 = -own * r * (0.5 + 0.14 * rnd()), u2 = own * r * (0.56 + 0.12 * rnd()), v1 = h * (0.5 + 0.16 * rnd()), v2 = h * (0.34 + 0.2 * rnd());
+  lobe(u0, h * 0.72, r * (0.5 + 0.12 * rnd()), h * 0.27);
+  lobe(u1, v1, r * 0.44, h * 0.22);
+  lobe(u2, v2, r * 0.42, h * 0.2);
+  lobe(u0 * 0.5, h * 0.34, r * 0.74, h * 0.36);
+  // Leaves along its outline.
+  const n = w < 7 ? 0 : w < 15 ? 5 : 9;
+  for (let i = 0; i < n; i++) { const a = -Math.PI * (0.02 + (0.96 * (i + 0.8 * rnd())) / n), q = r * (0.13 + 0.17 * rnd()); lobe(u0 * 0.6 + Math.cos(a) * r * (0.7 + 0.12 * rnd()), h * 0.5 - Math.sin(a) * h * (0.36 + 0.1 * rnd()), q, q * (0.8 + 0.4 * rnd())); }
+  c.fillStyle = lgrad(c, 0, y - h, 0, y, [[0, body], [0.4, body], [1, low]]);
+  c.fill(p);
+  if (k <= 0.03) return;
+  c.fillStyle = lgrad(c, x + s * r * 0.9, y - h * 0.98, x - s * r * 0.3, y - h * 0.4, [[0, css(light, k)], [0.26, css(light, 0.56 * k)], [0.8, css(light, 0)]]);
+  c.fill(p);
+}
+/**
+ * The woods on a hill (05, 07): tree behind tree down the slope, one dark quiet mass, with the light gathered where the
+ * ground faces it, in bands that run down toward the sun as spurs would. Firs line the crest nearly shoulder to
+ * shoulder, no two alike, and a few stand among the rest. `rocks` break through where they stand.
  * Each growth has draws of its own: a scene that turns from day to night keeps every tree where it was.
  */
-function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree: number, sun: number, base: string, lit: string, deep: string, air: string, rocks: readonly Outcrop[] = [], sunny: (x: number) => number = () => 0.3) {
-  const span = tree * 2.4, slope = (x: number) => (heightAt(path, x + span) - heightAt(path, x - span)) / (2 * span), drift = rnd() * TAU;
-  const faces = (x: number) => clamp(sunny(x) + slope(x) * clamp((sun - x) / (tree * 3), -1, 1) * 2 + 0.15 * Math.sin(x / tree * 0.23 + drift) + 0.09 * Math.sin(x / tree * 0.61 + 2 * drift));
-  const body = (v: number) => mixs(mixs(base, deep, 0.42 * (1 - v)), air, 0.4 * v * v);
+function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree: number, sun: number, base: string, lits: readonly string[], deep: string, air: string, rocks: readonly Outcrop[] = [], sunny: (x: number) => number = () => 0.3) {
+  const span = tree * 2.4, top = (x: number) => heightAt(path, x), phase = rnd() * TAU;
+  const faces = (x: number, y: number) => {
+    const s = clamp((sun - x) / (tree * 3), -1, 1), lie = sunny(x) + ((top(x + span) - top(x - span)) / (2 * span)) * s * 1.7;
+    const band = 0.5 + 0.5 * Math.sin(((y - 0.5 * s * x) / tree) * 1.05 + phase + 1.1 * Math.sin((x / tree) * 0.37 + 2 * phase));
+    return clamp((lie - 0.16) * 1.3) * (0.1 + 0.9 * smootherstep(0.24, 0.8, band));
+  };
+  const body = (v: number) => mixs(mixs(base, deep, 0.5 * (1 - v)), air, 0.5 * v * v), warm = (tone: string, lit: string, k: number) => vivid(mixs(tone, lit, k), 1 + 0.6 * k);
   type Growth = { x: number; y: number; v: number; fir: number; seed: number; rock?: Outcrop };
-  const seed = () => Math.floor(rnd() * 2 ** 31);
-  const all: Growth[] = [], area = path.reduce((a, [x, y], i) => a + (i ? (x - path[i - 1]![0]) * (h - y) : 0), 0);
-  const count = clamp(Math.round(area / (tree * tree * 0.36)), 12, 3200);
-  for (let i = 0; i < count; i++) {
-    const x = w * rnd(), v = rnd() ** 1.1, top = heightAt(path, x), y = lerp(top, h, v) + tree * 0.3;
-    const keep = rnd(), fir = rnd() < 0.045 ? tree * (0.6 + 0.5 * rnd()) : 0, own = seed();
-    // Fewer on the dark side, where they would hardly show. Any that could reach the skyline, on a slope too, stay.
-    const crest = Math.max(top, heightAt(path, x - tree * 0.9), heightAt(path, x + tree * 0.9));
-    if (y - tree * 1.2 > crest && keep > 0.35 + 1.3 * faces(x)) continue;
-    if (top < h - 1) all.push({ x, y, v, fir, seed: own });
-  }
-  for (const rock of rocks) all.push({ x: rock.x, y: rock.y, v: 1, fir: 0, seed: seed(), rock });
-  // The crest row closes the skyline, a scalloped edge with no straight run in it.
-  for (let x = 0; x < w; x += tree * (0.34 + 0.5 * rnd())) if (heightAt(path, x) < h - tree * 0.12) all.push({ x, y: heightAt(path, x) + tree * 0.34, v: 0, fir: 0, seed: seed() });
-  for (let x = tree * rnd(); x < w;) {
-    for (let i = 1 + Math.floor(5 * rnd() ** 1.5); i > 0 && x < w; i--) {
-      if (heightAt(path, x) < h - 1) all.push({ x, y: heightAt(path, x) + tree * 0.24, v: 0, fir: tree * (0.52 + 0.74 * rnd() ** 1.5), seed: seed() });
-      x += tree * (0.15 + 0.26 * rnd());
+  const seed = () => Math.floor(rnd() * 2 ** 31), all: Growth[] = [], cell = tree * 0.3;
+  // Row behind row, from the crest down to the foot. The first one stands low, under the firs.
+  const rows = Math.min(400, Math.ceil((h - Math.min(...path.map((p) => p[1]))) / cell) + 1);
+  for (let j = 0; j < rows; j++)
+    for (let x = -tree * 0.3 * rnd(); x < w + tree * 0.2; x += tree * (0.18 + 0.32 * rnd())) {
+      const crest = top(x), y = crest + tree * 0.3 + j * cell + cell * 0.9 * rnd(), keep = rnd(), fir = j > 0 && rnd() < 0.06 ? tree * (0.5 + 0.6 * rnd()) : 0, own = seed();
+      if (y > h + tree * 0.24 || crest > h - 1) continue;
+      // Fewer on the dark side, where they would hardly show. Any that could reach the skyline, on a slope too, stay.
+      if (y - tree * 0.9 > Math.max(crest, top(x - tree * 0.5), top(x + tree * 0.5)) && keep > 0.62 + 1.4 * faces(x, y)) continue;
+      all.push({ x, y, v: clamp((y - crest) / Math.max(1, h - crest)), fir, seed: own });
     }
-    x += tree * (0.3 + 2.1 * rnd() ** 2);
+  for (const rock of rocks) all.push({ x: rock.x, y: rock.y, v: 1, fir: 0, seed: seed(), rock });
+  // The firs on the skyline: some in pairs, no two of a height, and now and then a real opening.
+  for (let x = tree * 0.4 * rnd(); x < w;) {
+    if (top(x) < h - tree * 0.3) all.push({ x, y: top(x) + tree * 0.22, v: 0, fir: tree * (0.58 + 0.86 * rnd() ** 1.4), seed: seed() });
+    x += tree * (rnd() < 0.4 ? 0.18 + 0.14 * rnd() : 0.36 + 0.42 * rnd()) + (rnd() < 0.07 ? tree * (0.4 + 0.8 * rnd()) : 0);
   }
   all.sort((a, b) => a.y - b.y);
   c.save();
   c.beginPath(); c.rect(0, 0, w, h); c.clip();
   for (const { x, y, v, fir, seed, rock } of all) {
-    const rnd = mulberry32(seed), s = sun > x ? 1 : -1, f = faces(x) * (1 - 0.5 * v) * (0.45 + 0.75 * rnd());
+    const rnd = mulberry32(seed), s = sun > x ? 1 : -1;
     if (rock) {
-      c.save(); c.translate(x, y);
-      crag(c, rnd, -rock.w / 2, rock.w / 2, (u) => rock.h * (0.72 + 0.28 * Math.sin(Math.PI * clamp(0.5 + u / rock.w * 0.8))), rock.step, s, rock.base, rock.lit, rock.deep);
-      c.restore();
+      c.save(); c.translate(x, y); bluff(c, rnd, rock, s); c.restore();
       continue;
     }
     if (fir) {
-      const p = new Path2D(), foot = Math.min(y, h + tree * 0.1), t = Math.min(fir, foot - 1), wide = t * (0.36 + 0.12 * rnd());
+      const p = new Path2D(), foot = Math.min(y, h + tree * 0.1), t = Math.min(fir, foot - 1), wide = t * (0.42 + 0.14 * rnd()), f = faces(x, y);
       firMark(p, rnd, x, foot, t, wide);
-      c.fillStyle = lgrad(c, 0, foot - t, 0, foot, [[0, mixs(deep, base, 0.24)], [1, mixs(deep, body(v), 0.7)]]);
+      c.fillStyle = lgrad(c, 0, foot - t, 0, foot, [[0, mixs(deep, base, 0.3)], [1, mixs(deep, body(v), 0.6)]]);
       c.fill(p);
-      if (f > 0.4 && t > 9) { c.save(); onto(c, p); c.fillStyle = css(mixs(base, lit, 0.7), 0.7 * f); c.translate(-s * wide * 0.12, t * 0.05); const cut = new Path2D(); cut.rect(-1e4, -1e4, 2e4, 2e4); cut.addPath(p); c.fill(cut, 'evenodd'); c.restore(); }
+      if (f > 0.16 && t > 7) { c.save(); onto(c, p); c.fillStyle = css(warm(base, lits[0]!, 0.6), clamp(1.2 * f)); c.fill(beyond(p, -s * wide * 0.16, t * 0.05), 'evenodd'); c.restore(); }
       continue;
     }
-    const cw = tree * (0.62 + 0.9 * rnd() ** 1.6), ps = clump(rnd, x, y, cw, Math.min(y - 1, tree * (0.4 + 0.34 * rnd())));
-    if (!ps.length) continue;
-    const low = body(clamp(v + 0.1)), shade = mixs(low, deep, 0.3 * (1 - v));
-    paintClump(c, ps, [s * 0.74, -0.66], 0.36, mixs(shade, lit, clamp(0.05 + 0.84 * (f - 0.17))), mixs(shade, lit, 0.2 * clamp(f - 0.1)), v ? undefined : mixs(base, deep, 0.5));
+    const tw = tree * (0.26 + 0.4 * rnd() ** 1.8), th = Math.min(tw * (1.3 + 0.9 * rnd()), tree * 0.8, y - 1), f = clamp(faces(x, y - th * 0.5) * (0.36 + 0.9 * rnd())), own = body(v), tone = mixs(own, rnd() < 0.5 ? deep : air, 0.14 * rnd()), lit = lits[Math.floor(rnd() * lits.length)]!;
+    if (th > 0) tuft(c, rnd, x, y, tw, th, s, warm(tone, lit, 0.1 * f), mixs(own, deep, 0.8 - 0.4 * v), f > 0.04 ? warm(tone, lit, 0.4 + 0.3 * f) : mixs(tone, air, 0.5), f > 0.04 ? clamp(0.2 + 1.2 * f) : 0.12);
+  }
+  c.restore();
+}
+/**
+ * Bare rock at the water or among trees: a wall of upright facets about (0, 0), each a slightly different tone, rounded
+ * over at the top. The last ones on the sunny side carry the light, strongest at their edge. The rest hold a sliver.
+ */
+function bluff(c: C2, rnd: Rnd, { w, h, step, base, lit, deep }: Outcrop, s: number) {
+  const own = rnd() < 0.5 ? 1 : -1, n = Math.max(2, Math.round((w / step) * (0.8 + 0.5 * rnd()))), share = Array.from({ length: n }, () => 0.5 + rnd()), sum = share.reduce((a, b) => a + b, 0);
+  // Joints between facets, by their tops: the high end is on a side of its own.
+  const at: number[] = [0];
+  for (const q of share) at.push(at[at.length - 1]! + q / sum);
+  const X = (u: number, v: number) => own * w * (u - 0.5) * (1.06 - 0.16 * v), rise = (u: number) => h * (0.66 + 0.3 * Math.sin(Math.PI * clamp(0.18 + 0.62 * u)) + 0.05 * Math.sin(u * 17 + n));
+  const crown: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = at[i]!, b = at[i + 1]!, t = rise((a + b) / 2) * (0.92 + 0.12 * rnd()), sag = 0.05 + 0.09 * rnd();
+    crown.push([X(lerp(a, b, 0.04), 1), -t * (1 - sag)], [X(lerp(a, b, 0.3), 1), -t], [X(lerp(a, b, 0.78), 1), -t * (0.99 - sag * 0.3)], [X(lerp(a, b, 0.97), 1), -t * (0.95 - sag)]);
+  }
+  const p = worn([[X(-0.03, 0), 2], [X(0, 0.5), -h * 0.36], ...crown, [X(1.01, 0.5), -h * 0.34], [X(1.05, 0), 2]], Math.min(step * 0.16, h * 0.1));
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, lit, 0.16)], [0.3, base], [1, mixs(base, deep, 0.32)]]);
+  c.fill(p);
+  c.save(); onto(c, p);
+  for (let i = 0; i < n; i++) {
+    const a = at[i]!, b = at[i + 1]!, lean = 0.05 * (rnd() - 0.5), tone = rnd(), long = 0.4 + 0.5 * rnd(), W = Math.abs(X(b, 1) - X(a, 1));
+    c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, css(tone < 0.6 ? deep : lit, tone < 0.6 ? 0.08 + 0.2 * tone : 0.1)], [1, css(tone < 0.6 ? deep : lit, 0)]]);
+    c.fill(polyPath([[X(a, 1), -h * 1.1], [X(b, 1), -h * 1.1], [X(b + lean, 0), 3], [X(a, 0), 3]]));
+    // The joint: a crack that closes on the way down.
+    if (i) { const m = Math.max(0.5, W * 0.05); c.fillStyle = css(deep, 0.5); c.fill(polyPath([[X(a, 1) - m, -h * 1.1], [X(a, 1) + m, -h * 1.1], [X(a, 0.6) + m * 0.5, -h * (1 - long * 0.6)], [X(a + lean * 0.4, 0.4), -h * (1 - long)]])); }
+    // Light on the edge of it that looks to the sun, and all over the facets at the end.
+    const right = own > 0 === s > 0 ? b : a, end = own > 0 === s > 0 ? 1 - b : a, k = end < 0.02 ? 1 : 0.2 + 0.3 * rnd(), deepIn = W * (end < 0.02 ? 0.92 : 0.22 + 0.16 * rnd()), x = X(right, 0.6);
+    c.fillStyle = lgrad(c, x + s * W * 0.04, 0, x - s * deepIn, 0, [[0, css(lit, 0.96 * k)], [0.34, css(lit, 0.6 * k)], [1, css(lit, 0)]]);
+    c.fill(polyPath([[X(right, 1) + s * 4, -h * 1.1], [X(right, 1) - s * deepIn, -h * 1.1], [X(right, 0.4) - s * deepIn * 0.4, -h * (1 - long)], [X(right, 0) - s * deepIn * (end < 0.02 ? 0.3 : 0), end < 0.02 ? 3 : -h * (1 - long) * 0.6], [X(right, 0) + s * 4, end < 0.02 ? 3 : -h * (1 - long) * 0.6]]));
   }
   c.restore();
 }
@@ -648,7 +709,7 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: RidgeOptions 
       if (room < high * 0.3) continue;
       cliffs.push({ x, y: lerp(top, h, 0.5 + 0.42 * rnd()), w: cw, h: room * (0.26 + 0.2 * rnd()), step: cw * 0.36, base: mixs(stone, air, 0.12), lit: mixs(stone, lit, 0.8), deep: mixs(stone, k.leafNear, 0.5) });
     }
-    woods(c, rnd, path, w, h, tree, sun, base, lit, deep, air, cliffs);
+    woods(c, rnd, path, w, h, tree, sun, base, [lit, lit, mixs(lit, k.leafLit, 0.4)], deep, air, cliffs);
   }
   c.restore();
 }
@@ -657,7 +718,7 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: RidgeOptions 
 // Rock
 // ------------------------------------------------------------------------------------------------------------
 /** A polygon with worn corners: each starts `r` short of its vertex, or halfway along a side shorter than that. */
-const worn = (pts: readonly Pt[], r: number) => {
+export const worn = (pts: readonly Pt[], r: number) => {
   const p = new Path2D(), n = pts.length;
   for (let i = 0; i < n; i++) {
     const b = pts[i]!;
@@ -709,18 +770,6 @@ function slab(c: C2, rnd: Rnd, x0: number, x1: number, h: number, side: number, 
   c.fill(beyond(p, -side * e, e * 0.42), 'evenodd');
   c.restore();
 }
-/** A mass of blocks from x0 to x1 on y = 0, their tops under `top(x)`. The tall ones stand behind, so no row of teeth appears. */
-function crag(c: C2, rnd: Rnd, x0: number, x1: number, top: (x: number) => number, step: number, side: number, base: string, lit: string, deep: string) {
-  const all: { x: number; w: number; h: number }[] = [];
-  for (let x = x0; x < x1 - step * 0.2;) {
-    const w = Math.min(x1 - x, step * (0.6 + 1.1 * rnd() ** 1.4)), left = x1 - x - w, wide = left < step * 0.3 ? w + left : w;
-    all.push({ x, w: wide, h: Math.max(1, top(x + wide / 2) * (0.74 + 0.28 * rnd())) });
-    x += wide;
-  }
-  all.sort((a, b) => b.h - a.h);
-  for (const { x, w, h } of all) slab(c, rnd, Math.max(x0, x - w * 0.14), Math.min(x1, x + w * 1.14), h, side, base, lit, deep);
-}
-
 export interface RockOptions {
   seed?: number; base?: string; lit?: string; light?: Pt;
   /** 0..1, from freshly broken to worn smooth. */
@@ -743,48 +792,53 @@ export function paintRock(c: C2, R: Rig, w: number, h: number, o: RockOptions = 
   c.restore();
 }
 /**
- * A boulder half sunk in open ground (04): a low dome of worn planes with the light broken along its crest and down one
- * flank, the rest a single cool shade with a plane or two in it. Origin at bottom centre. `ground` drifts over its foot.
+ * A boulder half sunk in open ground (04): a low dome of worn planes in one cool shade, with the light along its crest and
+ * down the flank that faces it, a broad band with an uneven lower edge. Origin at bottom centre. `ground` drifts over its
+ * foot.
  */
 export function paintStone(c: C2, R: Rig, w: number, h: number, o: RockOptions & { ground?: string } = {}) {
   if (!(w > 0 && h > 0)) return;
   const k = R.c, rnd = mulberry32(o.seed ?? 1), base = o.base ?? k.rock, lit = o.lit ?? k.regolith, deep = mixs(base, k.leafNear, 0.5);
   const side = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1, r = w / 2, P = (x: number, y: number): Pt => [side * x * r, -y * h];
-  // Its outline leans to a side of its own. `peak` is where the crest is, seen from the light's side.
-  const own = rnd() < 0.5 ? 1 : -1, D = (x: number, y: number): Pt => [own * x * r, -y * h];
-  const n = 6 + Math.floor(3 * rnd()), top = -0.24 + 0.34 * rnd(), peak = top * own * side, squat = 0.62 + 0.22 * rnd();
-  const dome: Pt[] = [D(-1, -0.02)];
+  // The outline, from the shaded end to the bright one. Its crest leans to a side of its own.
+  const n = 7 + Math.floor(3 * rnd()), top = -0.34 + 0.6 * rnd(), squat = 0.6 + 0.24 * rnd(), dome: [number, number][] = [[-1, -0.02]];
   for (let i = 1; i < n; i++) {
-    const a = Math.PI * (1 - (i + 0.44 * (rnd() - 0.5)) / n), up = Math.sin(a) ** squat;
-    dome.push(D(Math.cos(a) * (0.95 + 0.08 * rnd()) + top * 0.3 * up, up * (0.86 + 0.14 * rnd())));
+    const a = Math.PI * (1 - (i + 0.5 * (rnd() - 0.5)) / n), up = Math.sin(a) ** squat;
+    dome.push([Math.cos(a) * (0.94 + 0.08 * rnd()) + top * 0.36 * up, up * (0.84 + 0.16 * rnd())]);
   }
-  dome.push(D(1, -0.02));
-  const p = worn(dome, Math.min(w, h) * lerp(0.05, 0.2, clamp(o.round ?? 0.4)));
-  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, lit], [0.5, mixs(base, lit, 0.72)], [1, mixs(base, lit, 0.5)]]);
+  dome.push([1, -0.02]);
+  const p = worn(dome.map(([x, y]) => P(x, y)), Math.min(w, h) * lerp(0.05, 0.18, clamp(o.round ?? 0.4)));
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, deep, 0.06)], [0.6, mixs(base, deep, 0.24)], [1, mixs(base, deep, 0.6)]]);
   c.fill(p);
   c.save(); onto(c, p);
-  // Dents in the lit flank.
-  for (let i = 0; i < (w > 26 ? 3 : 1); i++) {
-    const x = peak + 0.24 + 0.5 * rnd(), y = 0.2 + 0.56 * rnd() * (1 - x * 0.5), a = 0.07 + 0.11 * rnd(), b = 0.08 + 0.14 * rnd();
-    c.fillStyle = mixs(base, lit, 0.26 + 0.2 * rnd());
-    c.fill(worn([P(x - a, y), P(x - a * 0.2, y + b), P(x + a, y + b * 0.4), P(x + a * 0.7, y - b * 0.5), P(x - a * 0.4, y - b * 0.8)], a * r * 0.4));
+  // A plane or two in the shade, turned a little toward the sky.
+  for (let i = 0; i < (w > 22 ? 2 : w > 9 ? 1 : 0); i++) {
+    const x = -0.66 + 0.62 * i + 0.24 * rnd(), y = 0.6 + 0.16 * rnd(), a = 0.2 + 0.16 * rnd(), b = 0.26 + 0.22 * rnd();
+    c.fillStyle = css(mixs(base, lit, 0.26), 0.72);
+    c.fill(polyPath([P(x - a * 0.5, y + 0.1), P(x + a * 0.4, y + 0.2), P(x + a, y - b * 0.3), P(x + a * 0.5, y - b), P(x - a * 0.1, y - b * 0.66), P(x - a * 0.8, y - b * 0.9)]));
   }
-  // The shade side, its edge stepping down from the crest in two or three unequal folds.
-  const fold: Pt[] = [P(peak - 0.3, 1.3), P(peak + 0.02, 1.02)];
-  let x = peak + 0.02, y = 0.94;
-  while (y > 0.1) {
-    const dx = 0.06 + 0.2 * rnd(), dy = 0.12 + 0.2 * rnd();
-    fold.push(P(x + dx, y - dy * 0.3), P(x + dx * (0.2 + 0.5 * rnd()), y - dy));
-    x += dx * 0.75; y -= dy;
+  // Where the crest begins to see the light.
+  let peak = 0;
+  for (let i = 1; i < dome.length; i++) if (dome[i]![1] > dome[peak]![1]) peak = i;
+  const start = Math.max(1, peak - (rnd() < 0.5 ? 1 : 0)), crest = dome.slice(start, -1), under: [number, number][] = [];
+  for (let i = crest.length - 1; i >= 0; i--) {
+    const [x, y] = crest[i]!, u = crest.length > 1 ? i / (crest.length - 1) : 1, thick = (0.12 + 0.3 * u ** 0.8) * (0.66 + 0.7 * rnd());
+    under.push([x - 0.1 - 0.16 * u * rnd(), y - thick * (0.5 + 0.5 * y)]);
+    if (i) under.push([lerp(x, crest[i - 1]![0], 0.5) - 0.05, lerp(y, crest[i - 1]![1], 0.5) - thick * (0.35 + 0.3 * rnd())]);
   }
-  fold.push(P(x + 0.1, -0.1), P(-1.3, -0.1), P(-1.3, 1.3));
-  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, deep, 0.1)], [1, mixs(base, deep, 0.55)]]);
-  c.fill(polyPath(fold));
-  if (w > 18) {
-    const q = -0.62 + 0.3 * rnd();
-    c.fillStyle = css(mixs(base, lit, 0.24), 0.8);
-    c.fill(worn([P(peak - 0.02, 1.02), P(peak + 0.1, 0.62), P(peak - 0.02 + 0.16 * rnd(), 0.3), P(q + 0.2, 0.16), P(q, 0.5), P(q + 0.16, 0.9)], r * 0.05));
+  const out = (q: [number, number]): Pt => P(q[0] * 1.06, q[1] * 1.06 + 0.02);
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, lit], [0.6, mixs(base, lit, 0.82)], [1, mixs(base, lit, 0.6)]]);
+  c.fill(polyPath([...crest.map(out), [side * r * 1.1, -h * 0.02], P(0.86, 0.04), ...under.map(([x, y]) => P(x, y))]));
+  // A second tone inside the light, where that flank turns down, and a chip out of it.
+  if (w > 14) {
+    c.fillStyle = css(mixs(base, lit, 0.5), 0.7);
+    const [x, y] = crest[Math.min(crest.length - 1, 1 + Math.floor(crest.length * 0.5))]!;
+    c.fill(polyPath([P(x - 0.02, y - 0.06), P(x + 0.16, y - 0.18), P(x + 0.1, y - 0.36), P(x - 0.06, y - 0.3), P(x - 0.12, y - 0.16)]));
   }
+  // A thread of light along the rest of the top.
+  c.strokeStyle = css(lit, 0.5); c.lineWidth = Math.max(0.7, h * 0.05);
+  c.beginPath(); for (let i = Math.max(1, start - 2); i <= start; i++) { const [x, y] = P(...dome[i]!); if (i === Math.max(1, start - 2)) c.moveTo(x, y); else c.lineTo(x, y); }
+  c.stroke();
   c.restore();
   if (o.ground) {
     // Dust has drifted against the foot, unevenly.
@@ -988,6 +1042,8 @@ function dash(p: Path2D, rnd: Rnd, x: number, y: number, len: number, t: number)
   p.quadraticCurveTo(x - len * 0.32, y + t * 0.36, x - len / 2, y);
   p.closePath();
 }
+/** The low sun's disc and the middle of its path: pale yellow, a step from the gold round it. White would be another light. */
+export const sunColor = (R: Rig) => vivid(mixs(mixs(R.c.sun, R.c.lampLight, 0.78), R.c.sunEdge, 0.08), 1.34);
 export interface LakeOptions {
   seed?: number;
   /** Where the sun stands along the horizon, 0..1. null: open shade, no path of light. */
@@ -999,97 +1055,107 @@ export interface LakeOptions {
   path?: number;
 }
 /**
- * Still water (0..w, 0..h), its horizon along the top edge. It takes the colour of the low sky far off and its own,
- * deeper and cooler, near us. The sun lays a solid column at the horizon that breaks into rows of dashes on the way here,
- * inside a wider band of warm ones. A few long tapered streaks cross the near water. The rest is left calm. Return its
- * result from the painter and the path glitters once the stage is stirred (Stage.stir).
+ * Still water (0..w, 0..h), its horizon along the top edge (07). Far off it has the low sky's colour, paled, and it
+ * deepens to its own on the way here. Under the sun it is orange, and down the middle runs one bright column about half
+ * as wide as the disc, whole at the horizon, its sides frayed into fine level strokes, breaking into loose patches near
+ * us. The rest is left calm. Return its result from the painter and the path glitters once the stage is stirred
+ * (Stage.stir).
  */
 export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = {}): { path?: SunPath } {
-  const k = R.c, rnd = mulberry32(o.seed ?? 24), base = o.base ?? k.water, glow = k.skyLow, lit = o.lit ?? mixs(k.lampLight, glow, 0.5);
-  const shine = o.sun !== null, sun = (o.sun ?? 0.8) * w, glare = clamp(o.glare ?? 1), m = Math.min(w, h * 3), W = o.path ?? m * 0.036;
-  const far = mixs(base, mixs(k.haze, k.hill, 0.35), 0.72), mid = mixs(base, mixs(k.skyMid, k.hill, 0.4), 0.5), near = mixs(base, k.skyTop, 0.34);
+  const k = R.c, rnd = mulberry32(o.seed ?? 24), base = o.base ?? k.water, lit = o.lit ?? mixs(sunColor(R), k.skyLow, 0.06);
+  const shine = o.sun !== null, sun = (o.sun ?? 0.8) * w, glare = clamp(o.glare ?? 1), m = Math.min(w, h * 3), W = o.path ?? m * 0.02;
+  // The sky it mirrors: the band over the horizon, taken down toward the zenith's colour, then less and less of it.
+  const sky = mixs(mixs(k.skyMid, k.skyTop, 0.42), k.haze, 0.22), far = mixs(base, sky, 0.9), mid = mixs(base, mixs(sky, k.skyTop, 0.6), 0.62), near = mixs(base, k.skyTop, 0.26);
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, far], [0.12, mixs(far, mid, 0.4)], [0.36, mid], [0.72, mixs(mid, near, 0.7)], [1, near]]);
+  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, far], [0.09, mixs(far, mid, 0.34)], [0.22, mid], [0.44, near], [1, mixs(near, base, 0.7)]]);
   c.fillRect(0, 0, w, h);
+  const hot = mixs(k.skyLow, k.haze, 0.42);
   if (shine) {
-    c.save(); c.translate(sun, 0); c.scale(1, (h * 0.84) / (W * 9));
-    c.fillStyle = rgrad(c, 0, 0, W * 9, [[0, css(glow, 0.8 * glare)], [0.24, css(glow, 0.5 * glare)], [0.6, css(k.haze, 0.2 * glare)], [1, css(k.haze, 0)]]);
-    c.fillRect(-W * 9, 0, W * 18, W * 9); c.restore();
+    // The low sky's fire on it, wide at the horizon and drawn in toward us.
+    const reach = Math.max(W * 13, m * 0.2);
+    c.save(); c.translate(sun, 0); c.scale(1, (h * 0.94) / reach);
+    c.fillStyle = rgrad(c, 0, 0, reach, [[0, css(hot, 0.95 * glare)], [0.16, css(hot, 0.86 * glare)], [0.4, css(mixs(hot, sky, 0.5), 0.6 * glare)], [0.7, css(sky, 0.26 * glare)], [1, css(sky, 0)]]);
+    c.fillRect(-reach, 0, reach * 2, reach); c.restore();
   }
   // Calm reaches: wide, faint, and mostly far off.
   for (let i = 0; i < 9; i++) {
     const v = 0.05 + 0.85 * ((i + rnd()) / 9) ** 1.5, p = new Path2D();
-    dash(p, rnd, w * rnd(), h * v, w * (0.4 + 0.5 * rnd()), h * (0.012 + 0.03 * v));
-    c.fillStyle = css(i % 2 ? mixs(mid, far, 0.5) : near, 0.12 + 0.1 * rnd()); c.fill(p);
+    dash(p, rnd, w * rnd(), h * v, w * (0.4 + 0.5 * rnd()), h * (0.01 + 0.026 * v));
+    c.fillStyle = css(mixs(mid, sky, 0.7), (0.07 + 0.1 * rnd()) * (1 - 0.6 * v)); c.fill(p);
   }
   // Fine lines that follow the surface away from us, closer together with distance.
-  for (const [col, alpha, count] of [[mixs(near, base, 0.6), 0.3, 120], [mixs(far, k.haze, 0.3), 0.24, 70]] as const) {
+  for (const [col, alpha, count] of [[mixs(near, base, 0.6), 0.26, 130], [mixs(mid, sky, 0.6), 0.3, 110]] as const) {
     for (let part = 0; part < 3; part++) {
       const p = new Path2D();
       for (let i = 0; i < count; i++) {
         const v = rnd() ** 1.7;
-        dash(p, rnd, w * rnd(), h * v, m * (0.012 + 0.075 * v) * (0.3 + 1.4 * rnd() ** 2), h * (0.0014 + 0.0044 * v));
+        dash(p, rnd, w * rnd(), h * v, m * (0.016 + 0.09 * v) * (0.3 + 1.4 * rnd() ** 2), h * (0.0012 + 0.0034 * v));
       }
       c.fillStyle = css(col, alpha * (0.4 + 0.3 * part)); c.fill(p);
     }
   }
-  // Long streaks of sky across the near water, gathered toward the light.
-  for (let i = 0; i < 18; i++) {
-    const v = 0.24 + 0.74 * rnd(), p = new Path2D(), x = shine && i % 3 ? sun + (rnd() + rnd() - 1) * m * 0.42 : w * rnd(), l = m * (0.05 + 0.2 * rnd() ** 1.6) * (0.5 + v);
-    dash(p, rnd, x, h * v, l, h * (0.004 + 0.007 * v));
-    if (rnd() < 0.5) dash(p, rnd, x + l * (rnd() - 0.5) * 0.7, h * (v + 0.008 + 0.006 * v), l * (0.3 + 0.3 * rnd()), h * (0.003 + 0.004 * v));
-    c.fillStyle = css(mixs(far, shine ? glow : k.haze, 0.4), (0.3 + 0.4 * rnd()) * (shine ? 1 : 0.6)); c.fill(p);
+  // Long streaks of sky across the water, gathered toward the light.
+  for (let i = 0; i < 20; i++) {
+    const v = 0.1 + 0.84 * rnd(), p = new Path2D(), x = shine && i % 3 ? sun + (rnd() + rnd() - 1) * m * 0.4 : w * rnd(), l = m * (0.06 + 0.22 * rnd() ** 1.6) * (0.5 + v);
+    dash(p, rnd, x, h * v, l, h * (0.0026 + 0.004 * v));
+    if (rnd() < 0.5) dash(p, rnd, x + l * (rnd() - 0.5) * 0.7, h * (v + 0.006 + 0.005 * v), l * (0.3 + 0.3 * rnd()), h * (0.002 + 0.0026 * v));
+    c.fillStyle = css(mixs(sky, shine ? hot : k.haze, 0.45), (0.28 + 0.36 * rnd()) * (shine ? 1 : 0.6)); c.fill(p);
   }
   if (shine && glare > 0) {
-    const hot = mixs(lit, k.lampLight, 0.55), warm = mixs(glow, lit, 0.2);
-    // The warm band around the column.
-    for (let i = 0; i < 190; i++) {
-      const v = (i / 190) ** 1.45, p = new Path2D(), spread = W * (1.6 + 2.6 * v) * (rnd() + rnd() - 1);
-      dash(p, rnd, sun + spread, h * v * 0.94, W * (0.4 + 1.3 * v) * (0.4 + 1.1 * rnd()), h * (0.003 + 0.011 * v));
-      c.fillStyle = css(warm, glare * (0.3 + 0.5 * rnd()) * (1 - v) ** 0.55); c.fill(p);
+    const gold = mixs(lit, k.skyLow, 0.5);
+    // Orange on both sides of the column: fine level strokes, dense beside it.
+    for (let i = 0; i < 520; i++) {
+      const v = (i / 520) ** 1.3, p = new Path2D(), off = (rnd() < 0.5 ? -1 : 1) * W * (0.6 + (1.5 + 0.9 * v) * rnd() ** 1.5);
+      dash(p, rnd, sun + off, h * v * 0.95, W * (0.9 + 1.3 * v) * (0.5 + rnd()), h * (0.0014 + 0.0056 * v) * (0.7 + 0.7 * rnd()));
+      c.fillStyle = css(mixs(hot, gold, 0.2 + 0.5 * rnd()), glare * (0.3 + 0.36 * rnd()) * (1 - v) ** 0.36); c.fill(p);
     }
-    // The column. Its rows overlap at the horizon, so it is whole there with ragged sides, and part on the way here.
-    for (let y = 0, i = 0; y < h * 0.86; i++) {
-      const v = y / h, t = h * (0.0046 + 0.014 * v), p = new Path2D(), l = W * (2.5 - 1.5 * v) * (0.72 + 0.5 * rnd());
-      dash(p, rnd, sun + W * (0.3 + 0.8 * v) * (rnd() - 0.5), y + t * 0.5, l, t);
-      if (rnd() < 0.4 + v) dash(p, rnd, sun + W * (rnd() < 0.5 ? -1 : 1) * (0.7 + 0.8 * rnd() + v), y + t * rnd(), l * (0.2 + 0.36 * rnd()), t * 0.7);
-      c.fillStyle = css(mixs(hot, lit, clamp(v * 1.3)), glare * (1 - v) ** 0.42); c.fill(p);
-      y += t * (0.26 + 1.5 * v + 0.5 * rnd() * v);
+    // The column: row on row of strokes, whole far off. From half way they part, longer and shorter, and wander.
+    for (let y = -h * 0.002, i = 0; y < h * 0.9; i++) {
+      const v = Math.max(0, y / h), t = h * (0.002 + 0.0105 * v), p = new Path2D(), loose = clamp((v - 0.26) / 0.62), l = W * (1.86 + 0.42 * rnd() ** 2 - loose * (0.5 - 0.9 * rnd()));
+      dash(p, rnd, sun + W * (0.12 + 0.6 * loose) * (rnd() - 0.5), y + t * 0.5, l, t * (1.7 - 0.6 * loose));
+      if (rnd() < 0.4 + 0.5 * loose) dash(p, rnd, sun + W * (rnd() < 0.5 ? -1 : 1) * (0.84 + 0.4 * rnd() + 0.8 * loose), y + t * rnd(), W * (0.4 + 0.6 * rnd()), t * 0.8);
+      c.fillStyle = css(mixs(lit, gold, clamp(0.16 * rnd() + v * 1.15)), glare * (1 - loose) ** 0.24); c.fill(p);
+      y += t * (0.4 + 0.7 * loose + 0.4 * rnd() * loose);
     }
   }
   c.restore();
-  return shine && glare > 0 ? { path: { x: sun, y: 0, r: W, h: h * 0.86 } } : {};
+  return shine && glare > 0 ? { path: { x: sun, y: 0, r: W, h: h * 0.9 } } : {};
 }
 /**
  * What stands on the far side of still water, seen in it: `art` (w by h above the waterline, its foot at the origin) upside
- * down in one flat deep tone, drawn out, its edges broken by the ripples into level strokes that widen toward us. `tall`: how much of h the art really fills. The
- * image is gone by there, so its tips never end as loose specks.
+ * down in one flat deep tone, drawn out and swaying a little, so its tips are soft. Level strokes of the sky cross it, more
+ * of them on the way here. `tall`: how much of h the art really fills. The image is gone by there, so its tips never end
+ * as loose specks.
  */
 function mirror(c: C2, rnd: Rnd, art: CanvasImageSource & { width: number; height: number }, w: number, depth: number, tone: string, sky: string, alpha: number, tall: number) {
   sheetOver(c, -w * 0.54, 0, w * 1.08, depth, (g, s) => {
-    const rows = Math.max(1, Math.ceil(depth * s)), foot = art.height;
-    // Bands of a few texels, each shifted as a whole: a row of its own for every texel turns into static.
-    for (let y = 0; y < rows;) {
-      const v = y / rows, band = Math.max(1, Math.round((0.7 + 2.6 * v) * (0.7 + 0.7 * rnd()) * Math.max(1, s))), sy = foot * (1 - Math.min(1, (y + band) / rows)), sh = Math.max(1, (foot * band) / rows);
-      const dx = (rnd() - 0.5) * w * 0.026 * v ** 0.8;
-      g.drawImage(art, 0, Math.max(0, sy), art.width, sh, -w / 2 + dx, y / s, w, band / s + 0.5 / s);
-      y += band;
+    const rows = Math.max(1, Math.ceil(depth * s)), foot = art.height, a = rnd() * TAU, b = rnd() * TAU, ripple = 1 / Math.max(1, s);
+    // Three images, a little shorter and longer than each other: their tips blur downward and nowhere else.
+    for (const [long, share] of [[1.07, 0.5], [1, 0.62], [0.93, 1]] as const) {
+      g.globalAlpha = share;
+      for (let y = 0; y < rows; y++) {
+        const v = y / rows, sy = foot * (1 - (v + 1 / rows) / long), sh = foot / rows / long;
+        if (sy < 0) break;
+        const q = y * ripple, dx = w * v ** 0.7 * (0.0036 * Math.sin(q * 0.38 + a) + 0.0024 * Math.sin(q * 0.97 + b) + 0.0012 * Math.sin(q * 2.3 + a + b));
+        g.drawImage(art, 0, sy, art.width, sh, -w / 2 + dx, y / s, w, 1.6 / s);
+      }
     }
+    g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-in';
-    g.fillStyle = lgrad(g, 0, 0, 0, depth, [[0, css(tone, alpha)], [0.5 * tall, css(tone, alpha * 0.84)], [tall * 0.86, css(tone, alpha * 0.4)], [tall, css(tone, 0)], [1, css(tone, 0)]]);
+    g.fillStyle = lgrad(g, 0, 0, 0, depth, [[0, css(tone, alpha)], [0.3 * tall, css(tone, alpha * 0.8)], [tall * 0.7, css(tone, alpha * 0.46)], [Math.min(1, tall * 1.04), css(tone, 0)], [1, css(tone, 0)]]);
     g.fillRect(-w, 0, 2 * w, depth);
     // The sky shows again between the ripples.
     g.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 26; i++) {
-      const v = 0.12 + 0.88 * rnd() ** 0.8, p = new Path2D();
-      dash(p, rnd, w * (rnd() - 0.5), depth * v, w * (0.05 + 0.24 * rnd()), Math.max(0.8 / s, depth * (0.006 + 0.016 * v)));
-      g.fillStyle = `rgba(0,0,0,${(0.3 + 0.5 * v).toFixed(3)})`; g.fill(p);
+    for (let i = 0; i < 34; i++) {
+      const v = 0.1 + 0.9 * rnd() ** 0.7, p = new Path2D();
+      dash(p, rnd, w * (rnd() - 0.5), depth * v, w * (0.06 + 0.3 * rnd() ** 1.5), Math.max(0.8 / s, depth * (0.004 + 0.01 * v)));
+      g.fillStyle = `rgba(0,0,0,${(0.16 + 0.42 * v).toFixed(3)})`; g.fill(p);
     }
     g.globalCompositeOperation = 'source-over';
-    for (let i = 0; i < 9; i++) {
-      const v = 0.06 + 0.5 * rnd(), p = new Path2D();
-      dash(p, rnd, w * (rnd() - 0.5) * 0.8, depth * v, w * (0.04 + 0.16 * rnd()), Math.max(0.7 / s, depth * 0.007));
-      g.fillStyle = css(sky, 0.22 + 0.2 * rnd()); g.fill(p);
+    for (let i = 0; i < 8; i++) {
+      const v = 0.05 + 0.6 * rnd(), p = new Path2D();
+      dash(p, rnd, w * (rnd() - 0.5) * 0.84, depth * v, w * (0.05 + 0.2 * rnd()), Math.max(0.7 / s, depth * 0.005));
+      g.fillStyle = css(sky, 0.2 + 0.24 * rnd()); g.fill(p);
     }
   });
 }
@@ -1102,21 +1168,24 @@ export interface IslandOptions {
   crest?: 1 | -1;
 }
 /**
- * A wooded island about (0, 0) on the waterline, w long and up to h high: a long low tail, woods rising to one end, a
- * cliff of big slabs there, a spit with a tree or two, a pale line of shore, and all of it again in the water.
+ * A wooded island about (0, 0) on the waterline, w long and up to h high (07): firs along the whole crest, the trees below
+ * them lit where the slope faces the sun, bare rock at the water, a thin pale line of shore, and all of it again, softer,
+ * in the lake. Some are long points that run down to the tip in a row of firs. The others stand high to the end, stop in
+ * a cliff and leave a spit beyond it with a tree or two.
  */
 export function paintIsland(c: C2, w: number, h: number, R: Rig, o: IslandOptions = {}) {
   if (!(w > 0 && h > 0)) return;
   const seed = o.seed ?? 28, k = R.c, rnd = mulberry32(seed), base = o.base ?? k.leafMid, lit = o.lit ?? k.leafMoon;
   // Moving the light should neither turn the island round nor move its trees.
   const side = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1, crest = o.crest ?? (hash(seed, 42) < 0.5 ? -1 : 1), reach = clamp(o.reflection ?? 0.72, 0, 1.4);
-  const deep = mixs(base, k.leafNear, 0.46), rock = mixs(k.hill, base, 0.24), sand = mixs(mixs(base, lit, 0.46), k.hill, 0.2);
-  // Along the island: 0 at the end of the tail, 1 at the tip of the spit.
-  const X = (v: number) => (crest > 0 ? v : 1 - v) * w, peak = 0.62 + 0.12 * rnd(), end = 0.87 + 0.03 * rnd(), H = h * (0.5 + 0.1 * rnd()), f1 = rnd() * TAU, f2 = rnd() * TAU;
+  const deep = mixs(base, k.leafNear, 0.36), rock = mixs(k.hill, base, 0.52), sand = mixs(mixs(base, lit, 0.4), k.hill, 0.3), air = mixs(base, mixs(k.hill, k.water, 0.5), 0.62);
+  // Along the island: 0 at the end of the tail, 1 at the tip.
+  const point = w > h * 2.6 && hash(seed, 7) < 0.5, X = (v: number) => (crest > 0 ? v : 1 - v) * w, tree = clamp(h * 0.2, 2, w * 0.07);
+  const peak = (point ? 0.38 : 0.52) + 0.14 * rnd(), end = point ? 0.965 : 0.84 + 0.03 * rnd(), H = h * (0.56 + 0.09 * rnd()), f1 = rnd() * TAU, f2 = rnd() * TAU;
   const rise = (v: number) => {
-    if (v <= 0.03 || v >= end) return 0;
-    const a = v < peak ? Math.sin((Math.PI / 2) * ((v - 0.03) / (peak - 0.03))) ** 1.15 : Math.cos((Math.PI / 2) * ((v - peak) / (end - peak))) ** 0.36;
-    return H * a * (0.9 + 0.07 * Math.sin(v * 13 + f1) + 0.045 * Math.sin(v * 29 + f2));
+    if (v <= 0.015 || v >= end) return 0;
+    const a = v < peak ? Math.sin((Math.PI / 2) * ((v - 0.015) / (peak - 0.015))) ** 1.1 : Math.cos((Math.PI / 2) * ((v - peak) / (end - peak))) ** (point ? 1.25 : 0.3);
+    return H * a * (0.91 + 0.06 * Math.sin(v * 13 + f1) + 0.03 * Math.sin(v * 29 + f2));
   };
   const n = clamp(Math.ceil(w / 5), 48, 320), path: Pt[] = [];
   for (let i = 0; i <= n; i++) path.push([(i / n) * w, h - rise(crest > 0 ? i / n : 1 - i / n)]);
@@ -1124,28 +1193,47 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: IslandOption
   cv.width = Math.max(2, Math.ceil(w * s)); cv.height = Math.max(2, Math.ceil(h * s));
   const g = cv.getContext('2d', { willReadFrequently: true })!;
   g.scale(cv.width / w, cv.height / h);
-  const tree = clamp(h * 0.19, 2, w * 0.07), firs = new Path2D(), stand = (v: number, foot: number, t: number) => firMark(firs, rnd, X(v), foot, t, t * (0.38 + 0.1 * rnd()));
-  // The spit, with a tree or two.
-  g.save(); g.translate(0, h);
-  const low = h * (0.06 + 0.03 * rnd()), spit = new Path2D();
-  spit.moveTo(X(end - 0.1), 2); spit.quadraticCurveTo(X(end - 0.02), -low * 2.1, X(end + 0.04), -low * 1.2); spit.quadraticCurveTo(X(0.965), -low * 0.9, X(0.998), 0); spit.lineTo(X(0.998), 2); spit.closePath();
-  g.fillStyle = lgrad(g, 0, -low * 1.6, 0, 0, [[0, side === crest ? sand : mixs(sand, deep, 0.4)], [1, mixs(rock, deep, 0.4)]]); g.fill(spit);
-  g.restore();
-  for (let i = 0; i < 2; i++) stand(end + 0.016 + 0.036 * i + 0.014 * rnd(), h - low * 0.8, h * (i ? 0.17 : 0.28) * (0.8 + 0.4 * rnd()));
-  g.fillStyle = mixs(base, deep, 0.7); g.fill(firs);
+  // The spit: a low back of ground, and what found a hold on it.
+  const low = h * (point ? 0.022 : 0.05 + 0.02 * rnd()), from = end - 0.09, spit = new Path2D();
+  spit.moveTo(X(from), h + 2); spit.lineTo(X(from), h - low);
+  spit.bezierCurveTo(X(end - 0.02), h - low * 1.3, X(end + 0.012), h - low * 1.9, X(lerp(end, 1, 0.34)), h - low * 1.3);
+  spit.bezierCurveTo(X(lerp(end, 1, 0.56)), h - low * 0.86, X(lerp(end, 1, 0.8)), h - low * 0.6, X(0.999), h); spit.lineTo(X(0.999), h + 2); spit.closePath();
+  if (!point) {
+    const firs = new Path2D();
+    for (let i = 0; i < 2; i++) { const t = h * (i ? 0.17 : 0.27) * (0.8 + 0.4 * rnd()); firMark(firs, rnd, X(lerp(end, 1, i ? 0.42 + 0.1 * rnd() : 0.14 + 0.1 * rnd())), h - low * 0.9, t, t * (0.44 + 0.1 * rnd())); }
+    g.fillStyle = lgrad(g, 0, h * 0.7, 0, h, [[0, deep], [1, mixs(deep, base, 0.5)]]); g.fill(firs);
+  }
+  g.fillStyle = lgrad(g, 0, h - low * 1.8, 0, h, [[0, side === crest ? mixs(sand, lit, 0.34) : mixs(sand, deep, 0.4)], [1, mixs(rock, deep, 0.4)]]); g.fill(spit);
   // The land, and what grows on it. Rocks and trees share one order, from the back to the shore.
-  g.fillStyle = lgrad(g, 0, h - H, 0, h, [[0, mixs(base, deep, 0.56)], [1, mixs(base, deep, 0.4)]]); g.fill(polyPath([...path, [w, h], [0, h]]));
-  const stone = { base: rock, lit: mixs(lit, k.hillLit, 0.4), deep: mixs(rock, k.leafNear, 0.62) };
-  const cw = Math.min(w * 0.16, H * 1.1), rocks: Outcrop[] = [{ x: X(end - 0.075) - crest * cw * 0.1, y: h * 0.999, w: cw, h: rise(end - 0.075) * 0.96, step: cw * 0.52, ...stone }];
-  if (w > h * 2.4) { const v = 0.3 + 0.2 * rnd(), rw = Math.min(w * 0.17, h * 0.9); rocks.push({ x: X(v), y: h, w: rw, h: Math.min(rise(v) * 0.6, h * 0.2), step: rw * 0.34, ...stone }); }
-  woods(g, rnd, path, w, h, tree, side > 0 ? w * 4 : -w * 3, base, lit, deep, mixs(base, deep, 0.5), rocks, (x) => 0.04 + 0.7 * clamp(side > 0 ? x / w : 1 - x / w) ** 1.4);
-  // A pale line where the land meets the water.
-  if (reach > 0) mirror(c, rnd, cv, w, h * reach, mixs(mixs(k.water, k.leafNear, 0.5), base, 0.26), mixs(k.water, k.haze, 0.46), 0.84, clamp((H + tree * 1.1) / h, 0.3, 1));
+  g.fillStyle = lgrad(g, 0, h - H, 0, h, [[0, mixs(base, deep, 0.56)], [1, mixs(base, air, 0.3)]]); g.fill(polyPath([...path, [w, h], [0, h]]));
+  const stone = { base: rock, lit: mixs(lit, k.skyMid, 0.3), deep: mixs(rock, k.leafNear, 0.5) }, rocks: Outcrop[] = [], foot = tree * 0.26;
+  if (!point) { const rw = Math.min(w * 0.19, H * 1.15); rocks.push({ x: X(end - 0.045) - (crest * rw) * 0.32, y: h + foot, w: rw, h: rise(end - 0.08) * 0.98 + foot, step: rw * 0.27, ...stone }); }
+  for (let i = 0; i < (w > h * 2 ? 2 : 1); i++) {
+    const v = (point ? 0.52 : 0.2) + 0.24 * i + 0.14 * rnd(), rh = Math.min(rise(v) * 0.5, h * (0.09 + 0.12 * rnd())), rw = rh * (1.6 + 2 * rnd());
+    if (rh > h * 0.05) rocks.push({ x: X(v), y: h + foot * (rnd() < 0.5 ? 1 : 0.2), w: rw, h: rh + foot, step: rh * 0.8, base: rock, lit: mixs(rock, stone.lit, 0.55), deep: stone.deep });
+  }
+  woods(g, rnd, path, w, h, tree, side > 0 ? w * 4 : -w * 3, base, [lit, lit, mixs(lit, k.leafLit, 0.5)], deep, air, rocks, (x) => 0.1 + 0.8 * clamp(side > 0 ? x / w : 1 - x / w) ** 1.3);
+  // Upside down in the water, in the lake's own deep colour.
+  if (reach > 0) mirror(c, rnd, cv, w, h * reach, mixs(mixs(k.water, k.leafTeal, 0.36), base, 0.2), mixs(k.haze, k.hill, 0.5), 0.88, clamp((H + tree * 1.1) / h, 0.3, 1));
   c.drawImage(cv, -w / 2, -h, w, h);
   cv.width = cv.height = 1;
   c.save(); c.translate(-w / 2, 0);
-  const shore = new Path2D(), t = clamp(h * 0.016, 0.6, 5);
-  for (let v = 0.004; v < 0.97;) { const l = 0.07 + 0.16 * rnd(), a = Math.min(1.004, v + l); dash(shore, rnd, X((v + a) / 2), t * (0.1 + 0.5 * rnd()), (a - v) * w * 1.16, t * (1.1 + 0.9 * rnd())); v = a - 0.02; }
-  c.fillStyle = css(mixs(mixs(k.haze, sand, 0.4), k.waterLit, 0.2), 0.8); c.fill(shore);
+  // A pale line where the land meets the water, thin and uneven, and a last glint off each tip.
+  const shore = new Path2D(), t = clamp(h * 0.012, 0.5, 3.4);
+  for (let v = 0.004; v < 0.985;) { const l = 0.03 + 0.13 * rnd(), a = Math.min(1.002, v + l); dash(shore, rnd, X((v + a) / 2), t * (0.1 + 0.9 * rnd()), (a - v) * w * 1.12, t * (0.8 + 1.2 * rnd())); v = a - 0.012 + (rnd() < 0.2 ? 0.02 * rnd() : 0); }
+  const pale = mixs(mixs(k.haze, k.hill, 0.66), k.waterLit, 0.1);
+  for (const v of [0, 1]) {
+    const tip = new Path2D(), l = w * (0.05 + 0.05 * rnd());
+    dash(tip, rnd, X(v), t * 0.3, l, t * 0.9);
+    c.fillStyle = css((X(v) > w / 2 ? 1 : -1) === side ? mixs(k.skyLow, k.waterLit, 0.5) : pale, 0.8); c.fill(tip);
+  }
+  c.fillStyle = css(pale, 0.7); c.fill(shore);
+  // Flat stones and little beaches reach out past the line, so it isn't ruled.
+  for (let i = 0; i < 6; i++) {
+    const v = 0.06 + 0.84 * ((i + rnd()) / 6), l = Math.min(w * 0.11, h * (0.12 + 0.5 * rnd())), q = Math.max(0.8, h * (0.012 + 0.016 * rnd())), stone = new Path2D(), wet = new Path2D();
+    dash(wet, rnd, X(v), q * 0.62, l * 1.12, q * 1.5); dash(stone, rnd, X(v), 0, l, q * 1.7);
+    c.fillStyle = css(pale, 0.62); c.fill(wet);
+    c.fillStyle = mixs(rock, deep, 0.3 + 0.3 * rnd()); c.fill(stone);
+  }
   c.restore();
 }
