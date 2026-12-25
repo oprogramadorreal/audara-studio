@@ -645,7 +645,7 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
     assert.ok(dist(previous.tip, j.tip) < .5);
     previous = j;
   }
-  assert.ok(Math.abs(dist(previous.tip, previous.wristN) - 56 * o.scale) < 1e-6);
+  assert.ok(Math.abs(dist(previous.tip, previous.wristN) - 60 * o.scale) < 1e-6);
   const x = rest.shoulderF[0] + face * (view === 'front' ? -1 : 1) * 170 * o.scale;
   const y = rest.shoulderF[1];
   assert.equal(sq.reach(50, 400, x, y, o, 'F', stretch).ok, false);
@@ -2559,7 +2559,7 @@ if (project) {
       const p=pin(actor,[30,0],{...POSE.tap,pointF:1,reachK:1.64,reachKF:1.64},pos,o,{joint,normal:[-dx,-dy]});
       const j=actor.joints(30,0,p,o),w=joint==='tip'?j.wristN:j.wristF;
       close(dist(j[joint],pos),0);
-      close(pos[0]-w[0],56*dx);close(pos[1]-w[1],56*dy);
+      close(pos[0]-w[0],60*dx);close(pos[1]-w[1],60*dy);
     }
   }
   // The reaching finger takes the outside arc past the cheek. Watch
