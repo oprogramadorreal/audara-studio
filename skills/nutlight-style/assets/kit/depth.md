@@ -37,7 +37,7 @@ export default class Library extends Scene {
     const st = this.st
     const tile = N.bake(1024, 1024, c => {
       N.paving(c, R, [0, 0, 1024, 1024], R.c.rack, { cols: 16, rows: 21 })
-      N.pool(c, 529, 354, 124, 475, R.c.lampLight, .59)
+      N.pool(c, 529, 354, 124, 475, R.c.sunEdge, .52)
     })
     const floor = st.place(tile, 20, [0, 0, 0], { facing: 'ground' })
     const arch = N.bake(1440, 600, c => N.paintArchWall(c, R, {

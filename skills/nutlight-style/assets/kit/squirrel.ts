@@ -254,6 +254,9 @@ export interface ArmAngles {
   swivel?: number;
   /** The original grip, before accounting for wrist orientation. */
   handle?: Pt;
+  /** The shoulder before the weight went toward the mark. Set by sway.
+   * The arm keeps the way round it chose from there. */
+  from?: Pt;
   /** Projected fraction of the upper arm (1 in the picture plane). */
   upper?: number;
   /** Shoulder travel in the front drawing, [x,y] from its place
@@ -3977,6 +3980,7 @@ const PLUME_TOP: Pt = [-150, -438];
 const TAIL_BOX = { x0: -346, x1: 56, y0: -468, y1: 18 };
 const PART_PAD = 5;
 const TAIL_W = TAIL_BOX.x1 - TAIL_BOX.x0, TAIL_H = TAIL_BOX.y1 - TAIL_BOX.y0;
+const TAIL_RIM = .7;
 const TAIL_ART = { w: TAIL_W, h: TAIL_H, ax: -TAIL_BOX.x0 / TAIL_W, ay: -TAIL_BOX.y0 / TAIL_H, pad: PART_PAD };
 /** The plume is a little taller from the front, smaller behind a chair. */
 const TAIL_BACK_K = 0.9, TAIL_FRONT_K = 1.026;
@@ -5339,7 +5343,7 @@ export interface Reach {
  * upper, fore and pawPoint for an arm. The arm itself is drawn in motion. */
 interface Parts {
   earN: Art; earF: Art; earShade?: Art; tuft?: Art; body: Art; back: Art; lap: Art; thigh: Art; foot: Art; ankle: Art;
-  upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art; tailBack: Art;
+  upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art;
   front: Art; quarter: Art; thighFront: Art; footFront: Art;
   vest?: Art; vestBack?: Art; vestFront?: Art; backpack?: Art; straps?: Art;
   suit?: Art; suitBack?: Art; suitFront?: Art; suitThigh?: Art; suitThighFront?: Art;
@@ -5551,7 +5555,7 @@ export class Squirrel {
     // every part: [key, w, h, px, py, paint, rim]
     type Spec = [string, number, number, number, number, (c: C2) => void, number?];
     const L: Spec[] = [
-      ['tail', TAIL_W, TAIL_H, -TB.x0, -TB.y0, (c) => paintTail(c, f, spec.darkTip), 0.7],
+      ['tail', TAIL_W, TAIL_H, -TB.x0, -TB.y0, (c) => paintTail(c, f, spec.darkTip), TAIL_RIM],
       ['body', BW, 262, BX, 250, (c) => paintBody(c, f, slim), 0.45],
       ['back', KW, 280, KX, 262, (c) => paintBack(c, f, slim), 0.45],
       ['lap', 196, 122, 2, 105, (c) => paintLap(c, f, spec.gear?.suit), .35],
@@ -5628,16 +5632,16 @@ export class Squirrel {
       // also replaces the bare chest in a straight-on view.
       if (separate.has(key)) {
         const make = () => bake(w, h, draw, { anchor, res: this.res, rim, live: true });
-        if ((key === 'quarter' && (g.vest || g.suit)) || (key === 'front' && g.suit)) hidden[key] = make;
+        // A tail in motion is painted live. Only one held quite still needs this copy.
+        if (key === 'tail' || (key === 'quarter' && (g.vest || g.suit)) || (key === 'front' && g.suit)) hidden[key] = make;
         else arts[key] = make();
       } else arts[key] = A.add(w, h, draw, { anchor, pad: PAD, rim });
     }
-    arts.tailBack = arts.tail!; // (the seated tail is the same art, drawn a step smaller: TAIL_BACK_K)
     const opt = (k: string) => arts[k];
     this.parts = {
       earN: arts.earN!, earF: arts.earF!, earShade: opt('earShade'), tuft: opt('tuft'),
       body: arts.body!, back: arts.back!, lap: arts.lap!, thigh: arts.thigh!, foot: arts.foot!, ankle: arts.ankle!,
-      upper: arts.upper!, fore: arts.fore!, paw: arts.paw!, pawPoint: arts.pawPoint!, tail: arts.tail!, tailBack: arts.tailBack!,
+      upper: arts.upper!, fore: arts.fore!, paw: arts.paw!, pawPoint: arts.pawPoint!, tail: arts.tail!,
       front: arts.front!, quarter: arts.quarter!, thighFront: arts.thighFront!, footFront: arts.footFront!,
       vest: opt('vest'), vestBack: opt('vestBack'), vestFront: opt('vestFront'),
       backpack: opt('backpack'), straps: opt('straps'),
@@ -5764,9 +5768,10 @@ export class Squirrel {
         const from = (x: number, lo: number) => lo + ((((x - lo) % TAU) + TAU) % TAU);
         const cut = front ? -2.36 : -0.65;
         // Choose the route to the actual handle. The virtual wrist
-        // can drift across the cut as the fingers turn inwards.
-        const mark = front && a.handle;
-        const base = mark ? Math.atan2(m * (mark[0] - sh[0]), mark[1] - sh[1]) : B.base;
+        // can drift across the cut as the fingers turn inwards, and so
+        // can the shoulder as the body leans over with the hand.
+        const mark = front && (a.handle ?? (a.from && reach!)), root = a.from ?? sh;
+        const base = mark ? Math.atan2(m * (mark[0] - root[0]), mark[1] - root[1]) : B.base;
         const route = from(base, cut);
         const uB = B.u + (mark ? lerpAng(route, B.base, 1) : route) - B.base;
         let el: Pt, wr: Pt;
@@ -5974,6 +5979,7 @@ export class Squirrel {
     if (!endOn(o.view) || weight <= 0) return p;
     const rig = this.solve(p, o.view);
     let pull = 0;
+    const q = { ...p };
     for (const { at, arm, toward } of marks) {
       const [a, sh] = arm === 'N' ? [p.armN, rig.armN.sh] : [p.armF, rig.armF.sh], k = armK(p, arm);
       // With the fingers turned the wrist is what has to get there.
@@ -5981,10 +5987,13 @@ export class Squirrel {
       const dx = u - sh[0] - (toward ? l * toward[0] * (o.face ?? 1) : 0), dy = v - sh[1] - (toward ? l * toward[1] : 0);
       const d = Math.max(1, Math.hypot(dx, dy)), span = k * (upperOf(a) + SK.fore) + (toward ? 0 : GRIP);
       pull += roundedFloor(d - .84 * span, 0, 16) * dx / d;
+      if (arm === 'N') q.armN = { ...a, from: sh };
+      else q.armF = { ...a, from: sh };
     }
     if (!pull) return p;
     const tilt = softLimit(pull / Math.max(60, rig.root[1] - rig.armN.sh[1]), .13, .6);
-    return { ...p, tilt: (p.tilt ?? 0) + clamp(weight) * tilt };
+    q.tilt = (p.tilt ?? 0) + clamp(weight) * tilt;
+    return q;
   }
   /** Make room for a reach before pinning the hand. In profile, keep
    * the heels and counter a lean at the neck. From the front the two
@@ -6241,7 +6250,9 @@ export class Squirrel {
     const body = slope(.03, .74, .03, k) * (1 - locked(p));
     if (body) {
       const way = Math.sign(goal[0] - sh[0]) * Math.sqrt(1 - high * high);
-      const lean = front ? (across ? .052 : .092) * way : .084 - .088 * high;
+      // A chest already over that way has no more weight to give, and
+      // the chin above it would come down onto the hand.
+      const lean = front ? (across ? .052 * smoothstep(.22, .1, Math.abs(p.lean)) : .092) * way : .084 - .088 * high;
       p = front ? { ...p, tilt: (p.tilt ?? 0) + body * lean } : leanBy(p, body * lean);
       p = {
         ...p, sy: p.sy * (1 + .018 * high * body),
@@ -6687,7 +6698,7 @@ export class Squirrel {
     }
     const shape = plumeOf(this.spec.darkTip === 'coil', tipOf(p));
     const face = o.face ?? 1, k = tailK(view, this.spec.plume);
-    const tail = spriteSpace(this.parts?.tail ?? TAIL_ART, ...world(R.tailBase), {
+    const tail = spriteSpace(TAIL_ART, ...world(R.tailBase), {
       sx: face * k / Math.sqrt(p.tailCurl), sy: k * p.tailCurl, scale,
       rot: face * R.tailAngle, bend: face * (p.tailBend ?? 0),
     });
@@ -6911,6 +6922,13 @@ export class Squirrel {
       plume = { x: q.x, y: q.y, r: (PLUME_R + PLUME_NAPE) * k * 0.5 * (sxT + cu) * s * q.s, feather: 4, outside: true };
       return plume;
     };
+    // The curl moves on its own. Redraw the plume with it, on the
+    // same texel centres as the baked one at rest.
+    const tip = tipOf(p);
+    const tailArt = tip
+      ? st.redraw(TAIL_W, TAIL_H, -TAIL_BOX.x0, -TAIL_BOX.y0, this.res, c => paintTail(c, this.spec.fur, this.spec.darkTip, tip),
+        TAIL_RIM, [this, 'tail', tip], 'visible')
+      : P2.tail;
     const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; crop?: readonly [number, number, number, number] } = {}) => {
       if (!a) return;
       const al = (o.alpha ?? 1) * (o2.alpha ?? 1);
@@ -6921,7 +6939,7 @@ export class Squirrel {
         ...base, ...geo,
         tint: o2.tint ?? tint, alpha: al, rim: rimK * (a.rim ?? 0) * (sil ? 3 : 1), rimColor: o2.rimColor ?? (sil ? sil.rim : undefined) ?? o.rimColor,
         sourceRim: o2.srcRim ?? a.rim ?? 0, crop: o2.crop,
-        backRim: a === P2.tail ? 1 : a === P2.earF || a === P2.earN ? .9 : undefined,
+        backRim: a === tailArt ? 1 : a === P2.earF || a === P2.earN ? .9 : undefined,
       });
       const outer = o2.counter === 'outer'; // the tail: its rim is a silhouette edge, unclipped
       if (lt && kR > 0 && (a.rim ?? 0) > 0 && o2.counter !== false && (outer || !sceneClip)) {
@@ -7125,13 +7143,6 @@ export class Squirrel {
         castOn(a, R.root, R.hipRoll, 1, R.sy, shadow.circles, mul(fur ? armCastTint(this.spec.fur).chest : ARM_CAST.gear), shadow.alpha, inset, R.bow);
       }
     };
-    // The curl moves on its own. Redraw the plume with it, on the
-    // same texel centres as the baked one at rest.
-    const tip = tipOf(p);
-    const tailArt = tip && P2.tail
-      ? st.redraw(TAIL_W, TAIL_H, -TAIL_BOX.x0, -TAIL_BOX.y0, this.res, c => paintTail(c, this.spec.fur, this.spec.darkTip, tip),
-        P2.tail.rim, [this, 'tail', tip], 'visible')
-      : P2.tail;
     const armCastTail = (A: ArmSolved, rot: number, sx: number, sy: number) => {
       const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1), a = tailArt;
       if (!a || sceneClip || sil || kS <= 0.01) return;

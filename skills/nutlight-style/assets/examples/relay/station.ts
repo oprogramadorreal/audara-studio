@@ -233,12 +233,12 @@ export default class Station extends Scene {
       rimK: 1.7,
       glowK: 1.23,
       surface: {
+        map: 'earth',
         ...outpost.surface,
         clouds: 0.681,
-        spin: 1.713 + t * 0.033,
-        tilt: 0.181,
+        spin: -1.5 + t * 0.033,
+        tilt: 0.26,
         roll: 0.14,
-        level: 0.011,
       },
     });
     st.sprite(this.land.ground, 0, 0);

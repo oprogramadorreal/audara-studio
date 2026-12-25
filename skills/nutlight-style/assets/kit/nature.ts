@@ -4,7 +4,7 @@
 // only on the side toward the sun. Detail gathers there and at the skyline. The rest stays quiet.
 import { clamp, hash, lerp, mulberry32, smootherstep, TAU } from '../engine/util';
 import { polyPath, type Pt } from './art';
-import { css, luma, mixs } from './color';
+import { css, mixs } from './color';
 import type { C2 } from './finish';
 import type { Rig } from './light';
 import { GroundLine, lgrad, rgrad } from './props';
@@ -34,6 +34,8 @@ const skyward = (R: Rig, light?: Pt): Pt => {
   const x = light ? light[0] : R.L[0], y = light ? light[1] : Math.min(R.L[1], -0.38), m = Math.hypot(x, y) || 1;
   return [x / m, y / m];
 };
+/** Paint on only within `p`, over what already fills it. Light laid on this way never thickens the shape's own edge. */
+const onto = (c: C2, p: Path2D) => { c.clip(p); c.globalCompositeOperation = 'source-atop'; };
 /** One path of all the lobes. */
 const lobes = (ps: readonly Puff[], dx = 0, dy = 0, k = 1, wide = 1) => {
   const p = new Path2D();
@@ -134,7 +136,7 @@ function paintHeap(g: C2, ps: readonly Puff[], h: number, L: Pt, lit: string, bo
   g.restore();
 }
 /** A long level streak around y = 0 across 0..w: a few flat strokes laid over each other, both ends drawn to a point. */
-function streakPath(rnd: Rnd, w: number, h: number): Path2D {
+export function streakPath(rnd: Rnd, w: number, h: number): Path2D {
   const p = new Path2D();
   const stroke = (x: number, y: number, l: number, t: number) => {
     const m = x + l * (0.28 + 0.44 * rnd()), up = t * (0.8 + 0.5 * rnd());
@@ -270,10 +272,11 @@ export function firMark(p: Path2D, rnd: () => number, x: number, foot: number, t
 // Mountains and wooded hills
 // ------------------------------------------------------------------------------------------------------------
 /**
- * The skyline through the knots. Rock goes down in a few unequal steps, a shelf and then a drop, more of them on the
- * side toward the sun. A wooded hill rolls. Neither carries small noise: that is what makes a ridge look torn.
+ * The skyline through the knots. Rock goes down in a few unequal steps, a shelf and then a drop, many on one flank and
+ * few on the next. A wooded hill rolls. Neither carries small noise: that is what makes a ridge look torn. It has no
+ * side toward the sun: the same mountains stand there at dusk.
  */
-function skyline(rnd: Rnd, knots: readonly Pt[], w: number, h: number, sun: number, wooded: boolean): Pt[] {
+function skyline(rnd: Rnd, knots: readonly Pt[], w: number, h: number, wooded: boolean): Pt[] {
   const at = knots.map(([x, y]): Pt => [x * w, y * h]), out: Pt[] = [at[0]!];
   for (let i = 1; i < at.length; i++) {
     const [x0, y0] = at[i - 1]!, [x1, y1] = at[i]!, d = Math.hypot(x1 - x0, y1 - y0), fall = Math.abs(y1 - y0);
@@ -285,18 +288,18 @@ function skyline(rnd: Rnd, knots: readonly Pt[], w: number, h: number, sun: numb
       }
       continue;
     }
-    const lit = (y1 - y0) * (sun - (x0 + x1) / 2) > 0;
-    const n = clamp(Math.round((d / Math.max(9, h * (lit ? 0.13 : 0.24))) * (0.8 + 0.5 * rnd())), 1, 12);
+    const broken = rnd() < 0.56;
+    const n = clamp(Math.round((d / Math.max(9, h * (broken ? 0.13 : 0.24))) * (0.8 + 0.5 * rnd())), 1, 12);
     // Alternate a gentle run and a steep one. Their shares are unequal and sum to the whole fall.
     const steps = Array.from({ length: n }, (_, j) => ({ run: 0.6 + 0.8 * rnd(), drop: (j % 2 === (y1 > y0 ? 1 : 0) ? 1.5 : 0.52) * (0.6 + 0.8 * rnd()) }));
     const runs = steps.reduce((a, s) => a + s.run, 0), drops = steps.reduce((a, s) => a + s.drop, 0);
-    const k = clamp(fall / Math.max(1, d) * 1.8) * (lit ? 0.9 : 0.5);
+    const k = clamp(fall / Math.max(1, d) * 1.8) * (broken ? 0.9 : 0.5);
     let a = 0, b = 0;
     steps.forEach((s, j) => {
       a += s.run / runs; b += s.drop / drops;
       const x = lerp(x0, x1, j === n - 1 ? 1 : a), y = lerp(y0, y1, j === n - 1 ? 1 : lerp(a, b, k));
       // A lip at the edge of a shelf.
-      if (j < n - 1 && lit && rnd() < 0.55) out.push([x - (x1 - x0) * 0.012, Math.max(2, y - h * 0.006 * (1 + rnd()))]);
+      if (j < n - 1 && broken && rnd() < 0.55) out.push([x - (x1 - x0) * 0.012, Math.max(2, y - h * 0.006 * (1 + rnd()))]);
       out.push([x, Math.min(h, Math.max(1, y))]);
     });
   }
@@ -311,7 +314,7 @@ const heightAt = (path: readonly Pt[], x: number) => {
   return lerp(y, v, (x - a) / Math.max(1e-6, b - a));
 };
 /** A mountain's light: buttresses hang from the skyline on the side of each summit toward the sun and thin out down the slope. */
-function buttresses(c: C2, rnd: Rnd, path: readonly Pt[], h: number, sun: number, base: string, lit: string, deep: string, rock: number) {
+function buttresses(c: C2, rnd: Rnd, path: readonly Pt[], h: number, sun: number, lit: string, deep: string, rock: number) {
   const n = path.length;
   for (let i = 1; i < n - 1; i++) {
     const [x, y] = path[i]!;
@@ -329,7 +332,9 @@ function buttresses(c: C2, rnd: Rnd, path: readonly Pt[], h: number, sun: number
     const spine: Pt[] = [[x, y]];
     for (let v = 0.12, u = x; v < 0.78; v += 0.1 + 0.08 * rnd()) { u += s * H * (0.085 * (rnd() - 0.24)); spine.push([u, y + H * v]); }
     c.fillStyle = lgrad(c, x, y, x + s * H * 0.3, y + H * 0.82, [[0, css(lit, 0.62)], [0.4, css(lit, 0.3)], [1, css(lit, 0)]]);
-    c.fill(polyPath([...ridge.map(([u, v]): Pt => [u, v - 3]), [far, h], [spine[spine.length - 1]![0], h], ...spine.reverse()]));
+    // Where it runs into the next mountain the seam slants back under it, never straight down.
+    const heel = ridge[ridge.length - 1]![1], under = (v: number, k: number): Pt => [far - s * Math.min((h - heel) * 0.62, Math.abs(far - spine[spine.length - 1]![0]) * 0.7) * k, lerp(heel, h, v)];
+    c.fill(polyPath([...ridge.map(([u, v]): Pt => [u, v - 3]), under(0.24, 0.16), under(0.42, 0.4), under(0.7, 0.62), under(1, 1), [spine[spine.length - 1]![0], h], ...spine.reverse()]));
     // The buttresses. Each has a crisp edge in shade against the next one, and melts into the plane lower down. No two are
     // the same width. They crowd under the summit and get rare along the ridge, and a level stretch has none: evenly
     // spaced they turn into a comb.
@@ -357,6 +362,7 @@ function buttresses(c: C2, rnd: Rnd, path: readonly Pt[], h: number, sun: number
 interface Outcrop { x: number; y: number; w: number; h: number; step: number; base: string; lit: string; deep: string }
 /** A clump of round crowns standing around (x, y): a big one, others of unequal size over its top and sides. */
 function clump(rnd: Rnd, x: number, y: number, w: number, h: number): Puff[] {
+  if (!(w > 0 && h > 0)) return [];
   const r = Math.min(w * 0.3, h * 0.46), out: Puff[] = [{ x: x + w * 0.1 * (rnd() - 0.5), y: y - h * 0.44, r }];
   const n = 4 + Math.floor(4 * rnd());
   for (let i = 0; i < n; i++) {
@@ -365,13 +371,15 @@ function clump(rnd: Rnd, x: number, y: number, w: number, h: number): Puff[] {
   }
   return out;
 }
-/** Paint a clump: its lit shape, then the same shape moved off the light in the shade's tone. Its foot melts into whatever stands behind it. */
-function paintClump(c: C2, ps: readonly Puff[], L: Pt, turn: number, rim: string, shade: string) {
+/** Paint a clump: its lit shape, then the same shape moved off the light in the shade's tone. Its foot melts into whatever
+ * stands behind it, or into `ground` on a crest, where part of it can hang over the open air. */
+function paintClump(c: C2, ps: readonly Puff[], L: Pt, turn: number, rim: string, shade: string, ground?: string) {
+  const melt = (col: string, a: number) => (ground ? mixs(ground, col, a) : css(col, a));
   const y0 = Math.min(...ps.map((p) => p.y - p.r)), y1 = Math.max(...ps.map((p) => p.y + p.r * 0.7)), all = lobes(ps, 0, 0, 1, 1.06);
-  c.fillStyle = lgrad(c, 0, y0, 0, y1, [[0, rim], [0.5, mixs(rim, shade, 0.4)], [0.72, css(mixs(rim, shade, 0.8), 0.6)], [1, css(shade, 0)]]);
+  c.fillStyle = lgrad(c, 0, y0, 0, y1, [[0, rim], [0.5, mixs(rim, shade, 0.4)], [0.72, melt(mixs(rim, shade, 0.8), 0.6)], [1, melt(shade, 0)]]);
   c.fill(all);
-  c.save(); c.clip(all);
-  c.fillStyle = lgrad(c, 0, y0, 0, y1, [[0, mixs(shade, rim, 0.14)], [0.56, shade], [1, css(shade, 0)]]);
+  c.save(); onto(c, all);
+  c.fillStyle = lgrad(c, 0, y0, 0, y1, [[0, mixs(shade, rim, 0.14)], [0.56, shade], [1, melt(shade, 0)]]);
   const p = new Path2D();
   for (const { x, y, r } of ps) { const d = turn * r; p.moveTo(x - L[0] * d + r, y - L[1] * d); p.ellipse(x - L[0] * d, y - L[1] * d, r * 1.02, r * 0.98, 0, 0, TAU); }
   c.fill(p);
@@ -381,26 +389,30 @@ function paintClump(c: C2, ps: readonly Puff[], L: Pt, turn: number, rim: string
  * The woods on a hill: clumps of rounded crowns, back to front, each lit on its own sunny side, and only as far as the
  * slope it stands on faces the sun. Away from the light they nearly melt into one dark mass. Firs stand along the
  * crest in loose groups with sky between them, and a few among the crowns. `rocks` break through where they stand.
+ * Each growth has draws of its own: a scene that turns from day to night keeps every tree where it was.
  */
 function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree: number, sun: number, base: string, lit: string, deep: string, air: string, rocks: readonly Outcrop[] = [], sunny: (x: number) => number = () => 0.3) {
   const span = tree * 2.4, slope = (x: number) => (heightAt(path, x + span) - heightAt(path, x - span)) / (2 * span), drift = rnd() * TAU;
   const faces = (x: number) => clamp(sunny(x) + slope(x) * clamp((sun - x) / (tree * 3), -1, 1) * 2 + 0.15 * Math.sin(x / tree * 0.23 + drift) + 0.09 * Math.sin(x / tree * 0.61 + 2 * drift));
   const body = (v: number) => mixs(mixs(base, deep, 0.42 * (1 - v)), air, 0.4 * v * v);
-  type Growth = { x: number; y: number; v: number; fir: number; rock?: Outcrop };
+  type Growth = { x: number; y: number; v: number; fir: number; seed: number; rock?: Outcrop };
+  const seed = () => Math.floor(rnd() * 2 ** 31);
   const all: Growth[] = [], area = path.reduce((a, [x, y], i) => a + (i ? (x - path[i - 1]![0]) * (h - y) : 0), 0);
   const count = clamp(Math.round(area / (tree * tree * 0.36)), 12, 3200);
   for (let i = 0; i < count; i++) {
-    const x = w * rnd(), v = rnd() ** 1.1, top = heightAt(path, x);
-    // Fewer on the dark side, where they would hardly show.
-    if (rnd() > 0.35 + 1.3 * faces(x)) continue;
-    if (top < h - 1) all.push({ x, y: lerp(top, h, v) + tree * 0.3, v, fir: rnd() < 0.045 ? tree * (0.6 + 0.5 * rnd()) : 0 });
+    const x = w * rnd(), v = rnd() ** 1.1, top = heightAt(path, x), y = lerp(top, h, v) + tree * 0.3;
+    const keep = rnd(), fir = rnd() < 0.045 ? tree * (0.6 + 0.5 * rnd()) : 0, own = seed();
+    // Fewer on the dark side, where they would hardly show. Any that could reach the skyline, on a slope too, stay.
+    const crest = Math.max(top, heightAt(path, x - tree * 0.9), heightAt(path, x + tree * 0.9));
+    if (y - tree * 1.2 > crest && keep > 0.35 + 1.3 * faces(x)) continue;
+    if (top < h - 1) all.push({ x, y, v, fir, seed: own });
   }
-  for (const rock of rocks) all.push({ x: rock.x, y: rock.y, v: 1, fir: 0, rock });
+  for (const rock of rocks) all.push({ x: rock.x, y: rock.y, v: 1, fir: 0, seed: seed(), rock });
   // The crest row closes the skyline, a scalloped edge with no straight run in it.
-  for (let x = 0; x < w; x += tree * (0.34 + 0.5 * rnd())) if (heightAt(path, x) < h - tree * 0.12) all.push({ x, y: heightAt(path, x) + tree * 0.34, v: 0, fir: 0 });
+  for (let x = 0; x < w; x += tree * (0.34 + 0.5 * rnd())) if (heightAt(path, x) < h - tree * 0.12) all.push({ x, y: heightAt(path, x) + tree * 0.34, v: 0, fir: 0, seed: seed() });
   for (let x = tree * rnd(); x < w;) {
     for (let i = 1 + Math.floor(5 * rnd() ** 1.5); i > 0 && x < w; i--) {
-      if (heightAt(path, x) < h - 1) all.push({ x, y: heightAt(path, x) + tree * 0.24, v: 0, fir: tree * (0.52 + 0.74 * rnd() ** 1.5) });
+      if (heightAt(path, x) < h - 1) all.push({ x, y: heightAt(path, x) + tree * 0.24, v: 0, fir: tree * (0.52 + 0.74 * rnd() ** 1.5), seed: seed() });
       x += tree * (0.15 + 0.26 * rnd());
     }
     x += tree * (0.3 + 2.1 * rnd() ** 2);
@@ -408,8 +420,8 @@ function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree:
   all.sort((a, b) => a.y - b.y);
   c.save();
   c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  for (const { x, y, v, fir, rock } of all) {
-    const s = sun > x ? 1 : -1, f = faces(x) * (1 - 0.5 * v) * (0.45 + 0.75 * rnd());
+  for (const { x, y, v, fir, seed, rock } of all) {
+    const rnd = mulberry32(seed), s = sun > x ? 1 : -1, f = faces(x) * (1 - 0.5 * v) * (0.45 + 0.75 * rnd());
     if (rock) {
       c.save(); c.translate(x, y);
       crag(c, rnd, -rock.w / 2, rock.w / 2, (u) => rock.h * (0.72 + 0.28 * Math.sin(Math.PI * clamp(0.5 + u / rock.w * 0.8))), rock.step, s, rock.base, rock.lit, rock.deep);
@@ -421,12 +433,13 @@ function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree:
       firMark(p, rnd, x, foot, t, wide);
       c.fillStyle = lgrad(c, 0, foot - t, 0, foot, [[0, mixs(deep, base, 0.24)], [1, mixs(deep, body(v), 0.7)]]);
       c.fill(p);
-      if (f > 0.4 && t > 9) { c.save(); c.clip(p); c.fillStyle = css(mixs(base, lit, 0.7), 0.7 * f); c.translate(-s * wide * 0.12, t * 0.05); const cut = new Path2D(); cut.rect(-1e4, -1e4, 2e4, 2e4); cut.addPath(p); c.fill(cut, 'evenodd'); c.restore(); }
+      if (f > 0.4 && t > 9) { c.save(); onto(c, p); c.fillStyle = css(mixs(base, lit, 0.7), 0.7 * f); c.translate(-s * wide * 0.12, t * 0.05); const cut = new Path2D(); cut.rect(-1e4, -1e4, 2e4, 2e4); cut.addPath(p); c.fill(cut, 'evenodd'); c.restore(); }
       continue;
     }
-    const cw = tree * (0.62 + 0.9 * rnd() ** 1.6), ps = clump(rnd, x, y, cw, tree * (0.4 + 0.34 * rnd()));
+    const cw = tree * (0.62 + 0.9 * rnd() ** 1.6), ps = clump(rnd, x, y, cw, Math.min(y - 1, tree * (0.4 + 0.34 * rnd())));
+    if (!ps.length) continue;
     const low = body(clamp(v + 0.1)), shade = mixs(low, deep, 0.3 * (1 - v));
-    paintClump(c, ps, [s * 0.74, -0.66], 0.36, mixs(shade, lit, clamp(0.05 + 0.84 * (f - 0.17))), mixs(shade, lit, 0.2 * clamp(f - 0.1)));
+    paintClump(c, ps, [s * 0.74, -0.66], 0.36, mixs(shade, lit, clamp(0.05 + 0.84 * (f - 0.17))), mixs(shade, lit, 0.2 * clamp(f - 0.1)), v ? undefined : mixs(base, deep, 0.5));
   }
   c.restore();
 }
@@ -452,15 +465,15 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: RidgeOptions 
   if (!(w > 0 && h > 0) || (o.knots && o.knots.length < 2)) return;
   const k = R.c, rnd = mulberry32(o.seed ?? 11), base = o.base ?? k.hill, lit = o.lit ?? k.hillLit;
   const knots = o.knots ?? [[0, .48], [.12, .32], [.18, .45], [.33, .1], [.42, .42], [.47, .35], [.61, .69], [.68, .53], [.81, .83], [1, .54]];
-  const sun = (o.sun ?? 0.8) * w, tree = o.forest ?? 0, rock = clamp(o.rugged ?? 0), path = skyline(rnd, knots, w, h, sun, tree > 0);
+  const sun = (o.sun ?? 0.8) * w, tree = o.forest ?? 0, rock = clamp(o.rugged ?? 0), path = skyline(rnd, knots, w, h, tree > 0);
   const deep = mixs(base, k.leafNear, 0.34), air = mixs(base, k.haze, 0.5), mass = polyPath([...path, [w, h], [0, h]]);
   const top = Math.min(...path.map((p) => p[1]));
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
   c.fillStyle = lgrad(c, 0, top, 0, h, tree ? [[0, mixs(base, deep, 0.48)], [0.5, mixs(base, deep, 0.24)], [1, mixs(base, air, 0.4)]]
     : [[0, mixs(base, k.skyTop, 0.12)], [0.36, base], [1, air]]);
   c.fill(mass);
-  c.save(); c.clip(mass);
-  if (!tree) buttresses(c, rnd, path, h, sun, base, mixs(base, lit, lerp(0.8, 1, rock)), deep, rock);
+  c.save(); onto(c, mass);
+  if (!tree) buttresses(c, rnd, path, h, sun, mixs(base, lit, lerp(0.8, 1, rock)), deep, rock);
   c.restore();
   if (o.crest) { c.save(); o.crest(c, new GroundLine(path)); c.restore(); }
   if (tree) {
@@ -500,10 +513,11 @@ const beyond = (p: Path2D, dx: number, dy: number) => {
 };
 /**
  * One worn block standing on y = 0 from x0 to x1: a pale top plane, a body that darkens toward its foot, a plane turned
- * from the light, a crack or two, and the light itself along one edge and over the shoulder.
+ * from the light, a crack or two, and the light itself along one edge and over the shoulder. The block slopes to a side
+ * of its own. The light only picks which end goes dark.
  */
 function slab(c: C2, rnd: Rnd, x0: number, x1: number, h: number, side: number, base: string, lit: string, deep: string, round = 0.13) {
-  const w = x1 - x0, m = Math.min(w, h), u = (v: number) => (side > 0 ? x0 + v * w : x1 - v * w);
+  const w = x1 - x0, m = Math.min(w, h), own = rnd() < 0.5 ? 1 : -1, u = (v: number) => (own > 0 ? x0 + v * w : x1 - v * w);
   const tilt = 0.16 * (rnd() - 0.4), step = 0.2 + 0.16 * rnd();
   const p = worn([
     [u(-0.05), h * 0.02], [u(0.02 + 0.05 * rnd()), -h * (0.6 + 0.14 * rnd())], [u(step * 0.7), -h * (0.85 + 0.06 * rnd() - tilt)], [u(step + 0.1), -h * (0.98 - tilt)],
@@ -511,12 +525,15 @@ function slab(c: C2, rnd: Rnd, x0: number, x1: number, h: number, side: number, 
   ], m * round);
   c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, lit, 0.1)], [0.34, base], [1, mixs(base, deep, 0.4)]]);
   c.fill(p);
-  c.save(); c.clip(p);
+  c.save(); onto(c, p);
   const lip = 0.8 + 0.05 * rnd();
   c.fillStyle = mixs(base, lit, 0.2);
   c.fill(polyPath([[u(step * 0.6), -h * 1.2], [u(1.1), -h * 1.2], [u(1), -h * (lip - 0.04)], [u(0.74 + 0.1 * rnd()), -h * (lip + 0.05)], [u(step + 0.2), -h * (lip + 0.02)], [u(step), -h * (lip + 0.09 - tilt)]]));
   c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, css(deep, 0.42)], [0.7, css(deep, 0.3)], [1, css(deep, 0.16)]]);
-  c.fill(polyPath([[u(-0.1), -h * 1.2], [u(step), -h * 1.2], [u(step + 0.06), -h * (lip + 0.02)], [u(step + 0.16 + 0.1 * rnd()), -h * 0.56], [u(step - 0.02), -h * (0.36 + 0.1 * rnd())], [u(step + 0.1), 2], [u(-0.1), 2]]));
+  const bend = 0.1 * rnd(), knee = 0.36 + 0.1 * rnd();
+  c.fill(polyPath(own === side
+    ? [[u(-0.1), -h * 1.2], [u(step), -h * 1.2], [u(step + 0.06), -h * (lip + 0.02)], [u(step + 0.16 + bend), -h * 0.56], [u(step - 0.02), -h * knee], [u(step + 0.1), 2], [u(-0.1), 2]]
+    : [[u(1.1), -h * 1.2], [u(0.88), -h * 1.2], [u(0.8), -h * (lip + 0.02)], [u(0.68 - bend), -h * 0.56], [u(0.84), -h * knee], [u(0.74), 2], [u(1.1), 2]]));
   const cracks = w > h * 1.2 ? 2 : 1;
   for (let i = 0; i < cracks; i++) {
     const v = 0.38 + (0.44 * (i + 0.2 + 0.6 * rnd())) / cracks, a = -h * (0.94 - 0.3 * rnd()), l = h * (0.26 + 0.4 * rnd()), t = Math.min(0.05, (0.028 * h) / w) * (0.6 + rnd()), d = -0.09 * rnd() * (h / w);
@@ -552,6 +569,7 @@ export function paintRock(c: C2, R: Rig, w: number, h: number, o: RockOptions = 
   const side = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1, round = lerp(0.07, 0.3, clamp(o.round ?? 0.4)), left = rnd() < 0.5 ? 1 : -1;
   const block = (a: number, b: number, t: number) => { const u = (v: number) => left * (v - 0.5) * w * 0.92; slab(c, rnd, Math.min(u(a), u(b)), Math.max(u(a), u(b)), h * t, side, base, lit, deep, round); };
   c.save();
+  c.beginPath(); c.rect(-w / 2, -h * 1.1, w, h * 1.1); c.clip(); // a level foot, for a shelf or a deck
   if (w > h * 0.9) {
     const split = 0.54 + 0.14 * rnd();
     block(0, split + 0.12, 0.97);
@@ -559,6 +577,59 @@ export function paintRock(c: C2, R: Rig, w: number, h: number, o: RockOptions = 
     block(split + 0.06, 1, 0.3 + 0.2 * rnd());
   } else block(0, 1, 0.98);
   c.restore();
+}
+/**
+ * A boulder half sunk in open ground (04): a low dome of worn planes with the light broken along its crest and down one
+ * flank, the rest a single cool shade with a plane or two in it. Origin at bottom centre. `ground` drifts over its foot.
+ */
+export function paintStone(c: C2, R: Rig, w: number, h: number, o: RockOptions & { ground?: string } = {}) {
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c, rnd = mulberry32(o.seed ?? 1), base = o.base ?? k.rock, lit = o.lit ?? k.regolith, deep = mixs(base, k.leafNear, 0.5);
+  const side = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1, r = w / 2, P = (x: number, y: number): Pt => [side * x * r, -y * h];
+  // Its outline leans to a side of its own. `peak` is where the crest is, seen from the light's side.
+  const own = rnd() < 0.5 ? 1 : -1, D = (x: number, y: number): Pt => [own * x * r, -y * h];
+  const n = 6 + Math.floor(3 * rnd()), top = -0.24 + 0.34 * rnd(), peak = top * own * side, squat = 0.62 + 0.22 * rnd();
+  const dome: Pt[] = [D(-1, -0.02)];
+  for (let i = 1; i < n; i++) {
+    const a = Math.PI * (1 - (i + 0.44 * (rnd() - 0.5)) / n), up = Math.sin(a) ** squat;
+    dome.push(D(Math.cos(a) * (0.95 + 0.08 * rnd()) + top * 0.3 * up, up * (0.86 + 0.14 * rnd())));
+  }
+  dome.push(D(1, -0.02));
+  const p = worn(dome, Math.min(w, h) * lerp(0.05, 0.2, clamp(o.round ?? 0.4)));
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, lit], [0.5, mixs(base, lit, 0.72)], [1, mixs(base, lit, 0.5)]]);
+  c.fill(p);
+  c.save(); onto(c, p);
+  // Dents in the lit flank.
+  for (let i = 0; i < (w > 26 ? 3 : 1); i++) {
+    const x = peak + 0.24 + 0.5 * rnd(), y = 0.2 + 0.56 * rnd() * (1 - x * 0.5), a = 0.07 + 0.11 * rnd(), b = 0.08 + 0.14 * rnd();
+    c.fillStyle = mixs(base, lit, 0.26 + 0.2 * rnd());
+    c.fill(worn([P(x - a, y), P(x - a * 0.2, y + b), P(x + a, y + b * 0.4), P(x + a * 0.7, y - b * 0.5), P(x - a * 0.4, y - b * 0.8)], a * r * 0.4));
+  }
+  // The shade side, its edge stepping down from the crest in two or three unequal folds.
+  const fold: Pt[] = [P(peak - 0.3, 1.3), P(peak + 0.02, 1.02)];
+  let x = peak + 0.02, y = 0.94;
+  while (y > 0.1) {
+    const dx = 0.06 + 0.2 * rnd(), dy = 0.12 + 0.2 * rnd();
+    fold.push(P(x + dx, y - dy * 0.3), P(x + dx * (0.2 + 0.5 * rnd()), y - dy));
+    x += dx * 0.75; y -= dy;
+  }
+  fold.push(P(x + 0.1, -0.1), P(-1.3, -0.1), P(-1.3, 1.3));
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, deep, 0.1)], [1, mixs(base, deep, 0.55)]]);
+  c.fill(polyPath(fold));
+  if (w > 18) {
+    const q = -0.62 + 0.3 * rnd();
+    c.fillStyle = css(mixs(base, lit, 0.24), 0.8);
+    c.fill(worn([P(peak - 0.02, 1.02), P(peak + 0.1, 0.62), P(peak - 0.02 + 0.16 * rnd(), 0.3), P(q + 0.2, 0.16), P(q, 0.5), P(q + 0.16, 0.9)], r * 0.05));
+  }
+  c.restore();
+  if (o.ground) {
+    // Dust has drifted against the foot, unevenly.
+    c.fillStyle = o.ground;
+    const drift: Pt[] = [[-r * 1.12, h * 0.05]];
+    for (let i = 0; i <= 6; i++) drift.push([r * (i / 3 - 1) * 1.02, -h * (0.02 + (i % 2 ? 0.1 : 0.02) * rnd())]);
+    drift.push([r * 1.12, h * 0.05]);
+    c.fill(worn(drift, h * 0.05));
+  }
 }
 /** A boulder in the grass or at the water's edge, worn round. Origin at bottom centre. */
 export function paintBoulder(c: C2, R: Rig, w: number, h: number, o: Omit<RockOptions, 'round'> = {}) {
@@ -603,7 +674,7 @@ function spruce(c: C2, rnd: Rnd, x: number, foot: number, t: number, w: number, 
     p.closePath();
     c.fillStyle = lgrad(c, cx, 0, X(1), 0, [[0, mixs(deep, base, 0.4)], [0.45, mixs(deep, base, 0.8)], [1, lit ? sunny : base]]);
     c.fill(p);
-    c.save(); c.clip(p);
+    c.save(); onto(c, p);
     c.fillStyle = lgrad(c, 0, Y(-0.6), 0, Y(0.16), [[0, css(deep, 0.72)], [1, css(deep, 0)]]);
     c.fillRect(Math.min(cx - s * w * 0.03, X(1.1)), Y(-1.3), Math.abs(X(1.1) - cx) + w * 0.03, d * 1.5);
     if (lit) {
@@ -624,7 +695,7 @@ function spruce(c: C2, rnd: Rnd, x: number, foot: number, t: number, w: number, 
   p.closePath();
   c.fillStyle = lgrad(c, hx - side * r1, 0, hx + side * r1, 0, [[0, mixs(deep, base, 0.6)], [0.5, base], [1, mixs(base, rim, 0.3 * glow)]]);
   c.fill(p);
-  if (glow > 0) { c.save(); c.clip(p); c.fillStyle = css(rim, 0.85 * glow); c.fill(beyond(p, -side * e * 0.9, e * 0.5), 'evenodd'); c.restore(); }
+  if (glow > 0) { c.save(); onto(c, p); c.fillStyle = css(rim, 0.85 * glow); c.fill(beyond(p, -side * e * 0.9, e * 0.5), 'evenodd'); c.restore(); }
 }
 export interface PineOptions {
   base: string; lit: string; seed?: number;
@@ -695,19 +766,20 @@ function foliage(c: C2, rnd: Rnd, r: number, L: Pt, shade: string, body: string,
   }
   for (let i = 0; i < 4; i++) { const q = 0.2 + 0.12 * rnd(); all.push({ x: (i / 1.5 - 1) * 0.66 + 0.16 * (rnd() - 0.5), y: -q * 0.72, q }); }
   c.save(); c.scale(r, r);
-  const p = new Path2D(), mid = new Path2D(), sun = new Path2D();
+  // Where the light falls has draws of its own, so turning it leaves every leaf in place.
+  const p = new Path2D(), mid = new Path2D(), sun = new Path2D(), glint = mulberry32(Math.floor(rnd() * 2 ** 31));
   for (const { x, y, q } of all) {
     leafy(p, rnd, x, y, q * 1.08, Math.min(q, -y + 0.04), Math.round(9 + 9 * q));
     // How far this mass faces the light, from its place in the crown.
-    const f = x * L[0] + (y + 0.5) * L[1] * 1.15 + 0.3 * (rnd() - 0.5);
-    leafy(mid, rnd, x + L[0] * q * 0.3, y + L[1] * q * 0.32, q * 0.92, q * 0.86, 11);
+    const f = x * L[0] + (y + 0.5) * L[1] * 1.15 + 0.3 * (glint() - 0.5);
+    leafy(mid, glint, x + L[0] * q * 0.3, y + L[1] * q * 0.32, q * 0.92, q * 0.86, 11);
     if (f > 0.02) {
       const k = 0.44 + 0.46 * clamp(f * 1.4);
-      leafy(sun, rnd, x + L[0] * q * (1.12 - k * 0.72), y + L[1] * q * (1.1 - k * 0.7), q * k, q * k * 0.8, 9);
+      leafy(sun, glint, x + L[0] * q * (1.12 - k * 0.72), y + L[1] * q * (1.1 - k * 0.7), q * k, q * k * 0.8, 9);
     }
   }
   c.fillStyle = shade; c.fill(p);
-  c.save(); c.clip(p);
+  c.save(); onto(c, p);
   mid.moveTo(0.6, -0.4); mid.ellipse(0, -0.4, 0.6, 0.36, 0, 0, TAU);
   c.fillStyle = lgrad(c, 0, -1, 0, 0, [[0, body], [0.5, mixs(body, shade, 0.3)], [1, shade]]); c.fill(mid);
   c.fillStyle = lgrad(c, 0, -1.05, 0, -0.1, [[0, lit], [1, mixs(lit, body, 0.7)]]); c.fill(sun);
@@ -719,6 +791,24 @@ export function paintCrown(c: C2, R: Rig, radius: number, o: { seed?: number; ba
   if (!(radius > 0)) return;
   const base = o.base ?? R.c.plant, lit = o.lit ?? R.c.plantLit;
   foliage(c, mulberry32(o.seed ?? 29), radius, skyward(R, o.light), mixs(base, R.c.leafNear, 0.46), mixs(base, lit, 0.1), mixs(base, lit, 0.72));
+}
+
+/** Body and light for one plant of a group in a lit city: `u` 0 a deep teal … 1 olive. Spread it over a bed so that it
+ * reads as many plants. Pass the result to paintCrown. */
+export function planting(R: Rig, u: number) {
+  const k = R.c, cool = mixs(k.leafTealLit, k.leafTeal, 0.42);
+  return { base: mixs(cool, mixs(k.plant, k.leafTealLit, 0.15), u), lit: mixs(mixs(k.leafTealLit, k.plantLit, 0.4), k.plantLit, u) };
+}
+/** Places for a row of plants across -r..r, about `pitch` apart: bunched here and open there, never evenly spaced. */
+export function planted(rnd: Rnd, r: number, pitch: number): number[] {
+  const at: number[] = [];
+  if (!(pitch > 0)) return at;
+  for (let x = -r + pitch * 0.4 * rnd(); x < r && at.length < 400;) {
+    at.push(x);
+    x += pitch * (rnd() < 0.2 ? 1.3 + 0.9 * rnd() : 0.34 + 0.62 * rnd());
+  }
+  // The outer ones last, so a bank steps down at both ends.
+  return at.sort((a, b) => Math.abs(a) - Math.abs(b));
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -809,7 +899,7 @@ export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = 
  * down in one flat deep tone, drawn out, its edges broken by the ripples into level strokes that widen toward us. `tall`: how much of h the art really fills. The
  * image is gone by there, so its tips never end as loose specks.
  */
-function mirror(c: C2, rnd: Rnd, art: CanvasImageSource & { width: number; height: number }, w: number, h: number, depth: number, tone: string, sky: string, alpha: number, tall: number) {
+function mirror(c: C2, rnd: Rnd, art: CanvasImageSource & { width: number; height: number }, w: number, depth: number, tone: string, sky: string, alpha: number, tall: number) {
   sheetOver(c, -w * 0.54, 0, w * 1.08, depth, (g, s) => {
     const rows = Math.max(1, Math.ceil(depth * s)), foot = art.height;
     // Bands of a few texels, each shifted as a whole: a row of its own for every texel turns into static.
@@ -884,7 +974,7 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: IslandOption
   if (w > h * 2.4) { const v = 0.3 + 0.2 * rnd(), rw = Math.min(w * 0.17, h * 0.9); rocks.push({ x: X(v), y: h, w: rw, h: Math.min(rise(v) * 0.6, h * 0.2), step: rw * 0.34, ...stone }); }
   woods(g, rnd, path, w, h, tree, side > 0 ? w * 4 : -w * 3, base, lit, deep, mixs(base, deep, 0.5), rocks, (x) => 0.04 + 0.7 * clamp(side > 0 ? x / w : 1 - x / w) ** 1.4);
   // A pale line where the land meets the water.
-  if (reach > 0) mirror(c, rnd, cv, w, h, h * reach, mixs(mixs(k.water, k.leafNear, 0.5), base, 0.26), mixs(k.water, k.haze, 0.46), 0.84, clamp((H + tree * 1.1) / h, 0.3, 1));
+  if (reach > 0) mirror(c, rnd, cv, w, h * reach, mixs(mixs(k.water, k.leafNear, 0.5), base, 0.26), mixs(k.water, k.haze, 0.46), 0.84, clamp((H + tree * 1.1) / h, 0.3, 1));
   c.drawImage(cv, -w / 2, -h, w, h);
   cv.width = cv.height = 1;
   c.save(); c.translate(-w / 2, 0);

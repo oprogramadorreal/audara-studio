@@ -2,6 +2,7 @@
 // with parallax depth, the act's Look (palette, key light, haze, post), and an immediate-mode draw API that
 // batches on the GPU in call order. See index.ts for the guide.
 import * as THREE from 'three';
+import { earthMap } from './earth';
 import { planetFrame } from './globe';
 export { planetFrame, surfacePoint, surfaceView } from './globe';
 import type { SceneCtx } from '../engine/scene';
@@ -187,6 +188,9 @@ export interface PlanetOpts extends DrawOpts {
   surface?: PlanetSurface;
 }
 export interface PlanetSurface {
+  /** 'earth' draws the real continents, deserts and ice in place of random ones. Then `spin` is the longitude at the
+   * centre of the disc and `tilt` its latitude, in radians (−0.35 and 0.7 show the North Atlantic). */
+  map?: 'earth';
   land?: Col; land2?: Col; ocean?: Col; cloud?: Col; cloudShade?: Col; city?: Col;
   /** the sea level in noise units (−0.2 mostly land … 0.2 mostly sea; default 0.05), the continents' size (1.6) */
   level?: number; scale?: number;
@@ -200,7 +204,7 @@ export interface PlanetSurface {
    * the number of meridians (default 20). Land and ocean replace
    * the terrain, city and cloud passes at this size. */
   grid?: Col; meridians?: number;
-  /** the sun's glint on the oceans (default 1) */
+  /** the sun's glint on the oceans (default 1, 0.3 on the Earth) */
   glint?: number;
   /** close to the ground (they fade out by themselves as the planet shrinks on screen): fields on a lattice of
    * `fields` cells per radius with roads on some borders, a river; `field` the third field colour (default the
@@ -1330,13 +1334,15 @@ export class Stage implements ArtOwner {
     if (sf?.grid) set3('gridInk', lin(sf.grid));
     if (sf) {
       const mt = l.mat, cs = sf.cityScale ?? 60;
-      u.surfK!.value = 1; u.landLevel!.value = sf.level ?? 0.05; u.surfScale!.value = sf.scale ?? 1.6;
+      const drawn = sf.map === 'earth';
+      u.mapK!.value = drawn ? 1 : 0; u.map!.value = drawn ? earthMap() : null;
+      u.surfK!.value = 1; u.landLevel!.value = sf.level ?? (drawn ? 0 : 0.05); u.surfScale!.value = sf.scale ?? 1.6;
       u.cloudK!.value = sf.clouds ?? 0.8; u.cloudScale!.value = sf.cloudScale ?? 2.2;
       u.cityK!.value = sf.cities ?? 0; u.cityScale!.value = cs; u.pxCell!.value = R / cs; // logical px per lattice cell
       set3('cLand', hzc(lin(sf.land ?? mt.land))); set3('cLand2', hzc(lin(sf.land2 ?? mt.foliageDeep))); set3('cOcean', hzc(lin(sf.ocean ?? mt.water)));
       set3('cCloud', hzc(lin(sf.cloud ?? mt.cloud))); set3('cCloudSh', hzc(lin(sf.cloudShade ?? mt.cloudShade))); set3('cCity', lin(sf.city ?? mt.city));
       const hp = sf.hot ?? [0, 0, 1]; set3('hotDir', [hp[0], hp[1], hp[2]]); u.hotK!.value = sf.hotK ?? 0; u.hotR2inv!.value = 1 / Math.max(1e-4, (sf.hotR ?? 0.05) ** 2);
-      u.glintK!.value = sf.glint ?? 1;
+      u.glintK!.value = sf.glint ?? (drawn ? 0.3 : 1);
       const fs = sf.fields ?? 0, cellPx = fs > 0 ? R / fs : 0;
       u.fieldK!.value = fs > 0 ? smootherstep(30, 110, cellPx) : 0; u.fieldScale!.value = fs || 1; u.roadW!.value = cellPx > 0 ? Math.min(0.08, 1.3 / cellPx) : 0;
       const rw = (0.012 * R) / 38; // the river's width in px at this size

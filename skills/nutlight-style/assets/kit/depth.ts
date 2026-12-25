@@ -92,7 +92,13 @@ function paper(a: Art, soft: boolean) {
         '#include <map_fragment>',
         `
       vec4 ink = texture2D(map, vMapUv);
-      diffuseColor *= sRGBTransferEOTF(vec4(ink.rgb / max(ink.a,0.001),ink.a));`
+      vec3 dye = ink.rgb / max(ink.a, 0.001);
+      if (ink.a < 0.3) {
+        // Nearly clear paint: take its colour from a few texels round, as the sprites do (stage-gl.ts).
+        vec4 wide = textureGrad(map, vMapUv, dFdx(vMapUv) * 5.0, dFdy(vMapUv) * 5.0);
+        dye = mix(wide.rgb / max(wide.a, 0.001), dye, smoothstep(0.1, 0.3, ink.a));
+      }
+      diffuseColor *= sRGBTransferEOTF(vec4(dye, ink.a));`
       );
     };
   return m;

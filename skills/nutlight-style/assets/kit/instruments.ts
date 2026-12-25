@@ -1,7 +1,7 @@
 // Round machinery and transparent instruments. Painters use a local origin
 // at the centre of the working surface. Live geometry stays in stage units.
 import { polyPath, rr, type Pt } from './art';
-import { reflectedBars, type Reflections } from './finish';
+import { pool, reflectedBars, type Reflections } from './finish';
 import { css, mixs } from './color';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
@@ -363,31 +363,31 @@ export function paintChip(c: C2, R: Rig, size: number,
           c.fillStyle = glint; c.fill(ell(x-.01,y-.016,.027,.015));
           c.fillStyle = front; c.fillRect(x-.023,y,.046,.014);
         }
-      } else {
-        if (o.brass && depth>.05 && i%2) {
-          c.fillStyle = lgrad(c,0,0,1,.04,[[0,glint],[.13,light],[.41,mixs(k.metal,light,.49)],
-            [.63,glint],[.67,light],[.86,k.windowWarm],[1,glint]]);
-          c.fillRect(0,.03,1,.9);
-        }
-        c.fillStyle = css(k.ink,o.brass && i%2 ? .34 : .51); c.fillRect(.043,.22,.914,.53);
-        for (let j=0;j<6;j++) {
-          const u = .057 + j*.156;
-          c.fillStyle = edge; c.fillRect(u,.19,.09,.12);
-          c.fillStyle = css(glint,.65); c.fillRect(u,.77,.114,.061);
-        }
-      }
-      if (core || depth > .05) {
-        const n = core ? 8 : 23, h = core ? .024 : .31, w = core ? .024 : .017;
-        for (let j = 0; j < n; j++) {
-          const u = core ? .16 + (j+.5)*.66/n : .06 + (j+.5)*.88/n;
+        for (let j = 0; j < 8; j++) {
+          const u = .16 + (j+.5)*.66/8;
           c.fillStyle = j % 3 ? light : glint;
-          c.fillRect(u, core ? .07 : .38, core ? w : w*(j%4===1?1.72:.68), h);
-          if (core) {
-            c.fillRect(u, .9, w, h);
-            c.fillRect(.073, u, w, h);
-            c.fillRect(.9, u, w, h);
-          }
+          c.fillRect(u, .07, .024, .024); c.fillRect(u, .9, .024, .024);
+          c.fillRect(.073, u, .024, .024); c.fillRect(.9, u, .024, .024);
         }
+      } else if (depth > .05) {
+        // A plain thick side. Its edges catch the light, a groove runs along it and a few contacts sit in the groove.
+        const bright = i % 2 === 1;
+        c.fillStyle = lgrad(c, 0, 0, 1, 0, bright
+          ? [[0, mixs(front, light, .62)], [.09, mixs(front, light, .2)], [.34, mixs(front, k.metalLit, .2)], [.38, front], [.8, front], [1, mixs(front, light, .34)]]
+          : [[0, mixs(front, k.rackGroove, .5)], [.52, front], [.56, mixs(front, k.metalLit, .13)], [.9, mixs(front, k.metalLit, .13)], [1, mixs(front, light, .5)]]);
+        c.fillRect(0, 0, 1, 1);
+        c.fillStyle = css(k.ink, .5); c.fillRect(.06, .4, .88, .2);
+        c.fillStyle = css(k.metalLit, .3); c.fillRect(.06, .59, .88, .05);
+        for (const [u, n] of [[.13, 3], [.47, 2], [.76, 4]] as const) for (let j = 0; j < n; j++) {
+          c.fillStyle = j ? css(light, .86) : glint;
+          c.fillRect(u + j * .031, .43, j ? .015 : .021, .14);
+        }
+        c.fillStyle = light; c.fillRect(0, .9, 1, .1);
+        c.fillStyle = glint; c.fillRect(0, 0, 1, .1);
+        c.fillStyle = css(light, .34); c.fillRect(0, .1, 1, .12);
+      } else {
+        c.fillStyle = css(k.ink, .4); c.fillRect(.05, .3, .9, .4);
+        c.fillStyle = light; c.fillRect(0, 0, 1, .16);
       }
       c.restore();
     }
@@ -396,11 +396,19 @@ export function paintChip(c: C2, R: Rig, size: number,
     c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
   };
   const depth = o.core ? .866 : o.brass ? .087 : .067;
-  c.lineWidth = size * .009;
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 20; i++) {
-    const q = edge(j, (i - 9.5) / 22, .48);
-    c.strokeStyle = i % 3 ? light : glint;
-    c.beginPath(); c.moveTo(...p(...q, depth - .033)); c.lineTo(...p(...q, depth + .042)); c.stroke();
+  c.lineJoin = 'round';
+  // Gold pins stand on the hidden face, tall over the middle and thinning out before the corners.
+  const pinShade = mixs(light, k.rackGroove, .5), pin = size * .0135;
+  const pins: [x: number, y: number, h: number, bright: boolean][] = [];
+  for (let j = 0; j < 4; j++) for (const [r, n] of [[.47, 21], [.37, 15]] as const) for (let i = 0; i < n; i++) {
+    const q = edge(j, ((i + .5) / n - .5) * 2 * r * .96, r), [x, y] = p(...q, depth);
+    const g = hash(i + 37 * j, n), tall = Math.exp(-((x / size / .3) ** 2));
+    if (g < .2 + .5 * (1 - tall)) continue;
+    pins.push([x, y, size * (.018 + .062 * tall * (.55 + .45 * hash(n + j, i))), i % 3 === 0]);
+  }
+  for (const [x, y, high, bright] of o.core ? [] : pins.sort((a, b) => b[1] - a[1])) {
+    c.fillStyle = lgrad(c, x - pin / 2, 0, x + pin / 2, 0, [[0, pinShade], [.4, light], [.62, bright ? glint : light], [1, pinShade]]);
+    c.fill(rr(x - pin / 2, y - high * .4, pin, high * 1.4, pin * .4));
   }
   slab(.5, 0, depth, k.metal, o.core);
   c.lineWidth = size * .004;
@@ -425,6 +433,13 @@ export function paintChip(c: C2, R: Rig, size: number,
       cell(u-.04,.347,.078,.009,light);
     }
     cell(u-.033,.414,.028,.026,glint);
+  }
+  // The socket glows, and the traces near it with it.
+  if (!o.core) {
+    c.save();
+    c.clip(polyPath([p(-.5, -.5), p(.5, -.5), p(.5, .5), p(-.5, .5)]));
+    pool(c, 0, 0, size * .56, size * .56 * Math.max(.16, Math.abs(pitch)), light, .5);
+    c.restore();
   }
   slab(.216, -.045, .045, k.device);
   slab(.15, -.06, .015, o.brass ? mixs(k.module, k.slot, .52) : mixs(light, k.paper, .44));

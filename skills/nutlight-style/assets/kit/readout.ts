@@ -658,6 +658,7 @@ export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: numbe
       warm: k.paper,
       atmosphere: color,
       surface: {
+        map: 'earth',
         ocean: mixs(k.moduleTop, color, 0.27),
         land: mixs(k.paper, color, 0.66),
         grid: k.paper,
@@ -665,8 +666,6 @@ export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: numbe
         tilt: 0.15,
         roll: 0.13,
         meridians: 18,
-        scale: 0.92,
-        level: 0.022,
       },
       light: [-0.45, -0.49, 0.51],
       seed: o.seed ?? 3,

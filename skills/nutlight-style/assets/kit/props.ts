@@ -46,16 +46,6 @@ function keepAlpha(c: C2) {
   if (c.globalCompositeOperation === 'source-over') c.globalCompositeOperation = 'source-atop';
 }
 
-/** Fill `col` over the part of a shape that the same shape moved by (dx, dy) leaves uncovered: a rim along every edge
- * that faces (−dx, −dy), crisp on both sides. The shape comes as its `parts` (each one a simple outline; they may
- * overlap one another: a tree's two flanks, a trunk and its limbs), so the rim follows their union. */
-function fillRim(c: C2, parts: readonly Path2D[], dx: number, dy: number, col: string | CanvasGradient) {
-  const all = new Path2D(), B = 1e5;
-  for (const p of parts) all.addPath(p);
-  c.save(); c.clip(all); c.translate(dx, dy);
-  for (const p of parts) { const cut = new Path2D(); cut.rect(-B, -B, 2 * B, 2 * B); cut.addPath(p); c.clip(cut, 'evenodd'); }
-  c.translate(-dx, -dy); c.fillStyle = col; c.fillRect(-B, -B, 2 * B, 2 * B); c.restore();
-}
 /** Add a leaf's outline to `p`: its stalk at (ox, oy), its tip `len` above; `tip` 0..1 rounds the tip and fills out
  * the upper half (0: the pointed leaf). */
 function leafInto(p: Pick<Path2D, 'moveTo' | 'bezierCurveTo' | 'closePath'>, len: number, wid: number, bow: number, ox = 0, oy = 0, tip = 0) {
@@ -429,7 +419,8 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
   const [lx, ly] = skyLight(R, o.light), side = o.wind ?? 1, bodyK = clamp(o.body ?? 0.56, 0.1, 0.8);
   const cool = mixs(base, mixs(k.plant, k.leafNear, .26), o.base ? .62 : .97);
   const deep = deepen(cool, 0.31), shade = mixs(base, lit, 0.13), dim = mixs(base, lit, 0.25), mid = mixs(base, lit, 0.4), tipC = mixs(base, lit, 0.74);
-  const ends = (x: number) => smootherstep(0, 1, clamp(Math.min(x, w - x) / (w * 0.11)));
+  // (a short clump needs a longer run down to the ground: over a tenth of its width the ends are two straight cuts)
+  const run = Math.max(w * 0.11, Math.min(w * 0.27, h * 0.95)), ends = (x: number) => smootherstep(0, 1, clamp(Math.min(x, w - x) / run));
   // the mounds: a round crown each, lower and narrower toward the strip's two ends
   const nm = Math.max(3, Math.round(n / 6)), mounds: { x: number; r: number; a: number }[] = [];
   for (let i = 0; i < nm; i++) {

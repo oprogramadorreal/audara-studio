@@ -64,7 +64,7 @@ function blocks() {
             [1, k.metal],
           ]);
           c.fillRect(0, 0, 184, 640);
-          N.enamel(c, R, [2, 2, 180, 636], N.mixs(k.wallLit, k.holo, 0.28), { trim: k.metalLit, rim: 7 });
+          N.enamel(c, R, [2, 2, 180, 636], N.litBy(k.metalLit, k.wallLit, 0.6), { trim: k.metalLit, rim: 7 });
           for (const x of [7, 177]) N.strip(c, x - 2, 51, 4, 538, k.paper, k.lampLight);
         },
       ],

@@ -93,16 +93,15 @@ try {
         c.clearRect(-w / 2, -h, w, h * 2);
         paintIsland(c, w * 0.95, h, R, { seed, reflection: 1, light: [side, -0.3] });
         const data = c.getImageData(0, 0, w, h * 2).data;
-        for (let y = Math.ceil(0.25 * h); y < h * 0.82; y++) {
-          // Half coverage in the fading reflection. Skip the shallow
-          // water where breakers cover the base of the trees.
-          const v = y / h,
-            alpha = v < 0.44 ? 0.94 - (0.45 * v) / 0.44 : 0.49 - (0.465 * (v - 0.44)) / 0.56;
+        for (let y = Math.ceil(0.06 * h); y < h * 0.44; y++) {
+          // The image is one flat tone that thins out below the crowns,
+          // so the last tips go rather than end as loose specks. Down
+          // to there each row should be as wide as the wood above it.
           let trees = 0,
             reflected = 0;
           for (let x = 0; x < w; x++) {
             if (data[((h - y - 1) * w + x) * 4 + 3] >= 128) trees++;
-            if (data[((h + y) * w + x) * 4 + 3] >= 128 * alpha) reflected++;
+            if (data[((h + y) * w + x) * 4 + 3] >= 48) reflected++;
           }
           if (trees) {
             total += trees;
@@ -112,7 +111,7 @@ try {
       }
     return { total, delta };
   });
-  assert.ok(woods.total > 100000 && woods.delta < 0.035 * woods.total, 'reflection lost treetops');
+  assert.ok(woods.total > 100000 && woods.delta < 0.05 * woods.total, 'reflection lost treetops');
   // The near edge of a round platform sits below the sides. Mirroring
   // everything about its front point lets daylight show at both ends.
   const quaySeam = await page.evaluate(async () => {

@@ -8,10 +8,10 @@ import { paintPlatform } from './instruments';
 import type { Rig } from './light';
 import { Path } from './motion';
 import { bakeAt, ell, lgrad } from './props';
-import { paintCrown, paintLake } from './nature';
-import { paintSpire } from './structures';
+import { paintCrown, paintLake, planting } from './nature';
 import type { Stage, SpriteOpts, DrawOpts } from './stage';
-import { paintHighrise, paintTerrace } from './vista';
+import { paintTower } from './towers';
+import { paintTerrace } from './vista';
 
 /** A path supplied in picture coordinates, at road level. The top is
  * foreshortened across curves and straights alike. The path stays usable
@@ -205,11 +205,8 @@ export function paintPromenade(
     } else {
       c.translate(0, -0.21);
       c.scale(0.81, 1.23);
-      paintCrown(c, R, 0.42, {
-        seed: Math.floor(rnd() * 941),
-        base: i % 3 ? k.leafMid : k.leafTeal,
-        lit: o.lit ?? (i % 4 ? k.plantLit : k.leafWarm),
-      });
+      const tone = planting(R, rnd());
+      paintCrown(c, R, 0.42, { seed: Math.floor(rnd() * 941), base: tone.base, lit: o.lit ?? tone.lit });
       c.strokeStyle = css(k.leafNear, 0.85);
       c.lineWidth = 0.035;
       c.beginPath();
@@ -254,18 +251,7 @@ export function paintDistrict(
   pool(c, 0, base + 0.75 * d, 1.25 * r, d * 2.46, k.lampLight, 0.55);
   band(c, 0, base, r, d, slab, k.deckLit, k.plant, k.lampLight);
   pool(c, centre, base, r * 0.85, d, k.lampLight, 0.54);
-  const glass = {
-    ...R,
-    c: {
-      ...k,
-      tower: mixs(k.tower, k.slot, 0.39),
-      towerEdge: mixs(k.slot, k.paper, 0.78),
-      towerHaze: mixs(k.metalLit, k.paper, 0.31),
-      towerSide: mixs(k.towerSide, k.deckLit, 0.22),
-      slot: mixs(k.slot, k.paper, 0.28),
-    },
-  };
-  pool(c, centre, base - 0.37 * h, r * 0.67, 0.79 * h, k.slot, 0.35);
+  pool(c, centre, base - 0.37 * h, r * 0.67, 0.79 * h, k.slot, 0.3);
   const far = o.far ?? 0.13;
   for (let j = 0; j < n; j++) {
     const x = ((2 * j + 1) / n - 1) * r + (rnd() - 0.5) * 0.4 * bw;
@@ -278,23 +264,25 @@ export function paintDistrict(
       c.translate(x, base);
       paintTerrace(c, R, bw1 * 0.44, height * 0.71, { floors: 3, seed: j + seed, pitch: 0.19 });
       c.restore();
-    } else if ((j + 2 * seed) % 4 === 1) {
-      paintSpire(c, R, x, base, bw1, height, far, { roof: 'needle' });
     } else
-      paintHighrise(c, j % 3 === 0 ? R : glass, x, base, bw1, height, {
+      paintTower(c, R, x, base, bw1, height, {
         seed: seed + j * 5,
         far,
-        uplight: j % 2 ? k.lampLight : k.slot,
+        sun: x < centre ? 1 : -1,
+        model: j % 4 === 0 ? 0.3 : j % 4 === 2 ? 1.35 : 1,
+        bay: j % 4 === 1 ? 'cool' : false,
+        glow: 1,
       });
   }
+  // One landmark, told from the rest by its height and the light up its side.
   const tower = Math.min(w * 0.32, bw * 1.26, h * 0.33);
-  const panelled = seed % 3 === 0;
-  paintHighrise(c, panelled ? R : glass, centre, base, tower, h, {
+  paintTower(c, R, centre, base, tower, h, {
+    kind: (['peak', 'setback', 'lantern'] as const)[seed % 3],
+    seed: 6 * seed,
     far: far * 0.35,
-    crown: true,
-    seed: 6 * seed + (panelled ? 4 : 2),
-    lantern: seed % 4 !== 0,
-    uplight: seed % 3 === 1 ? k.lampLight : k.slot,
+    model: 0.7,
+    bay: 'cool',
+    glow: 1,
   });
   for (let i = 0; i < 1.84 * n; i++) {
     const x = (1.79 * rnd() - 0.89) * r;
@@ -305,7 +293,7 @@ export function paintDistrict(
     c.fill(ell(x, base, 0.066 * bw, 0.11 * d));
   }
   pool(c, centre, base, tower * 1.39, 0.16 * h, k.lampLight, 0.85);
-  pool(c, centre - 0.1 * tower, base - h, 6, 6, k.paper, 0.72);
+  pool(c, centre, base - h, 6, 6, k.paper, 0.72);
   for (let i = 0; i < 1.42 * n + 5; i++) {
     const q = rnd() * Math.PI,
       x = r * 0.91 * Math.cos(q),
@@ -317,15 +305,11 @@ export function paintDistrict(
     c.fillStyle = k.leafNear;
     c.fillRect(-1, -height * 0.68, 2, height * 0.68);
     c.translate(0, -height * 0.23);
-    paintCrown(c, R, height * 0.57, {
-      seed: i + seed,
-      base: mixs(k.leafTeal, k.plant, 0.45),
-      lit: i % 3 ? k.plantLit : k.leafWarm,
-    });
+    paintCrown(c, R, height * 0.57, { seed: i + seed, ...planting(R, rnd()) });
     c.restore();
   }
   c.restore();
-  return [centre - 0.1 * tower, base - h];
+  return [centre, base - h];
 }
 
 /** Coordinates on the disc in radii, from -1 to 1. Right, toward
@@ -809,11 +793,7 @@ export class Diorama {
       const [x, y] = this.local([u, Math.sqrt(1 - u * u) * 1.109 + 0.082 * Math.sin(j * 11.08)]);
       c.translate(x, y);
       c.scale(s, s * 1.61);
-      paintCrown(c, R, 15 + 8 * Math.sin(4.157 * j), {
-        seed: j + seed,
-        base: k.leafMid,
-        lit: j % 3 ? k.plantLit : k.metalLit,
-      });
+      paintCrown(c, R, 15 + 8 * Math.sin(4.157 * j), { seed: seed + j, ...planting(R, 0.5 + 0.5 * Math.sin(2.7 * j)) });
       c.restore();
     }
   }

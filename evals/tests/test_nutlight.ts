@@ -45,8 +45,8 @@ export class Atlas {
   }
 }
 `);
-await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = null, paintTerrace = null');
-await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = null');
+await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintTerrace = null');
+await Bun.write(path.join(dir, 'kit/towers.ts'), 'export const paintTower = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx,look) {this.ctx = ctx;this.look = look;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, wavePaw, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
@@ -2011,11 +2011,17 @@ if (project) {
     const a = at[root];
     const target = (r: number) => [a[0] + face * (far ? -1 : 1) * .8 * r * o.scale, a[1] + .6 * r * o.scale];
     assert.throws(() => pin(actor, origin, pose, target(138), o, { joint, brace: false }), /missed/);
-    assert.throws(() => pin(actor, origin, pose, target(151), o, { joint }), /missed/);
+    // With the hips held, the shoulder alone can't cover this. The
+    // weight going over with the reach can, up to a limit of its own.
+    assert.throws(() => pin(actor, origin, pose, target(151), o, { joint, sway: false }), /missed/);
+    const leant = pin(actor, origin, pose, target(151), o, { joint });
+    close(dist(actor.joints(...origin, leant, o)[joint], target(151)), 0);
+    assert.ok(Math.abs(leant.dx - pose.dx) + Math.abs((leant.tilt ?? 0) - (pose.tilt ?? 0)) > .01, 'the body stayed behind');
+    assert.throws(() => pin(actor, origin, pose, target(230), o, { joint }), /missed/);
     let previous = at;
     for (let i = 0; i <= 240; i++) {
       const mark = target(119 + 20 * Math.sin(Math.PI * i / 240));
-      const p = pin(actor, origin, pose, mark, o, { joint });
+      const p = pin(actor, origin, pose, mark, o, { joint, sway: false });
       const j = actor.joints(...origin, p, o), arm = armOf(j, far ? 'F' : 'N');
       close(dist(j[joint], mark), 0);
       close(arm.upper, 64 * o.scale);
@@ -2248,7 +2254,8 @@ if (project) {
       close(dist(j.gripF,prop.point(other)),0);
       const edge=prop.edge(chin.point,chin.normal);
       close(Math.hypot(...edge.normal),1);
-      const before=actor.faceGap(...origin,p,free.edge(chin.point),o);
+      // The weight goes over with the board. Measure from that chin.
+      const before=actor.faceGap(...origin,pose,free.edge(chin.point),o);
       const after=actor.faceGap(...origin,pose,edge,opts);
       assert.ok(after>=chin.gap*o.scale-1e-6);
       close(after-before,dist(prop.point(socket),middle));

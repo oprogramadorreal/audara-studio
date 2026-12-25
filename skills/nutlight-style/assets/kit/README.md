@@ -38,10 +38,7 @@ const R = N.rig('hub'), at: N.Pt = [294, 417];
 export default class Stack extends Scene {
   override handlesTransition = true;
   st = new N.Stage(this.ctx, R);              // first, so it owns the art below
-  hall = new N.Gallery(R, {
-    wall: 'lab', pitch: 537, stairs: 1, defocus: 2,
-    furnish: c => { c.translate(658, 0); N.paintWorkstation(c, R, 540, { plant: true }); }
-  });
+  hall = new N.Gallery(R, { wall: 'racks', pitch: 400, seed: 11 });
   tower = new N.Exhibit(R, { kind: 'stack', brass: true, span: 1.08, light: R.c.windowWarm, glass: R.c.holo });
   pip = new N.Squirrel(N.CAST.amber);
   dais = N.bakeAt(1740, 300, 870, 108, c =>

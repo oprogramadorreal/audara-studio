@@ -2,7 +2,7 @@
 // reflected light and the rim on the leaves all share the same sun.
 import { clamp, lerp, mulberry32 } from '../engine/util';
 import type { Rig } from './light';
-import { bake, pack, polyPath, type Art, type Illustration, type Pt } from './art';
+import { bake, pack, type Art, type Illustration, type Pt } from './art';
 import type { Stage } from './stage';
 import type { Squirrel, SqPose, SqDrawOpts } from './squirrel';
 import { css, mixs } from './color';

@@ -1,12 +1,12 @@
 // A receding ground plane for painted settings. Bake it once, then
 // place the painting at any depth. Positive y points toward the viewer.
-import { polyPath, rr, type Pt } from './art';
+import { polyPath, rr } from './art';
 import { css, mixs } from './color';
 import { pool, type C2 } from './finish';
 import type { Rig } from './light';
 import { ell, lgrad } from './props';
-import { paintRock } from './nature';
-import { mulberry32, clamp } from '../engine/util';
+import { paintStone, streakPath } from './nature';
+import { mulberry32, clamp, lerp, noise2 } from '../engine/util';
 
 /** Pebbles, dunes or broken stone on a low plain. Top left origin.
  * The larger pieces are replaced by the caller's painter when supplied,
@@ -51,34 +51,34 @@ export function paintScree(
     [1, mixs(base, lit, 0.28)],
   ]);
   c.fillRect(0, 0, w, h);
-  // Overlapping runs of low ridges. Break the bright edge before
-  // the next run so the flats between them stay legible.
-  for (let j = 0; j < 19; j++) {
-    const t = (j + 0.23 * rnd()) / 19,
-      y = t * h,
-      dy = (0.013 + t * 0.05) * h;
-    const dx = w * (0.012 + 0.037 * t),
-      top: Pt[] = [],
-      step: Pt[] = [];
-    for (let x = -dx; x < w + 2 * dx; x += dx) {
-      const point: Pt = [x, y + dy * (rnd() - 0.5)];
-      top.push(point);
-      if (rnd() < 0.7) step.push([x + 0.42 * dx, point[1] - 0.092 * dy]);
-      step.push([x, point[1] + dy * rnd() * 0.38]);
-    }
-    c.fillStyle = css(j % 3 === 2 ? base : lit, 0.13 + 0.27 * rnd());
-    c.fill(polyPath([...top, [w, y + dy], [0, y + dy]]));
-    c.fillStyle = css(lit, 0.51 * rnd());
-    c.fill(polyPath([...top, ...step.reverse()]));
+  // Long drifts of dust, pale over dark, flatter and closer together with distance. None of them crosses the whole
+  // plain, and wide stretches are left alone.
+  const drifts = Math.round(clamp((w / h) * 9, 14, 90));
+  for (let j = 0; j < drifts; j++) {
+    const t = ((j + rnd()) / drifts) ** 1.35,
+      wide = lerp(0.1, 0.42, rnd() ** 1.6) * Math.min(w, h * 7),
+      thick = h * lerp(0.008, 0.055, t) * (0.6 + 0.9 * rnd()),
+      dark = rnd() < 0.46;
+    c.save();
+    c.translate(rnd() * (w + wide) - wide, t * h);
+    c.fillStyle = css(dark ? mixs(base, rock, 0.24) : lit, dark ? 0.2 + 0.22 * rnd() : 0.2 + 0.36 * rnd());
+    c.fill(streakPath(rnd, wide, thick));
+    c.restore();
   }
-  const n = Math.round(Math.min(5300, (w * h) / 173));
+  // Grit, in patches. Each larger grain is lit on one side and throws a little shade to the other.
+  const n = Math.round(Math.min(4200, (w * h) / 210));
   for (let i = 0; i < n; i++) {
     const t = rnd(),
       x = rnd() * w,
       y = h * t;
-    const rx = (0.1 + 0.9 * t) * h * (0.001 + 0.026 * rnd() ** 3);
-    c.fillStyle = css(rnd() < 0.62 ? rock : lit, 0.12 + 0.64 * rnd());
-    c.fill(ell(x, y, rx * (i % 11 ? 1 : 4), 0.37 * rx));
+    if (noise2(x / (60 + 200 * t), y / (14 + 46 * t), seed) < 0.36) continue;
+    const r = (0.12 + 0.88 * t) * h * (0.0014 + 0.014 * rnd() ** 4);
+    c.fillStyle = css(rock, 0.24 + 0.5 * rnd());
+    c.fill(ell(x - side * r * 0.5, y, r * 1.5, r * 0.42));
+    if (r > 0.9) {
+      c.fillStyle = css(lit, 0.8);
+      c.fill(ell(x + side * r * 0.3, y - r * 0.3, r * 0.66, r * 0.36));
+    }
   }
   if (max > 0) {
     const ground = c,
@@ -96,8 +96,9 @@ export function paintScree(
       const t = (j + rnd()) / count,
         y = h * t,
         x = rnd() * w;
-      const a = max * (0.15 + 0.81 * t) * (0.07 + 0.93 * rnd() ** 3),
-        b = a * (0.21 + 0.32 * rnd());
+      // A few boulders, and many more stones than those.
+      const a = max * (0.15 + 0.81 * t) * (0.05 + 0.95 * rnd() ** 5),
+        b = a * (0.3 + 0.2 * rnd());
       const hue = rnd(),
         stretch = rnd();
       if (o.clear?.(x, y, a)) continue;
@@ -128,16 +129,19 @@ export function paintScree(
         );
       } else if (o.stone) o.stone(c, a, b, seed + j);
       else {
-        c.scale(side, 1);
-        paintRock(c, R, a, b, { seed: seed + j, base: mixs(rock, base, 0.46 * hue), lit, round: hue });
-        // Loose chips on the sunlit side. Keep the distribution
-        // inside the stone's width so a clear lane stays clear.
+        const soil = mixs(base, lit, lerp(0.8, 0.34, t)),
+          stone = mixs(rock, base, 0.42 + 0.3 * hue);
+        paintStone(c, R, a, b, { seed: seed + j, base: stone, lit: mixs(base, lit, 0.94), round: hue, ground: soil });
+        // Its own rubble gathers at the foot. It stays inside the stone's width so a clear lane stays clear.
         if (a > 22) {
-          for (const u of [-0.39, -0.22, 0.296, 0.44]) {
-            c.fillStyle = css(rock, 0.76);
-            c.fill(ell(a * u, 0, a * 0.057, b * 0.123));
-            c.fillStyle = lit;
-            c.fill(ell(a * (u + 0.023), -b * 0.036, a * 0.011, b * 0.062));
+          const chips = 2 + Math.floor(4 * hue);
+          for (let q = 0; q < chips; q++) {
+            const u = (((q * 0.618 + hue) % 1) - 0.5) * 0.92,
+              s = a * (0.05 + 0.08 * ((q * 0.37 + stretch) % 1));
+            c.save();
+            c.translate(a * u, b * (0.05 + 0.08 * ((q * 0.71 + hue) % 1)));
+            paintStone(c, R, s, s * 0.6, { seed: seed + j * 7 + q, base: stone, lit });
+            c.restore();
           }
         }
       }

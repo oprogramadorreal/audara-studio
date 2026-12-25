@@ -230,7 +230,10 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
     // Reflected light from the sky. Keep the dark markings in shade,
     // recovering the paper and the pale fur along with the back edge.
     float pale = smoothstep(.22,.63,lum);
-    c *= vec3(1.0) + sat(LR.w * mw) * (lc * .49 + pale * vec3(.72,.86,1.39));
+    c *= vec3(1.0) + sat(LR.w * mw) * (lc * .36 + pale * vec3(.72,.86,1.39));
+    // What would pass full brightness keeps its hue: orange fur goes to gold there, not to lemon.
+    float over = max(1.0, max(c.r, c.g));
+    c = mix(c / over, vec3(1.0, 0.86, 0.6), 0.4 * (1.0 - 1.0 / over));
   } else c = mix(c, toward, Aw);
   if (LR.z > 0.0) {
     float e1 = exp2(bias), e2 = exp2(bias + 2.5);
@@ -242,11 +245,20 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
     // than half a mix and gone by the skirt's inner side; half as much on a near-black surface, which takes a glint,
     // not a wash: a nose stays a nose)
     float edge = sat((a - a3) / max(a, 1e-3)), skirt = sat((a - b2) / max(a, 1e-3));
-    float F = LR.z * fall * fall * fall * k * facing;
-    float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * mix(0.5, 1.0, smoothstep(0.02, 0.12, lum));
-    // (its colour a step paler and brighter than the light's own: a lamp's edge on warm fur is pale gold, not the fur's
-    // orange again)
-    c = mix(c, (lc + (1.0 - lc) * (L.w < 0.0 ? .09 : .3)) * 1.15, Ar);
+    if (L.w < 0.0) {
+      // A low sun behind the subject. Its line is widest where the outline looks straight at the sun and is gone a
+      // quarter turn away, and it takes the light's own gold over the fur's colour, so it never reads as a white edge.
+      float turned = smoothstep(0.32, 0.95, facing);
+      float Ar = sat(edge * LR.z * fall * fall * k) * turned * mix(0.4, 1.0, smoothstep(0.02, 0.12, lum));
+      vec3 gold = lc * lc * mix(vec3(1.0), vec3(1.0, 0.92, 0.74), 0.6);
+      c = mix(c, max(c, mix(c, gold, 0.72) * 1.12), Ar);
+    } else {
+      float F = LR.z * fall * fall * fall * k * facing;
+      float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * mix(0.5, 1.0, smoothstep(0.02, 0.12, lum));
+      // (its colour a step paler and brighter than the light's own: a lamp's edge on warm fur is pale gold, not the
+      // fur's orange again)
+      c = mix(c, (lc + (1.0 - lc) * 0.3) * 1.15, Ar);
+    }
   }
   return c;
 }
@@ -272,7 +284,14 @@ void main() {
   float a2 = texture(tex, clamp(vUV + vRim, vBox.xy, vBox.zw), bias).a;
   float a = s.a;
   if (a < 0.0015) discard;
-  vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
+  vec3 ink = s.rgb / a;
+  if (srcMode == 0 && a < 0.3) {
+    // A browser dithers its gradients by one step of a byte. Where the paint is nearly clear that step is a large part
+    // of its colour, and dividing by the alpha turns it into a grid of dots. Take the colour from a few texels round.
+    vec4 wide = textureGrad(tex, vUV, gx * 5.0, gy * 5.0);
+    ink = mix(wide.rgb / max(wide.a, 0.0015), ink, smoothstep(0.1, 0.3, a));
+  }
+  vec3 c = srcMode == 0 ? toLinear(ink) : s.rgb;
   c *= vCol.rgb;
   if (vClip.w >= 0.0 && vRimC.r + vRimC.g + vRimC.b > 0.0) {
     // Nearly tangent light grazes the antialiased edge. Reject the
@@ -396,6 +415,9 @@ void main() {
     float k = vShape.y > 0.0 ? vShape.y : 4.0;
     float e = exp(-k);
     A = max(0.0, (exp(-k * r2) - e) / (1.0 - e));
+    // As a light thins its weaker channels go first: a lamp's yellow sinks to amber, a cyan to blue.
+    float top = max(max(c.r, c.g), max(c.b, 1e-4));
+    c = top * pow(max(c / top, vec3(0.0)), vec3(1.0 + 0.8 * (1.0 - A)));
   } else if (kind > 3.5 && kind < 4.5) {          // sparkle: a core and four rays
     vec2 q = vP / vH; float r2 = dot(q, q);
     float w = vShape.y > 0.0 ? vShape.y : 90.0;
@@ -645,6 +667,8 @@ export function planetPass() {
     uniform float surfK, landLevel, surfScale, cloudK, cloudScale, cityK, cityScale, hotK, hotR2inv, glintK, pxCell;
     uniform vec3 cLand, cLand2, cOcean, cCloud, cCloudSh, cCity, hotDir, glintH; uniform mat3 rotM;
     uniform float meridians; uniform vec3 gridInk;
+    // a drawn world instead of a random one: land, dry country and ice (earth.ts)
+    uniform sampler2D map; uniform float mapK;
     // close to the ground: fields (a patchwork on a fine lattice), roads on some of their borders, a river; the land
     // raised around the hot point (the launch site is on land), the town as pale specks by day. Fades from the CPU.
     uniform float fieldK, fieldScale, roadW, riverK, riverW, hotLand, speckK; uniform vec3 cField, cRoad, cSpeck;
@@ -725,11 +749,20 @@ export function planetPass() {
         if (surfK > 0.0) {
           vec3 q = rotM * n;
           vec3 dq = q - hotDir;
-          float h = fbm(q * surfScale + seed, 5) + hotLand * exp(-dot(dq, dq) * hotR2inv * 0.02);
           // Project a pixel onto the coast. A fixed height threshold
           // turned into steps on small globes, especially near the limb.
           float footprint = 1.0 / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
-          float shore = clamp(2.5 * abs(surfScale) * footprint, 0.012, 0.15);
+          float h, shore;
+          vec3 geo = vec3(0.0);
+          if (mapK > 0.0) {
+            geo = textureLod(map, vec2(atan(q.x, q.z) * 0.15915494 + 0.5, asin(clamp(q.y, -1.0, 1.0)) * 0.31830989 + 0.5), 0.0).rgb;
+            // The outline is drawn. Noise only gives it bays and headlands.
+            h = (geo.r - 0.5) * 0.9 + 0.3 * fbm(q * 11.0 + 3.0, 5);
+            shore = clamp(13.0 * footprint, 0.03, 0.3);
+          } else {
+            h = fbm(q * surfScale + seed, 5) + hotLand * exp(-dot(dq, dq) * hotR2inv * 0.02);
+            shore = clamp(2.5 * abs(surfScale) * footprint, 0.012, 0.15);
+          }
           float land = smoothstep(landLevel - shore, landLevel + shore, h);
           if (meridians > 0.0) {
             // A graticule fixed to the rotating drawing. Foreshorten
@@ -747,7 +780,10 @@ export function planetPass() {
           } else {
             float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
             vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
-            ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre
+            if (mapK > 0.0) {
+              ground = mix(ground, cField, smoothstep(0.34, 0.56, geo.g + 0.5 * fbm(q * 9.0 + 17.0, 4)) * 0.92);
+              ground = mix(ground, cCloud * 0.96, smoothstep(0.4, 0.56, geo.b + 0.2 * h2));
+            } else ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre
             if (fieldK > 0.0) {
               vec3 gf = q * fieldScale, cf = floor(gf), ff = fract(gf);
               float hv = hash13(cf + 2.3);
@@ -764,12 +800,18 @@ export function planetPass() {
               float rv = abs(snoise(q * 38.0 + snoise(q * 11.0 + 5.0 + seed) * 0.7 + seed));
               surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
             }
-            float cl = fbm(vec3(q.x * 1.1, q.y * 3.0, q.z * 1.1) * cloudScale + 31.0 + seed, 4);
-            // Clouds use a higher vertical frequency. Keep their soft edge
-            // on close views and widen it where a pixel spans more of the globe.
-            float edge = clamp(4.6 * abs(cloudScale) * footprint, 0.05, 0.18);
-            float cloud = smoothstep(0.21 - edge, 0.21 + edge, cl) * cloudK;
-            vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.6 + 0.2));
+            // Weather: banks drawn out along the latitudes and bent by slow swirls, thick near the equator and in the
+            // middle latitudes and thin over the deserts between. Each throws a little shade beside it.
+            vec3 wq = q * cloudScale * 0.6 + seed;
+            float wind = snoise(wq + 11.0), belts = 0.09 * cos(q.y * 9.5) - 0.02;
+            vec3 cq = vec3(q.x, q.y * 2.7, q.z) * cloudScale + vec3(wind, 0.7 * snoise(wq + 29.0), -wind) * 0.5 + 31.0 + seed;
+            float cl = fbm(cq, 5) + belts, cs = fbm(cq + (rotM * L3) * vec3(1.0, 2.7, 1.0) * 0.045 * cloudScale, 4) + belts;
+            // Keep their soft edge on close views and widen it where
+            // a pixel spans more of the globe.
+            float edge = clamp(4.2 * abs(cloudScale) * footprint, 0.025, 0.18);
+            float cloud = smoothstep(0.19 - edge, 0.19 + edge, cl) * cloudK;
+            surf *= 1.0 - 0.34 * smoothstep(0.12, 0.3, cs) * cloudK;
+            vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.5 + 0.1) * smoothstep(0.12, 0.42, cl));
             dc = mix(surf * (0.8 + 0.32 * sat(lam)), cloudC, cloud);
             nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);
             spec = pow(sat(dot(n, glintH)), 70.0) * (1.0 - land) * (1.0 - cloud) * glintK;
@@ -808,7 +850,7 @@ export function planetPass() {
     rimFloor: f1(0.03), glowFloor: f1(0.05), nightAtm: f1(0.12),
     fieldK: f1(), fieldScale: f1(300), roadW: f1(0.02), riverK: f1(), riverW: f1(0.01), hotLand: f1(), speckK: f1(), cField: v3(), cRoad: v3(), cSpeck: v3(),
     surfK: f1(), landLevel: f1(0.05), surfScale: f1(1.6), cloudK: f1(), cloudScale: f1(2.2), cityK: f1(), cityScale: f1(60), hotK: f1(), hotR2inv: f1(400), glintK: f1(), pxCell: f1(10),
-    meridians: f1(), gridInk: v3(), cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
+    map: { value: null }, mapK: f1(), meridians: f1(), gridInk: v3(), cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
     pc: v2(), invR: f1(), r: f1(), atm: f1(0.08), invAtm: f1(12.5), soft: f1(0.12), invSoft2: f1(4), invAA: f1(1), invAAr: f1(1), Lxy: { value: new THREE.Vector2(0, -1) }, bandK: f1(0.3), craterK: f1(), seed: f1(), ringIn: f1(1.4), ringOut: f1(2.1), ringInvTilt: f1(4), ringK: f1(), alpha: f1(1), rimK: f1(1), glowK: f1(1),
     L3: v3(), cDay: v3(), cDay2: v3(), cNight: v3(), cAtm: v3(), cWarm: v3(), cRing: v3(), ringCS: { value: new THREE.Vector2(1, 0) },
   });
