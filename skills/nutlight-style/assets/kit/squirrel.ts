@@ -1856,12 +1856,14 @@ function swivelArm(arm: ArmSolved, touch: Touch | undefined, k: number, amount: 
   if (grip) {
     // Keep the angle at the wrist while the hand turns about its
     // handle. Solve the little triangle from elbow to grip to wrist.
+    // On the way the paw still hangs from the wrist. It stays where
+    // it was drawn, so a turn can't bring it nearer to a surface.
     const delta = angle - arm.a2,
-      d = Math.hypot(tx - bx, ty - by);
+      d = Math.hypot(tx - bx, ty - by),
+      at = fromWrist(arm, length);
     const fore = Math.atan2(ty - by, tx - bx) - Math.asin(clamp((length * Math.sin(delta)) / Math.max(0.001, d), -1, 1));
-    const hand = fore + delta;
     arm.aPaw += fore - arm.a2;
-    arm.wrist = [tx - length * Math.cos(hand), ty - length * Math.sin(hand)];
+    arm.wrist = [at[0] - length * Math.cos(arm.aPaw), at[1] - length * Math.sin(arm.aPaw)];
   }
   arm.a1 = Math.atan2(by - y, bx - x);
   arm.a2 = Math.atan2(arm.wrist[1] - by, arm.wrist[0] - bx);

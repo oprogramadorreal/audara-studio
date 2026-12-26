@@ -3159,7 +3159,11 @@ The same search over 480 grips and touches, at random and in every view, found 9
 0.30.0. Two are left, a faint edge in a fade and an elbow at a mark almost under its shoulder, which a rehearsal names.
 The elbow could go to its other side on the last frame of a grip or on the way over the lip of a table. The far paw
 turned into its mirror image, the fingers round a prop opened in one frame, and a badge stepped on its sleeve. Of 7,000
-touches solved without drawing them, 19% jumped in 0.30.0 and 1.4% do now.
+touches solved without drawing them, 19% jumped in 0.30.0 and 1.4% do now. An arm turned by `swivel` took its hand up
+to 8 units off its way in 0.30.0. While this was being made that grew to 25, and a hand went 3 units into a wall. Now
+the turn leaves the hand where it is, and none of 14,700 grips from the front and from behind comes nearer to its
+surface than it was told to. A landscape in layers showed a hairline where it was cut in two, so the stage refuses to
+cut one.
 Playback keeps the old kit's rate on an RTX 5070 Laptop, about 180 frames a second in every example with none skipped.
 It opens a little later. In a new browser, rehearsal included, the examples took 2.3 to 4.5 seconds and take 2.7 to
 6.5. A reload took 0.4 to 2 seconds and takes 0.4 to 3.5, the difference being mostly the rehearsal of fuller acts.

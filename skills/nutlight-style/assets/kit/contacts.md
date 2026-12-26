@@ -112,8 +112,9 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
 - For a planted hand in `'front'` or `'away'`, ease `swivel` on `pin` from 0 towards .5 to turn
   the elbow towards the viewer. Continue to 1 to show the other side of the bend.
   The projected arm shortens as it turns. A close grip or planted palm limits the
-  turn to keep the wrist open. With `grasp`, `swivel` and `otherSwivel` control the
-  two elbows separately. Let the moving surface or handle guide the wrist throughout.
+  turn to keep the wrist open. The hand takes the same way to its mark whatever the turn. With
+  `grasp`, `swivel` and `otherSwivel` control the two elbows separately. Let the moving surface
+  or handle guide the wrist throughout.
 - An even speed along a line can still whip the elbow around. For a move that starts
   and stops at rest, prepare `handTime = N.paceReaches(jointsAt, [[a,b],[c,d]])`
   once. Give it the original joints at each time in seconds, as in the `post`

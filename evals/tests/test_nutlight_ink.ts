@@ -3170,6 +3170,15 @@ try {
         const a = show([{ from: -30, to: 22, rest: true }, { from: -30, to: 22 }], true), red = (x: number) => { const i = 4 * ((testRT.height - 1 - 60 * SCALE) * testRT.width + x * SCALE); return f(a[i]) > 0.9 && f(a[i + 1]) < 0.1 && f(a[i + 2]) < 0.1; };
         if (red(52) || red(80) || red(100) || !red(47) || !red(104)) throw Error('a card between two slices is on the wrong side of one');
       }
+      // The cut would show in a picture in layers, and a bend has no straight one. Neither is drawn wrong in silence.
+      const plate = () => N.bake(90, 90, (c) => { c.fillStyle = '#2255dd'; c.fillRect(0, 0, 90, 90); });
+      for (const [art, bend] of [[N.layered(90, 90, [plate(), plate()]), 0], [plate(), 0.2]] as const) {
+        let said = '';
+        st.begin(out).target(testRT);
+        try { st.sprite(art, 80, 60, { screen: true, bend, slice: { from: -9, to: 20, rest: true } }); } catch (e) { said = (e as Error).message; }
+        st.end();
+        if (!said.includes('slices')) throw Error('a cut that would show is not refused, bend ' + bend);
+      }
       // A flat run uses the four corners, including the frame
       // after a mixed run reused that batch for a bent tail.
       const { SPRITE_ROWS } = await import('/src/nutlight/stage-gl.ts');

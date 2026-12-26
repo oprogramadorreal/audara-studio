@@ -75,8 +75,8 @@ export interface SpriteOpts extends DrawOpts {
   crop?: readonly [number, number, number, number];
   /** Only an upright slice of the art, `from` … `to` across it in its own units from its anchor, or with `rest` all but
    * that slice. Draw the rest first and the slice last: together they are exactly the whole picture at any opacity,
-   * and what is drawn between them is in front of one part and behind the other (arms coming round a box). Not with
-   * a `bend`. */
+   * and what is drawn between them is in front of one part and behind the other (arms coming round a box). For art
+   * baked in one piece, without a `bend`: in layers (valley()) each would show the one under it along the cut. */
   slice?: { from: number; to: number; rest?: boolean };
   /** a soft bend (rad): the art's far end turned this much, the way `rot` would turn it, but gradually along its
    * height from the anchor (a circular arc: its length kept), so a plant, a tail, a flag on a pole or a hanging cord
@@ -1002,6 +1002,7 @@ export class Stage implements ArtOwner {
   /** Draw an Art at world (x, y): parallax, rim light, haze, tint/gain, soft focus, silhouette. */
   sprite(a: Art | Layered, x: number, y: number, o: SpriteOpts = {}): void {
     if ('layers' in a) {
+      if (o.slice) throw Error('A picture in layers has no slices. Bake it in one piece to cut it');
       const at = o.anchor;
       if (o.haze === undefined && a.data?.haze !== undefined) o = { ...o, haze: a.data.haze };
       for (const l of a.layers) this.sprite(l, x, y, at ? { ...o, anchor: [(at[0] * a.w + (l.ox ?? 0)) / l.w, (at[1] * a.h + (l.oy ?? 0)) / l.h] } : o);

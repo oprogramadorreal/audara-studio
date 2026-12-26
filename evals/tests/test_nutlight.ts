@@ -2367,6 +2367,14 @@ if (project) {
       const [by, when] = leap((w) => seen(act(POSE.stand, w, o)));
       assert.ok(by < .5, `${name}: a hand jumps ${by.toFixed(1)} at ${when.toFixed(4)}`);
     }
+    // Turned or not, an arm brings its hand the same way, and no nearer to a surface than it was told to.
+    for (const view of ['front', 'away']) for (const face of [1, -1]) for (const far of [false, true]) for (const [x, y, nx, ny] of [[125, -280, -1, 0], [88, -205, -.28, -.96], [62, -140, 0, -1]])
+      for (const clearance of [undefined, 4]) for (const weight of [.3, .5, .6, .7, .8, .9, .97]) {
+        const side = far ? -face : face, o = { view, face }, mark = flat(x * side, y, [nx * side, ny]), joint = far ? 'gripF' : 'grip', where = `${view} ${face} ${joint} at ${x}, ${y}, ${weight} of the way`;
+        const [plain, ...turned] = [0, .31, .6, 1].map((swivel) => who.joints(...at, pin(who, at, POSE.lookUp, mark, o, { joint, swivel, weight, clearance }), o)[joint]);
+        assert.ok((plain[0] - mark.point[0]) * nx * side + (plain[1] - y) * ny > (1 - weight) * (clearance ?? 35) - 1e-6, 'too near the surface, ' + where);
+        for (const q of turned) assert.ok(dist(q, plain) < 1e-6, 'the turn moved the hand ' + dist(q, plain).toFixed(2) + ', ' + where);
+      }
   }
   // A load in both arms from one call: any size, any view, still, on a walk and at a run. Both paws stay
   // on it, the load never jumps and never covers the face. At rest it lies exactly where the scene put it.

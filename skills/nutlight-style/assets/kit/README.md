@@ -1007,7 +1007,8 @@ foreground. `bake(w, h, paint,
 smoothly, so a push in goes soft and never blocky. For crisp edges there bake at a higher `res`.
 To pass something in front of one part of a picture and behind the next, like an arm round a post, draw the picture with
 `slice: { from, to, rest: true }`, then the arm, then the picture with `slice: { from, to }`. The two are upright cuts in
-the picture's own units from its anchor, and make the whole of it at any opacity.
+the picture's own units from its anchor, and make the whole of it at any opacity. Cut a picture baked in one piece, without
+a `bend`. In one made of layers, like `valley`, each would show the one under it along the cut, so the stage refuses it.
 
 For one continuous surface such as a frieze, a tiled floor or a long fence,
 `bakeTiles(w, h, count, paint, { res, anchor, rim })` paints one tile. Give a column count

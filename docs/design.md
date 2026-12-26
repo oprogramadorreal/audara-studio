@@ -1169,10 +1169,13 @@ the user's own library. They wanted it repeatable without a session reading the 
   one mark a hand, so the second wiped out the first, and a finger that had pointed at a button fell to the chest
   before it pressed it. The arm now knows both, and goes across (`hands.ts`).
   A hand on its way may not change at once either. A grip beside a surface was solved again from where it had been
-  lifted to, and the elbow could come out on the other side, so now it is lifted as it is drawn. In profile the way
-  over the lip of a table could lead the hand behind its own shoulder, and the elbow went right round. It stays ahead
-  of the shoulder. The far paw became its mirror image on the first frame of a press or a two-handed hold. How far a
-  palm has turned over is a number now, and half way the paw is drawn the same on both sides.
+  lifted to, and the elbow could come out on the other side, so now it is lifted as it is drawn. An arm that turns
+  (`swivel`) turned about a point in line with the forearm. On the way the paw still hangs from its wrist, so that
+  isn't where the hand is, and the turn took it off its way and once into the wall it had been lifted from. Now it
+  leaves the hand where it is drawn. In profile the way over the lip of a table could lead the hand behind its own
+  shoulder, and the elbow went right round. It stays ahead of the shoulder. The far paw became its mirror image on the
+  first frame of a press or a two-handed hold. How far a palm has turned over is a number now, and half way the paw is
+  drawn the same on both sides.
   What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
   asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
   the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five
@@ -1225,10 +1228,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   Over the near sleeve the paws floated on it, and under that sleeve the shoulder showed as a stump. From the front the
   open paws had lain on a box like two loose hands. They are behind it now with their arms, swing out past its sides and
   come round it from there. Faded in, they looked like arms seen through the load. So the load is drawn in two parts,
-  what the arms have passed behind them and a slice still in front, which narrows to a line between the paws. The arms
-  had been the part that was cut, drawn once behind the load and once in front. They doubled in a fade, and the fingers
-  of a paw on the middle of the load came all at once. A prop held in the hands keeps its arms behind it, since in front
-  they hid the label of a mail tube and the corner of a tablet.
+  what the arms have passed behind them and a slice still in front, which narrows to a line between the paws. That
+  takes a drawing in one piece. Of a picture in layers each would show the one under it along the cut, so the stage
+  refuses it. The arms had been the part that was cut, drawn once behind the load and once in front. They doubled in a
+  fade, and the fingers of a paw on the middle of the load came all at once. A prop held in the hands keeps its arms
+  behind it, since in front they hid the label of a mail tube and the corner of a tablet.
   A load at rest stays exactly where the scene stands it, so nothing takes it out of the face when it stands too high.
   The guide's own example did, and it took a look at every frame to see it. A low load placed by the height that fixed
   this stood above where it is carried, and sank through its table on the way to the arms. The guide now gives one height
