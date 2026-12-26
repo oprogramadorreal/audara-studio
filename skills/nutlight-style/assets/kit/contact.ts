@@ -1139,7 +1139,8 @@ export function carry(
     how = { ...how, via: swing(a, side), otherVia: how.otherVia ?? swing(b, -side) };
   }
   const held = seat(actor, origin, pose, art, prop, o, { ...how, weight, handle: a, other: b }, settle);
-  if (round) held.opts.holdRound = Math.max(0, 2 * weight - 1);
+  // They are round it just before the paws have closed. Slowing down with them, the last sliver of it lingers.
+  if (round) held.opts.holdRound = [Math.max(0, Math.min(1, (weight - 0.5) / 0.46)), middle[0]];
   if (!front) held.opts.holdBetween = true;
   if (rest && k > 0.98 && weight > 0.98) lookAtRest(actor, origin, art, rest.at, held, () => {
     try {

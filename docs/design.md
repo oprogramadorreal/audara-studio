@@ -1096,7 +1096,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   faces a third of the way from the hand to the forearm: square to the forearm, it cut a
   hanging paw down to its fingers. Drawn over a prop, a suit's hand brings the last of its sleeve
   along. Without it the prop showed through at the wrist, and with the paw's own heel laid over
-  the sleeve it looked like a mitten. The cast shadow follows common tangents
+  the sleeve it looked like a mitten. The outline of a limb is all straight lines, none more than a fortieth of a unit
+  off its curve. With arcs in it, Chrome on an integrated GPU filled a folded sleeve wrong about once in a thousand, and
+  a corner shot out of the arm for one frame. The cast shadow follows common tangents
   along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
   projection and lighting of each receiving surface are computed once along this path.
   A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw
@@ -1217,9 +1219,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   for a tipped load and pulled it up into the chin. In profile the load is painted between the far arm and the body.
   Over the near sleeve the paws floated on it, and under that sleeve the shoulder showed as a stump. From the front the
   open paws had lain on a box like two loose hands. They are behind it now with their arms, swing out past its sides and
-  come round it from there. An edge that travels in from each side uncovers them. Faded in, they looked like arms seen
-  through the load. A prop held in the hands keeps its arms behind it, since in front they hid the label of a mail tube
-  and the corner of a tablet.
+  come round it from there. Faded in, they looked like arms seen through the load. So the load is drawn in two parts,
+  what the arms have passed behind them and a slice still in front, which narrows to a line between the paws. The arms
+  had been the part that was cut, drawn once behind the load and once in front. They doubled in a fade, and the fingers
+  of a paw on the middle of the load came all at once. A prop held in the hands keeps its arms behind it, since in front
+  they hid the label of a mail tube and the corner of a tablet.
   A load at rest stays exactly where the scene stands it, so nothing takes it out of the face when it stands too high.
   The guide's own example did, and it took a look at every frame to see it. A low load placed by the height that fixed
   this stood above where it is carried, and sank through its table on the way to the arms. The guide now gives one height

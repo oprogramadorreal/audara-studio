@@ -49,7 +49,7 @@ import { dress, handOver, heldBy, marked, nudge, reachOf, release, type Held } f
 import { spriteSpace } from './bend';
 import { Atlas, bake, spare, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
-import { SOURCE, type Stage, type LiveCell, type DrawOpts, type Clip, type Source } from './stage';
+import { SOURCE, type Stage, type LiveCell, type DrawOpts, type Clip, type Source, type SpriteOpts } from './stage';
 import { limbKnots, profile, smoothOutline, traceCubic, outlinePart, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
@@ -5594,8 +5594,9 @@ export interface SqDrawOpts extends DrawOpts {
   holdBetween?: boolean;
   /** Seal the palm over the prop as it closes. Set by grasp(). */
   holdWeight?: number;
-  /** From the front, how far the arms have come round a load from its sides: at 0 they are still behind it. Set by carry(). */
-  holdRound?: number;
+  /** From the front, how far both arms have come round a load from its sides, 0 (still behind it) to 1, and where between
+   * the paws they meet, across the art from its anchor. Set by carry(). */
+  holdRound?: readonly [number, number];
   /** what to skip (a chair hides the legs) */
   noLegs?: boolean;
   /** the scene's light on the character, from the stage's look (default on): the key light's colour on the fur, a thin
@@ -7278,8 +7279,7 @@ export class Squirrel {
       ? st.redraw(TAIL_W, TAIL_H, -TAIL_BOX.x0, -TAIL_BOX.y0, this.res, c => paintTail(c, this.spec.fur, this.spec.darkTip, tip),
         TAIL_RIM, [this, 'tail', tip], 'visible')
       : P2.tail;
-    let veil: Clip | undefined; // (over an arm that comes round a load)
-    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; unlit?: Part } = {}) => {
+    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; unlit?: Part; slice?: SpriteOpts['slice'] } = {}) => {
       if (!a) return;
       // (a part drawn again without its edge light goes over a solid figure only: twice in a fade, it would show as a box,
       // and a silhouette is all edge)
@@ -7290,9 +7290,9 @@ export class Squirrel {
       const X = x + face * q[0] * s, Y = y + q[1] * s;
       const geo = { rot: face * rot, sx: face * (o2.sx ?? 1) * s * (o2.scale ?? 1), sy: (o2.sy ?? 1) * s * (o2.scale ?? 1), anchor: o2.anchor, bend: o2.bend ? face * o2.bend : undefined };
       st.sprite(a, X, Y, {
-        ...base, ...geo, ...(veil && { clip: veil }),
+        ...base, ...geo,
         tint: o2.tint ?? tint, alpha: al, rim: again ? 0 : rimK * (a.rim ?? 0) * (sil ? 3 : 1), rimColor: o2.rimColor ?? (sil ? sil.rim : undefined) ?? o.rimColor,
-        sourceRim: again ? 0 : o2.srcRim ?? a.rim ?? 0, crop: o2.unlit,
+        sourceRim: again ? 0 : o2.srcRim ?? a.rim ?? 0, crop: o2.unlit, slice: o2.slice,
         backRim: a === tailArt ? 1 : a === P2.earF || a === P2.earN ? .9 : undefined,
       });
       if (again) return;
@@ -7318,9 +7318,9 @@ export class Squirrel {
     // front, the arms go right round a load.
     const parted = !!held && !away && (front ? o.holdRound === undefined : !o.holdBetween);
     // Keep the illustration readable when the actor faces left.
-    const placeHeld = (art: Art) =>
+    const placeHeld = (art: Art, slice?: SpriteOpts['slice']) =>
       put(art, o.holdAt ?? fromWrist(R.armN, GRIP), o.holdRot ?? 0, {
-        scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, counter: false,
+        scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, counter: false, slice,
       });
     const wrapN = palmWrap(o, true, pointN, p.touchN?.pad), wrapF = palmWrap(o, false, pointF, p.touchF?.pad);
     const nearLine = this.sleeveKnots(R, R.armN, rk, front), farLine = this.sleeveKnots(R, R.armF, rkF, front);
@@ -7629,26 +7629,10 @@ export class Squirrel {
         // A far arm marked across reaches in front of the resting one.
         // Keep that order throughout the gesture, including below the
         // chin where the forearm no longer needs an extra pass.
-        const both = (n: Art | null, f: Art | null, load?: Art) => {
-          const round = clamp(o.holdRound ?? 1), fade = load && sceneClip ? round : 1;
-          const one = (out: 1 | -1) => {
-            veil = load && round < 1 && !sceneClip ? comeRound(load, out, round) : undefined;
-            if (out > 0) tube(R.armN, rk, undefined, n, 1, ovN >= 1 ? 1 : 0, fade);
-            else tube(R.armF, rkF, undefined, f, -1, ovF >= 1 ? 1 : 0, fade);
-            veil = undefined;
-          };
-          if (across) one(1);
-          one(-1);
-          if (!across) one(1);
-        };
-        // Each arm comes round a load from its own side. A straight edge
-        // travels in to the middle. Outside of it the arm is in front.
-        const comeRound = (load: Art, out: 1 | -1, round: number): Clip => {
-          const at = o.holdAt ?? fromWrist(R.armN, GRIP), rot = face * (o.holdRot ?? 0), side = face * out;
-          const u = (+(side > 0) - (o.holdAnchor?.[0] ?? load.ax) - .5 * side * round) * load.w * (o.holdScale ?? 1);
-          const on = (d: number) => P(x + (face * at[0] + d * Math.cos(rot)) * s, y + (at[1] + d * Math.sin(rot)) * s, d1);
-          const a = on(u), b = on(u + side), r = 6e4, k = r / Math.max(1e-6, Math.hypot(b.x - a.x, b.y - a.y));
-          return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, r };
+        const both = (n: Art | null, f: Art | null) => {
+          if (across) tube(R.armN, rk, undefined, n, 1, ovN >= 1 ? 1 : 0);
+          tube(R.armF, rkF, undefined, f, -1, ovF >= 1 ? 1 : 0);
+          if (!across) tube(R.armN, rk, undefined, n, 1, ovN >= 1 ? 1 : 0);
         };
         if (parted) {
           both(null, o.holdBoth ? null : pawF);
@@ -7658,11 +7642,16 @@ export class Squirrel {
           return;
         }
         if (away && held) placeHeld(held);
-        const load = away ? undefined : held;
-        if (!load || o.holdRound! < 1) both(pawN, pawF);
-        if (!load) return;
-        placeHeld(load);
-        if (o.holdRound! > 0) both(pawN, pawF, load);
+        if (away || !held) return both(pawN, pawF);
+        // The arms come round a load from its sides. What they have
+        // passed of it is behind them. The slice still in front of them
+        // narrows to a line between the paws. Cut the load, never an
+        // arm: drawn twice, it shows through itself in a fade.
+        const [round, meet] = o.holdRound!, left = -(o.holdAnchor?.[0] ?? held.ax) * held.w;
+        const slice = { from: lerp(left, meet, round), to: lerp(left + held.w, meet, round) };
+        placeHeld(held, { ...slice, rest: true });
+        both(pawN, pawF);
+        placeHeld(held, slice);
       };
       if (away) arms();
       const haunch = (L: typeof R.legN, thigh: Art | undefined, alpha = 1) => {

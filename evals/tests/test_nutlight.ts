@@ -2413,12 +2413,15 @@ if (project) {
       for (const [w, h] of [[170, 124], [120, 150], [60, 66]]) for (let i = 0; i <= 200; i++) {
         const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, weight = i / 200;
         const { pose: p, opts } = carry(actor, [0, 0], POSE.stand, box, { view: 'front' }, { weight, rest: { at: [0, h - 230], k: 1 } });
-        const round = opts.holdRound!, { pawN, pawF } = actor.joints(0, 0, p, opts);
+        const [round, meet] = opts.holdRound!, { pawN, pawF } = actor.joints(0, 0, p, opts);
         assert.ok(weight > .5 ? round > 0 : round === 0);
-        assert.ok(weight < 1 ? round < 1 : round === 1);
+        // (all the way round just before they close, or the last sliver of the load lingers over the arms)
+        assert.ok(weight < .95 ? round < 1 : weight < .97 || round === 1);
+        assert.ok(Math.abs(meet) < 1e-9, 'the arms do not meet between the paws');
         if (weight > .6 && weight < .8) assert.ok(Math.min(pawN[0], -pawF[0]) > w / 2 - 14, 'a paw comes through the front of a load ' + w + ' wide at ' + weight);
       }
       assert.equal(carry(actor, [0, 0], POSE.stand, actor.toolbox).opts.holdRound, undefined);
+      for (const face of [1, -1] as const) assert.equal(carry(actor, [0, 0], POSE.stand, actor.toolbox, { view: 'front', face }, { grips: [[-60, 40], [0, 40]] }).opts.holdRound![1], -30);
       // The guide's example, frame by frame: a crate off one stand, across the room and onto another. It rises off the
       // first, comes down on the second and never goes through the face. (The box is the one bakeFit finds for it.)
       const window = (t: number, a: number, b: number, i: number, o: number) => smootherstep(a, a + i, t) * (1 - smootherstep(b - o, b, t));

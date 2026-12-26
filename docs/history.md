@@ -3150,12 +3150,17 @@ the front of a meadow standing like headstones, one of them lit on the side away
 as in 07. A suit's hands faded into their sleeves, in 0.30.0 too, where 04 has the paw come out of one clean edge. They
 do now, and the fold of a suited arm lost the small steps its light had left there. Over a card or a load they bring the
 end of the sleeve along, where the card had shown through at the wrist. A slight turn of the head had opened a notch in
-the pale fur of its cheek.
+the pale fur of its cheek. A search for anything that comes at once in a pickup, down to a millionth of the way, found the
+arms drawn twice as they come round a load. They doubled in a fade, and the fingers of a paw on its middle appeared on the
+last frame. The load is what is cut now, and none of 162 pickups and lifts jumps. The same search caught a corner of a
+sleeve outside the arm. It is the browser's: on the laptop's integrated GPU it filled 46 of 41,000 sleeves in profile
+wrong, and more with 0.30.0. Drawn in straight lines, none of 56,000. The RTX that renders got all of 37,000 right.
 Playback keeps the old kit's rate on an RTX 5070 Laptop, about 180 frames a second in every example with none skipped.
 It opens a little later. In a new browser, rehearsal included, the examples took 2.3 to 4.5 seconds and take 2.7 to
 6.5. A reload took 0.4 to 2 seconds and takes 0.4 to 3.5, the difference being mostly the rehearsal of fuller acts.
 The relay had reached 16 before its three causes were found (design.md, "A richer picture still opens quickly").
 
-**Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Other GPUs and systems.
+**Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Systems other than
+Windows, and GPUs other than the two of one laptop.
 Turned down: a wind-up before each gesture, a simulation carried from frame to frame, and a camera that never rests as
 a rule. A project's kit is its own copy, so finished videos stay as they were.

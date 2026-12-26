@@ -1938,6 +1938,47 @@ try {
     }
     return scores;
   });
+  // Sleeves in profile through ten seconds of standing still. On an integrated GPU the browser filled about one in a
+  // thousand wrong when its outline had arcs, and a corner shot out of the arm. (These ten seconds hold some of those.)
+  // The same outline on a CPU canvas is the measure.
+  const shards = await page.evaluate(async () => {
+    const { WebGLRenderer } = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new WebGLRenderer(), st = new N.Stage({ renderer, params: {}, W: 1920, H: 1080, id: 'sleeves' }, N.rig('city'));
+    const actor = new N.Squirrel(N.CAST.amber), sleeves: any[] = [], points = actor.sleeveKnots;
+    actor.sleeveKnots = function (...a) { const k = points.apply(this, a); sleeves.push(k); return k; };
+    const size = 260, across = 8, bad: string[] = [];
+    for (let batch = 0; batch < 6; batch++) {
+      sleeves.length = 0;
+      for (let i = 0; i < 16; i++) actor.bounds(0, 0, N.alive(N.POSE.stand, 3008 + 1.6 * batch + i / 10, 4));
+      const [gpu, cpu] = [false, true].map((willReadFrequently) => {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = size * across;
+        const c = cv.getContext('2d', { willReadFrequently, ...(!willReadFrequently && { colorType: 'float16' }) })!;
+        for (let i = 0; i < across * across; i++) {
+          const s = i % 2 ? 1.25 : 1;
+          c.setTransform(s, 0, 0, s, size * (i % across) + 90, size * Math.floor(i / across) + 340);
+          c.fill(N.limbShape(sleeves[i >> 1]));
+        }
+        const copy = document.createElement('canvas');
+        copy.width = copy.height = cv.width;
+        const g = copy.getContext('2d', { willReadFrequently: true })!;
+        g.drawImage(cv, 0, 0);
+        return new Uint32Array(g.getImageData(0, 0, cv.width, cv.width).data.buffer);
+      });
+      const off = new Map<number, number>();
+      for (let i = 0; i < gpu.length; i++)
+        if (gpu[i] !== cpu[i] && Math.abs((gpu[i]! >>> 24) - (cpu[i]! >>> 24)) > 60) {
+          const cell = Math.floor(i / (size * across) / size) * across + Math.floor((i % (size * across)) / size);
+          off.set(cell, (off.get(cell) ?? 0) + 1);
+        }
+      for (const [cell, n] of off) if (n > 100) bad.push(batch + '/' + cell + ': ' + n);
+    }
+    st.dispose();
+    renderer.dispose();
+    return bad;
+  });
+  assert.deepEqual(shards, [], 'a sleeve filled outside its outline');
   for (const s of scores) {
     console.log(s);
     assert.equal(s.dim, 0, 'hole inside the sleeve');
@@ -3089,6 +3130,7 @@ try {
         renderer.readRenderTargetPixels(testRT, 0, 0, width, height, a);
         return a;
       };
+      const flat = readClip(0);
       for (const bend of [0, -0.47, 0.52, 0.02]) {
         const ref = readClip(bend), a = readClip(bend, false), b = readClip(bend, true);
         let error = 0, shown = 0;
@@ -3098,6 +3140,35 @@ try {
           error += Math.abs(f(a[i]) + f(b[i]) - f(ref[i]));
         }
         if (shown < 3000 || error / shown > 0.006) throw Error('sprite clip changed the grid ' + [bend, error, shown]);
+      }
+      // A bend that has died away is no bend (and is not taken for a slice).
+      if (readClip(1e-42).some((v, i) => v !== flat[i])) throw Error('a bend of next to nothing cuts the drawing');
+      // All but a slice and then the slice are the whole picture again: turned, mirrored, faded, as added light and
+      // under a lamp. A card drawn between them is behind the slice and in front of the rest.
+      const between = N.bake(90, 90, (c) => { c.fillStyle = '#ff0000'; c.fillRect(0, 0, 90, 90); });
+      for (const [rot, sx, alpha, add] of [[0, 1, 1, 0], [0.2, 1, 0.5, 0], [-0.6, -1, 0.5, 0], [0.31, -1.1, 0.7, 1], [0.1, 1.2, 0.8, 0.5]]) {
+        const show = (slices: any[], card = false) => {
+          st.begin(out).target(testRT);
+          st.disc(80, 80, 60, '#33558f', { screen: true });
+          for (const [i, slice] of slices.entries()) {
+            if (card && i) st.sprite(between, 80, 60, { screen: true, rim: 0 });
+            st.sprite(stripes, 80, 129, { screen: true, anchor: [0.43, 0.92], rot, sx, alpha, add, rim: 1, slice, sources: [{ x: 30, y: 40, color: '#ffd080', r: 130 }] });
+          }
+          st.end();
+          const a = new Uint16Array(testRT.width * testRT.height * 4);
+          renderer.readRenderTargetPixels(testRT, 0, 0, testRT.width, testRT.height, a);
+          return a;
+        };
+        const whole = show([undefined]), f = DataUtils.fromHalfFloat;
+        for (const [from, to] of [[-30, 22.3], [-11.7, -11.4], [-600, 600], [-600, 4.2], [20, 20], [5, 5 + 1e-9], [5, 5.0005], [5, 5.002]]) {
+          const parts = show([{ from, to, rest: true }, { from, to }]);
+          let off = 0;
+          for (let i = 0; i < whole.length; i++) off = Math.max(off, Math.abs(f(whole[i]) - f(parts[i])));
+          if (off > 0.006) throw Error('a slice and the rest are not the whole picture ' + [rot, sx, alpha, add, from, to, off]);
+        }
+        if (rot || alpha < 1) continue;
+        const a = show([{ from: -30, to: 22, rest: true }, { from: -30, to: 22 }], true), red = (x: number) => { const i = 4 * ((testRT.height - 1 - 60 * SCALE) * testRT.width + x * SCALE); return f(a[i]) > 0.9 && f(a[i + 1]) < 0.1 && f(a[i + 2]) < 0.1; };
+        if (red(52) || red(80) || red(100) || !red(47) || !red(104)) throw Error('a card between two slices is on the wrong side of one');
       }
       // A flat run uses the four corners, including the frame
       // after a mixed run reused that batch for a bent tail.
@@ -3266,6 +3337,25 @@ try {
         }
         if (last < 9000) throw Error('no arms over the load ' + [who === dressed, face, last]);
       }
+      // None of it comes at once, and nothing counts twice. As they start round the load, are round it and close, the
+      // picture is the same just before and just after: with a paw on the middle of it, through a fade, and in a clip
+      // of the scene's own.
+      const bodyW = 460 * SCALE, bodyH = 340 * SCALE, mid = [[-60, 40], [0, 40]], crate = N.bakeAt(170, 124, 85, 62, (c) => { c.fillStyle = '#0000ff'; c.fillRect(-85, -62, 170, 124); });
+      const [was, is] = [0, 1].map(() => new Uint16Array(bodyW * bodyH * 4)), num = DataUtils.fromHalfFloat;
+      for (const who of [actor, dressed]) for (const [o, grips] of [[{}, mid], [{ alpha: 0.5 }, undefined], [{ alpha: 0.5, clip: { x: 486, y: 420, r: 150 } }, mid]])
+        for (const at of [0.5, 0.96, 1]) {
+          for (const [i, into] of [was, is].entries()) {
+            const weight = Math.min(1, at + (i ? 1e-6 : at === 0.5 ? 0 : -1e-6));
+            const { pose, opts } = N.carry(who, [0, 0], N.POSE.stand, crate, { view: 'front', ...o }, { weight, grips, rest: { at: [0, -168], k: 1 } });
+            st.begin(out);
+            card.draw(st, who, pose, opts);
+            renderer.readRenderTargetPixels(card.image, SCALE * (486 - 230), card.image.height - SCALE * 596, bodyW, bodyH, into);
+            st.end();
+          }
+          let jump = 0;
+          for (let i = 0; i < was.length; i++) if (was[i] !== is[i] && Math.abs(num(was[i]) - num(is[i])) > 0.1) jump++;
+          if (jump > 40) throw Error('arms jump round a load ' + [who === dressed, JSON.stringify(o), !!grips, at, jump]);
+        }
       // The belly can mask the root of the far shoulder during a
       // turn. Sweep the folded wrist across that edge and check the
       // colour right through the join, including partial reaches.

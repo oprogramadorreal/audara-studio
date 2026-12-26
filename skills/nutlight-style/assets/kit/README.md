@@ -998,13 +998,16 @@ keeps one sprite out of it.
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `stir(t, wind)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, bend, bendFrom, still, screen, clip, shadowPath, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, add, blur, flat, crop, slice, bend, bendFrom, still, screen, clip, shadowPath, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
 their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` · `flush` ·
 `end()` (the rig's post). Depth: 1 the subject, above 1 farther (parallax, the air: "Distance", above), below 1 the
 foreground. `bake(w, h, paint,
 { res, anchor, rim, flex })` and `Atlas` paint once, before `render()`. Paint drawn larger than it was baked is read
 smoothly, so a push in goes soft and never blocky. For crisp edges there bake at a higher `res`.
+To pass something in front of one part of a picture and behind the next, like an arm round a post, draw the picture with
+`slice: { from, to, rest: true }`, then the arm, then the picture with `slice: { from, to }`. The two are upright cuts in
+the picture's own units from its anchor, and make the whole of it at any opacity.
 
 For one continuous surface such as a frieze, a tiled floor or a long fence,
 `bakeTiles(w, h, count, paint, { res, anchor, rim })` paints one tile. Give a column count

@@ -73,6 +73,11 @@ export interface SpriteOpts extends DrawOpts {
   matte?: boolean;
   /** a part of the art, 0..1 of its padded region [u0, v0, u1, v1] */
   crop?: readonly [number, number, number, number];
+  /** Only an upright slice of the art, `from` … `to` across it in its own units from its anchor, or with `rest` all but
+   * that slice. Draw the rest first and the slice last: together they are exactly the whole picture at any opacity,
+   * and what is drawn between them is in front of one part and behind the other (arms coming round a box). Not with
+   * a `bend`. */
+  slice?: { from: number; to: number; rest?: boolean };
   /** a soft bend (rad): the art's far end turned this much, the way `rot` would turn it, but gradually along its
    * height from the anchor (a circular arc: its length kept), so a plant, a tail, a flag on a pole or a hanging cord
    * flexes instead of turning stiffly. It bends up from an anchor in the art's lower half, down from one in its upper
@@ -1014,7 +1019,8 @@ export class Stage implements ArtOwner {
     const [px, py, s] = this.proj(x + lcx * cr - lcy * sr, y + lcx * sr + lcy * cr, d, o.screen);
     const hx = (a.w / 2 + a.pad) * sx * s, hy = (a.h / 2 + a.pad) * sy * s;
     const tr = rot + (o.screen ? 0 : this.cam.rot), c2 = Math.cos(tr), s2 = Math.sin(tr);
-    const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
+    // (A bend that has died away to next to nothing is none. The shader would take its pivot for a slice.)
+    const bend = Math.abs(o.bend ?? 0) < 1e-9 ? 0 : o.bend!, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
     // Use the projected corners while the drawing is flat. Keep
     // the larger reach for bends and lamps spilling out of windows.
     const wide = bend || a.data?.bays;
@@ -1049,7 +1055,7 @@ export class Stage implements ArtOwner {
         this.waiting.delete(a.tex);
       }
     }
-    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d, haze: o.haze });
+    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && (!o.slice || o.slice.rest) && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d, haze: o.haze });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
     if (a.drift && this.wind && o.still !== true) {
       const gone = ((a.drift * this.wind.t) / a.w) % 1 * (u1 - u0);
@@ -1062,6 +1068,16 @@ export class Stage implements ArtOwner {
       ox = ((c0 + c3) / 2 - 0.5) * 2 * hx; oy = ((c1 + c4) / 2 - 0.5) * 2 * hy;
       qx = hx * (c3 - c0); qy = hy * (c4 - c1);
       u0 = nu0; v0 = nv0; u1 = nu1; v1 = nv1;
+    }
+    // A slice's sides on this quad (−1..1), the other way round for all but the slice.
+    let from = 0, to = 0;
+    if (o.slice) {
+      if (bend) throw Error('A drawing with a bend has no slices');
+      const on = (u: number) => clamp(((u + (axn - 0.5) * a.w) * sx * s - ox) / qx, -2, 2);
+      const l = on(o.slice.from), r = on(o.slice.to);
+      // (Too thin for the GPU's numbers to tell its sides apart, it is none.)
+      if (r - l > 1e-5) [from, to] = o.slice.rest ? [r, l] : [l, r];
+      else if (!o.slice.rest) return;
     }
     const cx = px + ox * c2 - oy * s2, cy = py + ox * s2 + oy * c2;
     // A drawing that moves by itself is a run of its own. The place of each side carries the wind across it.
@@ -1097,7 +1113,7 @@ export class Stage implements ArtOwner {
       const pqx = ((axn - 0.5) * a.w) / (a.w / 2 + a.pad), pqy = (((o.bendFrom ?? ayn) - 0.5) * a.h) / (a.h / 2 + a.pad);
       D[i + 20] = (bend / (Math.abs(hy) * (1 + Math.abs(pqy)))) * Math.sign(sx * sy);
       D[i + 21] = (pqx * hx - ox) / qx; D[i + 25] = (pqy * hy - oy) / qy;
-    } else { D[i + 20] = 0; D[i + 21] = 0; D[i + 25] = 0; }
+    } else { D[i + 20] = 0; D[i + 21] = from; D[i + 25] = to; }
     if (!path) {
       const cl = this.clipOf(o);
       D[i + 26] = cl[0]; D[i + 27] = cl[1]; D[i + 28] = cl[2]; D[i + 29] = Math.max(.5, cl[3]);

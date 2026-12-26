@@ -740,7 +740,10 @@ A long offset of the camera and set tests the edges of grouped drawings and the 
 of the tread against its solid and shadow far from the world origin.
 They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
 through a lean. A suited hand has to come out of one clean edge and be the bare hand past the wrist. Closed over a
-bright card from any side it may show none of it at the wrist, and arms that come round a load may not fade in over it.
+bright card from any side it may show none of it at the wrist. Arms that come round a load may not fade in over it, and
+nothing of them may come at once or count twice through a fade. All but a slice of a picture and then the slice have to be
+the whole picture, at any opacity. Sleeves of a squirrel standing still are filled by the GPU canvas and by the CPU canvas,
+which have to agree. (On an integrated GPU, a sleeve with arcs in its outline fails this now and then.)
 The pale fur of a turning cheek may not open a notch or jump. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
 The whole cast turns, waves and blinks in each view while the test watches for a gradient painted

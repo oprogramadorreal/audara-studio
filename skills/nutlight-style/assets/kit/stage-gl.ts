@@ -135,6 +135,8 @@ abstract class InstBatch {
 // the far end (up from a pivot in the lower half, down from one in the upper half) the art follows a circular arc: its
 // spine keeps its length and each row turns with it, so a tail, a plant or a hanging thing flexes instead of rotating
 // stiffly about its root. The part on the pivot's other side stays as it is.
+// A slice (Stage.sprite's `slice`) rides in the pivot's two places, which are 0 in a drawing without a bend: its sides on
+// the quad, the first one the greater for all but the slice.
 // Paint drawn much larger than it was baked, or softened by its mips. Mixing two texels in a straight line leaves a
 // stair on every slope there, so it is read with a cubic instead (a B-spline, in four bilinear taps). `gx`, `gy`: the
 // step from one pixel to the next; `box`: the crop the read stays in. The sample it is given comes back as it was
@@ -165,7 +167,7 @@ in vec3 position;
 in vec2 iC; in vec2 iAx; in vec2 iAy; in vec4 iUV; in vec4 iCol; in vec4 iFx; in vec4 iRim; in vec4 iRimC; in vec4 iClip;
 in vec4 iLit; in vec4 iLitC; in vec4 iLitR; in vec4 iMit; in vec4 iMitC; in vec4 iMitR;
 uniform vec2 invRes;
-out vec2 vUV; out vec2 vPx; out vec4 vCol; out vec4 vFx; out vec2 vRim; out vec3 vRimC; out vec4 vClip; out vec4 vBox;
+out vec2 vUV; out vec2 vPx; out vec4 vCol; out vec4 vFx; out vec4 vRim; out vec3 vRimC; out vec4 vClip; out vec4 vBox;
 out vec4 vLit; out vec4 vLitC; out vec4 vLitR; out vec4 vMit; out vec4 vMitC; out vec4 vMitR;
 void main() {
   vec2 q = position.xy;
@@ -220,12 +222,14 @@ void main() {
   vPx = p;
   vUV = mix(iUV.xy, iUV.zw, q * 0.5 + 0.5);
   vBox = vec4(min(iUV.xy, iUV.zw), max(iUV.xy, iUV.zw));
-  vCol = iCol; vFx = iFx; vRim = iRim.xy; vRimC = iRimC.rgb; vClip = iClip;
+  // (how far inside the slice's two sides this is, in px: deep inside where there is none)
+  vec2 cut = kap == 0.0 && iRim.w != iRimC.w ? vec2(q.x - iRim.w, iRimC.w - q.x) * length(iAx) : vec2(1e4);
+  vCol = iCol; vFx = iFx; vRim = vec4(iRim.xy, cut); vRimC = iRimC.rgb; vClip = iClip;
   vLit = iLit; vLitC = iLitC; vLitR = iLitR; vMit = iMit; vMitC = iMitC; vMitR = iMitR;
   gl_Position = vec4(p.x * invRes.x * 2.0 - 1.0, 1.0 - p.y * invRes.y * 2.0, 0.0, 1.0);
 }`;
 const SPRITE_FRAG = /* glsl */ `
-in vec2 vUV; in vec2 vPx; in vec4 vCol; in vec4 vFx; in vec2 vRim; in vec3 vRimC; in vec4 vClip; in vec4 vBox;
+in vec2 vUV; in vec2 vPx; in vec4 vCol; in vec4 vFx; in vec4 vRim; in vec3 vRimC; in vec4 vClip; in vec4 vBox;
 in vec4 vLit; in vec4 vLitC; in vec4 vLitR; in vec4 vMit; in vec4 vMitC; in vec4 vMitR;
 uniform sampler2D tex; uniform int srcMode; uniform vec3 hazeTop; uniform vec3 hazeBot; uniform float invH; uniform vec3 airK;
 out vec4 fragColor;
@@ -312,10 +316,10 @@ void main() {
   UV = stirNow.x + stirPath.z > 0.0 ? clamp(stir(vUV), vBox.xy, vBox.zw) : vUV;
   vec2 gx = dFdx(UV), gy = dFdy(UV);
   vec4 s = texture(tex, UV, bias);
-  float a2 = texture(tex, clamp(UV + vRim, vBox.xy, vBox.zw), bias).a;
+  float a2 = texture(tex, clamp(UV + vRim.xy, vBox.xy, vBox.zw), bias).a;
   if (srcMode == 0) {
     s = smoothRead(s, tex, UV, vBox, gx, gy, bias);
-    a2 = smoothRead(vec4(a2), tex, clamp(UV + vRim, vBox.xy, vBox.zw), vBox, gx, gy, bias).a;
+    a2 = smoothRead(vec4(a2), tex, clamp(UV + vRim.xy, vBox.xy, vBox.zw), vBox, gx, gy, bias).a;
   }
   float a = s.a;
   if (a < 0.0015) discard;
@@ -361,6 +365,12 @@ void main() {
   }
   float mask = vClip.w < 0.0 ? sleeveMask(vPx, vClip, vRimC) : clipMask(vPx, vClip);
   float A = a * vCol.a * mask;
+  // A slice, one pixel soft at its sides, or all but the slice. That part is as much stronger there as the slice will
+  // cover of it, so the two together are exactly the whole.
+  bool rest = vRim.z + vRim.w < 0.0;
+  vec2 cut = min(rest ? -vRim.zw : vRim.zw, 0.5);
+  float slice = sat(cut.x + cut.y);
+  A *= rest ? (1.0 - slice) / max(1.0 - A * slice * (1.0 - vFx.y), 1e-4) : slice;
   fragColor = vec4(c * A, A * (1.0 - vFx.y));
 }`;
 
