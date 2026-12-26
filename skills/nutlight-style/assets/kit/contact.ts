@@ -2,6 +2,7 @@
 // A 2D rectangle, a world box and a moving furniture mesh use the
 // same local test. Tangency is contact. Only the open interior blocks.
 import * as THREE from 'three';
+import { smootherstep } from '../engine/util';
 import type { Art, Pt } from './art';
 import type { Cutout, DrawingBounds } from './cutout';
 import type { XYZ } from './depth';
@@ -9,8 +10,8 @@ import type { Path } from './motion';
 import { detour } from './route';
 import { checkArms } from './limb';
 import { cross, inOutline, checkHands, type DrawingPlane } from './overlap';
-import { dress, handOver, marked, reachOf, release } from './hands';
-import { endOn, POSE, type ArmAngles, type Joints, type SqDrawOpts, type SqPose, type Squirrel, type BodyPart } from './squirrel';
+import { dress, handOver, marked, reachOf, release, type Arm } from './hands';
+import { endOn, POSE, type ArmAngles, type Joints, type SqDrawOpts, type SqPose, type Squirrel, type BodyPart, type Touch } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
 
@@ -868,13 +869,19 @@ export interface GraspOptions {
  * motion. Use the returned pose and opts for both joints and drawing.
  * An unmoving mark locks a handle for pickup. Move the mark to carry it
  * or rest the prop's base on a shelf, then ease the weight back to zero. */
-export function grasp(
+export function grasp(actor: Squirrel, origin: Pt, pose: SqPose, art: Art, at: Pt | Attachment, o: SqDrawOpts = {}, how: GraspOptions = {}) {
+  return seat(actor, origin, pose, art, at, o, how);
+}
+
+/** Moves a prop once the body is where it will be. `short` is what a paw misses a point by, its fingers as they will be. */
+type Settle = (prop: Attachment, pose: SqPose, short: (arm: Arm, at: Pt) => number) => void;
+function seat(
   actor: Squirrel,
   origin: Pt,
   pose: SqPose,
   art: Art,
   at: Pt | Attachment,
-  o: SqDrawOpts = {},
+  o: SqDrawOpts,
   {
     socket,
     handle,
@@ -894,7 +901,8 @@ export function grasp(
     otherSwivel,
     sway = true,
     curl = 0.8,
-  }: GraspOptions = {}
+  }: GraspOptions,
+  settle?: Settle
 ) {
   const s = o.scale ?? 1;
   if (at instanceof Attachment) {
@@ -934,6 +942,20 @@ export function grasp(
       prop.pivot[1] -= shift * edge.normal[1];
     }
   }
+  // A grip on each side of a panel leaves both elbows outside the
+  // wrists. Use the handles at rest, so tilting it past vertical
+  // never flips the hinges in the middle of a carry.
+  if (other && endOn(o.view)) {
+    const across = (other[0] - (handle?.[0] ?? 0)) * (o.face ?? 1) < 0;
+    const bent = (a: ArmAngles) => ((a.own ?? a).across === undefined ? dress(a, { across }) : a);
+    pose = { ...pose, armN: bent(pose.armN), armF: bent(pose.armF) };
+  }
+  if (settle) {
+    const { span, toward } = grips(), bare = release(release(pose, 'N'), 'F');
+    const aimed = (d?: Pt): Touch | undefined => d && { angle: Math.atan2(d[1], (o.face ?? 1) * d[0]), weight: 1, follow: true };
+    const free = { ...bare, touchN: aimed(toward), touchF: aimed(span && [-span[0], -span[1]]) };
+    settle(prop, bare, (arm, at) => actor.reachGrip(...origin, ...at, o, free, arm, wristLimit).short);
+  }
   const opts: SqDrawOpts = {
     ...o,
     hold: art,
@@ -944,14 +966,6 @@ export function grasp(
     holdAt: actor.local(...origin, ...prop.pivot, o),
   };
   const { first, edge, span, toward } = grips();
-  // A grip on each side of a panel leaves both elbows outside the
-  // wrists. Use the handles at rest, so tilting it past vertical
-  // never flips the hinges in the middle of a carry.
-  if (other && endOn(o.view)) {
-    const across = (other[0] - (handle?.[0] ?? 0)) * (o.face ?? 1) < 0;
-    const bent = (a: ArmAngles) => ((a.own ?? a).across === undefined ? dress(a, { across }) : a);
-    pose = { ...pose, armN: bent(pose.armN), armF: bent(pose.armF) };
-  }
   const from = pose.armN.curl ?? 0;
   const hand = { ...pose, pointN: pose.pointN * (1 - k), armN: dress(pose.armN, { curl: from + (curl - from) * k }) };
   // On opposite edges of a tablet the two sets of fingers curl
@@ -1003,6 +1017,23 @@ export interface CarryOptions extends Omit<GraspOptions, 'handle' | 'other' | 's
 
 /** How far to give way once a margin of `room` is entered by x: nothing at its edge, then smoothly all of it. */
 const soft = (x: number, room: number) => (x <= 0 ? 0 : x < 2 * room ? (x * x) / (4 * room) : x - room);
+
+/** Where each load has been looked at while it rests. */
+const PLACES = new WeakMap<Art, Pt[]>();
+/** Nothing here moves a load off its place, so one that stands too high goes through the face. Look once at each place. */
+function lookAtRest(actor: Squirrel, origin: Pt, art: Art, at: Pt, { pose, opts, prop }: { pose: SqPose; opts: SqDrawOpts; prop: Attachment }) {
+  const s = opts.scale ?? 1, [x, y] = at, seen = PLACES.get(art) ?? [];
+  if (seen.length > 7 || seen.some(([u, v]) => Math.hypot(u - x, v - y) < 20 * s)) return;
+  PLACES.set(art, [...seen, at]);
+  // The corner of a drawing is often empty.
+  const { w, h } = art, left = -art.ax * w, top = -art.ay * h, m = Math.min((5 * s) / prop.scale, w / 4, h / 4);
+  const face = actor.bounds(...origin, pose, opts).filter(({ name }) => name === 'head' || name === 'muzzle');
+  if (!new Solid([left + m, top + m], [left + w - m, top + h]).follow(prop).crossings(face).length) return;
+  const high = origin[1] - Math.min(prop.point([left, top])[1], prop.point([left + w, top])[1]);
+  console.warn(
+    `[carry] ${actor.spec.name}: the load resting at (${Math.round(x)}, ${Math.round(y)}) goes into the face. Its top is ${Math.round(high)} px above the feet and belongs at about ${Math.round((endOn(opts.view) ? 230 : 200) * s)}: stand it lower`
+  );
+}
 
 /** A load in both arms, standing or on a walk, in any view. It finds a hold that both paws reach with their elbows bent,
  * goes with the shoulders and keeps under the chin. Draw with the returned pose and opts: they draw the load too, also
@@ -1056,38 +1087,53 @@ export function carry(
     angle, scale * s, middle
   );
   // The chin rests above the load and never on the paws. (Behind a back the load is on the other side of the chin.)
-  const under = (at: Attachment) => {
+  const under = (at: Attachment, p: SqPose) => {
     const edge = at.edge([middle[0], top]);
-    return o.view === 'back' ? 0 : soft(11 * s - actor.faceGap(...origin, pose, edge, o), 6 * s) / Math.max(0.5, -edge.normal[1]);
+    return o.view === 'back' ? 0 : soft(11 * s - actor.faceGap(...origin, p, edge, o), 6 * s) / Math.max(0.5, -edge.normal[1]);
   };
-  const mark: Pt = [hold.pivot[0], hold.pivot[1] + under(hold)];
-  // Up first and then in. On the way back, over its place and then down.
+  const mark: Pt = [hold.pivot[0], hold.pivot[1] + under(hold, pose)];
+  // Up first and then in. On the way back, over its place and then down. From a place above the hold it comes in first,
+  // so that it never sinks into what it stood on.
   const over = 1 - (1 - k) ** 2,
-    land = k * k;
-  let prop = rest
+    land = rest && rest.at[1] < mark[1] ? 1 - (1 - k) ** 3 : k * k;
+  const prop = rest
     ? new Attachment([mark[0] + (rest.at[0] - mark[0]) * over, mark[1] + (rest.at[1] - mark[1]) * land], angle + ((rest.angle ?? 0) - angle) * k, scale * s)
     : new Attachment(mark, angle, scale * s);
   // The body bends to a load that stands ahead of it, before the paws close and until they have let go.
   const effort = Math.min(1, 1.6 * weight) * over;
   if (effort > 0 && !front) pose = actor.brace(...origin, ...prop.point(b), o, pose, 'F', effort * effort * (3 - 2 * effort), true);
-  // Before an arm is straight it draws the load in, so a stride that swings one shoulder back never pulls a paw off.
-  if (weight > 0 && k < 1) {
-    const room = 14 * s, bare = release(release(pose, 'N'), 'F');
-    for (let i = 0; i < 3; i++) {
-      const J = actor.joints(...origin, bare, o), to: Pt = [prop.pivot[0], prop.pivot[1]];
-      for (const [arm, grip, shoulder] of [['N', a, J.shoulderN], ['F', b, J.shoulderF]] as const) {
-        const p = prop.point(grip), dx = p[0] - shoulder[0], dy = p[1] - shoulder[1], m = Math.hypot(dx, dy) || 1;
-        const pull = soft(actor.reachGrip(...origin, p[0] + (dx / m) * room, p[1] + (dy / m) * room, o, bare, arm).short, room);
-        to[0] -= (dx / m) * pull;
-        to[1] -= (dy / m) * pull;
+  // Before an arm is straight it draws the load in, so a stride that swings one shoulder back never pulls a paw off. It
+  // draws harder as the load leaves its place, where nothing moves it. The load comes in under the chin first. What an
+  // arm still lacks then comes to it by the shortest way.
+  const draw = smootherstep(0, 0.5, 1 - k);
+  const settle: Settle = (prop, p, short) => {
+    const J = actor.joints(...origin, p, o), at = prop.pivot;
+    for (let i = 0; i < 7 && draw; i++) {
+      const hug = i < 4, low = hug ? under(prop, p) : 0, room = (hug ? 14 : 4) * s;
+      at[1] += (1 - over) * low;
+      for (const [arm, grip, [x, y]] of [['N', a, J.shoulderN], ['F', b, J.shoulderF]] as const) {
+        const [u, v] = prop.point(grip), m = Math.hypot(u - x, v - y) || 1, dx = (u - x) / m, dy = (v - y) / m;
+        const pull = draw * soft(short(arm, [u + dx * room, v + dy * room]), room);
+        at[0] -= dx * pull;
+        at[1] -= dy * pull * Math.exp(-low / s);
       }
-      // Drawn in, it could come up against the chin.
-      to[1] += (1 - over) * under(new Attachment(to, prop.angle, scale * s));
-      prop = new Attachment(to, prop.angle, scale * s);
     }
+  };
+  // From the front the open paws are behind the load with their arms. They swing out past its sides and close over it
+  // from there.
+  const round = o.view === 'front';
+  if (round && !how.via) {
+    const side = Math.sign(a[0] - b[0]);
+    const swing = ([x]: Pt, sign: number): Pt => {
+      const edge = left + (sign > 0 ? art.w : 0);
+      return [sign * s * Math.min(90, 2.6 * scale * Math.abs(edge - x)), 0];
+    };
+    how = { ...how, via: swing(a, side), otherVia: how.otherVia ?? swing(b, -side) };
   }
-  const held = grasp(actor, origin, pose, art, prop, o, { ...how, weight, handle: a, other: b });
+  const held = seat(actor, origin, pose, art, prop, o, { ...how, weight, handle: a, other: b }, settle);
+  if (round) held.opts.holdRound = smootherstep(0.6, 0.8, weight);
   if (!front) held.opts.holdBetween = true;
+  if (rest && k > 0.98 && weight > 0.98 && o.view !== 'back' && o.view !== 'away') lookAtRest(actor, origin, art, rest.at, held);
   return held;
 }
 

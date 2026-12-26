@@ -434,17 +434,20 @@ pip.draw(st, x, y, this.act(t), o)
   the table: close the paws with `weight` while `k` is 1, then bring `k` to 0. Reverse both to put it back.
 
   ```ts
-  const crate = N.bakeFit(c => N.paintCrate(c, R, 170, 124, { shadow: 0 }))      // a field. Its origin is a lower corner
+  const crate = N.bakeFit(c => N.paintCrate(c, R, 140, 90, { shadow: 0 }))       // a field. Its origin is a lower corner
   // in the act
   const go = N.walkTo(t, 1.7, 4.6, 560, 1370, 1, 140, 'walk')
   const early = t < 3, k = early ? 1 - N.smootherstep(1, 1.6, t) : N.smootherstep(4.8, 5.5, t)
   const held = N.carry(pip, [go.x, 900], N.alive(go.pose, t, 4), crate, { face: go.face }, {
-    weight: N.window01(t, .35, 6.2, .6, .5), rest: { at: [early ? 622 : 1432, 770], k }
+    weight: N.window01(t, .35, 6.2, .6, .5), rest: { at: [early ? 600 : 1410, 820], k }
   })
   ```
 
-  In profile stand with the middle of the load 100 to 180 × scale ahead, on something about 130 high. The body leans in
-  to it. From the front keep it within 90 of the actor's own line. A place out of reach reports the miss.
+  At rest the top of the drawing belongs about 200 × scale above the feet, just under the chin (`900 - 200 + crate.oy`
+  above). A small load can stand lower and then rises further. Seen from the front or from behind, where the body
+  doesn't bend to it, make it 230. Higher it goes into the face, which the console reports. In profile its middle
+  belongs 100 to 140 × scale ahead, in the `'back'` view 80 to 100, and from the front or `'away'` within 40 of the
+  actor's own line, on the side they turn to. A place out of reach reports the miss.
   `grips: [[-60,40], [60,40]]` names two points of the art to hold it by, `shift` moves the hold forward and down,
   `angle` tips it (up to .3 either way).
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.

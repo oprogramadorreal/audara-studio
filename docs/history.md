@@ -3138,6 +3138,9 @@ found a second reach that threw the head 30 units. Trying the acting calls in ev
 dropping the arm to its rest at once, by up to 347 units, as it did in 0.30.0. Full wind on a depth card showed the
 drawing beside it in the atlas. All three have checks finer than a frame. A render of every example with the cut sides
 of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
+`carry` was swept the same way, with eight sizes of load from every height it can stand at. In about a third of the lifts
+something jumped as the load left its table, by up to 57 units. Nothing within reach jumps now, but for a tall box that
+stands before the face. The guide's own example had its crate there, which the console now reports.
 A last look at the finished clips found the low sun tinting the white of the tram driver's far eye, and the stones at
 the front of a meadow standing like headstones, one of them lit on the side away from the sun. They are low domes now,
 as in 07.

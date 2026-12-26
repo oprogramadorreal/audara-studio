@@ -691,7 +691,9 @@ a flexed painting keeps its roots still, and a view in layers has to measure lik
 wrapped round the camera. They check both arms through pose changes,
 including a folded elbow, a two-handed carry and a wrist turning through the camera. `carry` takes five sizes
 of load through a stand, a walk and a run in each view, level and tipped. Both paws have to stay on it, clear of the
-head, and it may not twitch against the shoulders.
+head, and it may not twitch against the shoulders. Lifted off its place it may not jump, however finely the lift is cut,
+and from the front no paw may come through it. The example in the kit's guide plays at 60 fps: its crate has to rise and
+keep out of the face, and one that stands too high has to be named in the console.
 For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
 between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
 first using keys, then a mirrored blend with breathing. It reports the shortest projected

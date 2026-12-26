@@ -5534,6 +5534,8 @@ export interface SqDrawOpts extends DrawOpts {
   holdBetween?: boolean;
   /** Seal the palm over the prop as it closes. Set by grasp(). */
   holdWeight?: number;
+  /** From the front, how far the fingers have come round a load: at 0 the open paws are still behind it. Set by carry(). */
+  holdRound?: number;
   /** what to skip (a chair hides the legs) */
   noLegs?: boolean;
   /** the scene's light on the character, from the stage's look (default on): the key light's colour on the fur, a thin
@@ -7554,14 +7556,14 @@ export class Squirrel {
         // Keep that order throughout the gesture, including below the
         // chin where the forearm no longer needs an extra pass.
         if (away && held) placeHeld(held);
-        const over = !away && held;
-        if (across) tube(R.armN, rk, undefined, over ? null : pawN, 1, ovN >= 1 ? 1 : 0);
-        tube(R.armF, rkF, undefined, over && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
-        if (!across) tube(R.armN, rk, undefined, over ? null : pawN, 1, ovN >= 1 ? 1 : 0);
+        const over = !away && held, round = clamp(o.holdRound ?? 1), closed = over && round === 1;
+        if (across) tube(R.armN, rk, undefined, closed ? null : pawN, 1, ovN >= 1 ? 1 : 0);
+        tube(R.armF, rkF, undefined, closed && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
+        if (!across) tube(R.armN, rk, undefined, closed ? null : pawN, 1, ovN >= 1 ? 1 : 0);
         if (over) {
           placeHeld(over);
-          if (o.holdBoth) fingers(R.armF, pawF);
-          fingers(R.armN, pawN);
+          if (o.holdBoth) fingers(R.armF, pawF, undefined, round);
+          fingers(R.armN, pawN, undefined, round);
         }
       };
       if (away) arms();

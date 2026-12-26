@@ -1205,9 +1205,15 @@ the user's own library. They wanted it repeatable without a session reading the 
   lean and the sway of the walk, each solved by the scene. A session new to the kit found four helpers and none that
   did all of it, and its load hung from one paw. `carry` takes the picture of the load and the pose, and finds a hold
   that both paws reach with their elbows bent. It gives way to the chin and to an arm about to straighten along one
-  smooth curve. A first version corrected each frame after the fact, and the load twitched at a run. In profile the
-  load is painted between the far arm and the body. Over the near sleeve the paws floated on it, and under that
-  sleeve the shoulder showed as a stump.
+  smooth curve. A first version corrected each frame after the fact, and the load twitched at a run. The next began to
+  correct the moment the load left its table, which showed as a jump, and took the wrist to be freer than a closed grip
+  is, so a paw could miss. The correction now grows from nothing as the load leaves, and is measured with the fingers
+  as they will hold. In profile the load is painted between the far arm and the body. Over the near sleeve the paws
+  floated on it, and under that sleeve the shoulder showed as a stump. From the front the open paws had lain on a box
+  like two loose hands. They are behind it now, swing out past its sides and close over it there.
+  A load at rest stays exactly where the scene stands it, so nothing takes it out of the face when it stands too high.
+  The guide's own example did, and it took a look at every frame to see it. The guide now gives a height that works for
+  any size, and the console names a load that reaches the face.
 - **A face reads from any side.** The expressions had been drawn from the front and thinned out in the turn, so a
   frown in three quarters was a face at rest. A pressed brow now lies flat on its lid in every view and a firm mouth
   runs level to its corner. `tired` and `strained` joined the list, since most of what these squirrels act out is
