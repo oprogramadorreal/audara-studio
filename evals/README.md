@@ -676,8 +676,12 @@ pixel grid of held and moving parts, including the vest and backpack straps, wit
 It also tests motion timing, sloping ground, hand sockets and clearance along the way.
 The comparison checks measure both speed peaks and the hold between them.
 A look moves the head with the eyes, a gesture starts in the hips at an even pace, and neither moves
-a hand that holds something or a head the pose has set. `perform` has to give back a held pose exactly,
-trail a start, run past a stop and leave every hand and foot alone. A camera on `hover` stays within a
+a hand that holds something or a head the pose has set. A second hand on its way, a second look or a blend
+between two poses may not throw the head or an elbow, at steps far finer than a frame. One hand goes from any act
+to any other (pressing, pointing, waving, holding, lifting, a palm on a desk, a finger on a wall) without falling to
+its rest on the way. `perform` has to give back a
+held pose exactly, trail a start, run past a stop and leave every hand and foot alone. It takes lists and records as
+they are, and says when an act reads something it doesn't set itself. A camera on `hover` stays within a
 few pixels of its frame.
 Pass the folder
 of an initialized code-video project with its dependencies installed as the first argument to include
@@ -686,8 +690,8 @@ The tests use the project's copy of three.js. The wind has to be the same whiche
 a flexed painting keeps its roots still, and a view in layers has to measure like one painting, flat or
 wrapped round the camera. They check both arms through pose changes,
 including a folded elbow, a two-handed carry and a wrist turning through the camera. `carry` takes five sizes
-of load through a stand, a walk and a run in each view. Both paws have to stay on it, clear of the face, and it
-may not twitch against the shoulders.
+of load through a stand, a walk and a run in each view, level and tipped. Both paws have to stay on it, clear of the
+head, and it may not twitch against the shoulders.
 For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
 between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
 first using keys, then a mirrored blend with breathing. It reports the shortest projected
@@ -736,7 +740,8 @@ It compares the same deck with and without the carriages and checks a short flar
 The whole cast turns, waves and blinks in each view while the test watches for a gradient painted
 under a fading `globalAlpha`, which stopped the preview on the first turn of a head.
 One windy instant is drawn over two different pictures, and after two different cameras. It has to
-match exactly, so nothing of the frame before can stay in it. A layer that ends inside the frame shows the
+match exactly, so nothing of the frame before can stay in it. A green plant lies beside a red panel in one atlas, and
+no wind may bring any red in. A layer that ends inside the frame shows the
 sky's colour whatever was there before, and the console names the side and the depth of the gap once.
 A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
 the chest keeps turning in the same direction. The haunch across the body goes behind the belly on the way,
@@ -764,7 +769,7 @@ scales and checks the neighbouring scene still bakes at full resolution. It also
 smile across all 25 offsets within a five-unit block on the cast sheet. In a hop, two
 frames of one drawing share a time and height for the gaze as the sprite rises.
 
-With Beacons, Post, Tram, Chimes and Wind installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
+With Beacons, Post, Tram, Chimes, Wind, Gestures and Relay installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
 The history shot compares both heel positions with their projected marks at 240 Hz and
 checks that each foot stays in place during stance. Two markers painted in the actual
 cutouts track the grips through a change of depth order. Their centres are measured
@@ -776,7 +781,8 @@ grip, follows its axle and checks ink against the seat and platform. Both sample
 On Chimes the same sampling checks the soles, the painted feet and all the keys on
 both the climb and the descent. A plant has to stay in place on a tread as the body passes.
 At 1 ms intervals through the Wind overlap, the four blade tips and centre of the toy
-are compared with the same points projected through the mill's camera.
+are compared with the same points projected through the mill's camera. Every act given to `perform` is played from
+start to end like the preview does, and none may read what another has moved.
 
 For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated

@@ -3106,6 +3106,7 @@ the loose parts follow", "A setting moves without being asked", "Painted in the 
   head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through,
   and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in three quarters
   and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view, still or walking.
+  A hand goes straight from one mark to the next (`hands.ts`).
   Turned, the belly passes in front of the far haunch as in 02, at any lean.
 - The settings, redrawn from 03–08: open country in `nature.ts`, `peaks.ts` and `shrubs.ts`, city towers in
   `towers.ts` and the waterfront in `vista.ts`, the computing hall in `hall.ts`, the Moon base and its rover, planets
@@ -3130,9 +3131,14 @@ Playing the first turn of a head stopped the preview for 60 ms at one frame, as 
 the eye now fades in its colours like the iris, and so does every other gradient on the cast. The longest gap on a
 first play of the examples is 24 ms. `verify` caught the frame before leaving a trace twice: the wind was laid
 out round the camera of the last frame, and the sky layer of a lake view ended in a half clear row at the horizon. The
-wind now waits for the shot's view and the sky goes on behind the shore. A render of every example with the cut sides
+wind now waits for the shot's view and the sky goes on behind the shore. It can't see into what `perform` remembers, as
+one page keeps its first answer: the tram's scout turned an ear by a third of a degree after a seek. The two are one
+act now, and the console says when an act reads what another has moved. Moving a weight by less than a thousandth
+found a second reach that threw the head 30 units. Trying the acting calls in every pair found one hand's second mark
+dropping the arm to its rest at once, by up to 347 units, as it did in 0.30.0. Full wind on a depth card showed the
+drawing beside it in the atlas. All three have checks finer than a frame. A render of every example with the cut sides
 of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
-Playback keeps the old kit's rate on an RTX 5070 Laptop, 225 frames a second or more in every example on a 240 Hz
+Playback keeps the old kit's rate on an RTX 5070 Laptop, 180 to 225 frames a second in every example on a 240 Hz
 screen. It opens a little later. The examples took 2.2 to 4.1 seconds to open, rehearsal included, and take 2.4 to 6.9.
 The relay had reached 16 before its three causes were found (design.md, "A richer
 picture still opens quickly").

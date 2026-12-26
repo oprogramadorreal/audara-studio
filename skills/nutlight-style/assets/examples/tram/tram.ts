@@ -98,7 +98,7 @@ export default class Tram extends Scene {
       const bumper = new THREE.Vector3(),
         joint = new THREE.Vector3();
       N.rehearse(0, 8, (t, check) => {
-        const { pose, opts, prop } = this.ride(t);
+        const { ride: { pose, opts, prop }, hail } = this.acts(t);
         const landing = this.platform.solid;
         if (seat.solid.intersects(landing)) throw Error('seat against platform');
         // The trim projects past the seat. Check its two right corners too.
@@ -110,7 +110,7 @@ export default class Tram extends Scene {
         if (st.coverScale(this.sky) > 1) throw Error('panorama');
         for (const tree of [near, far]) if (st.exposedEdges(tree, 'top', 'left').length) throw Error('tree edge');
         for (const line of forest) if (st.exposedEdges(line, 'bottom').length) throw Error('pine edge');
-        check(this.scout, this.hail(t), { card: this.friend, draw: greet, margin: 16, against: { landing } });
+        check(this.scout, hail, { card: this.friend, draw: greet, margin: 16, against: { landing } });
         const bar = prop.part('shaft', 9, [0, 42], socket),
           knob = prop.part('grip', 12, [0, -25], [0, 32]);
         const { parts } = check(this.driver, pose, {
@@ -131,9 +131,9 @@ export default class Tram extends Scene {
       });
     }
   }
-  // Both tails swing on after the car. perform() reads the present last, which leaves the camera and the car there.
-  ride = N.perform((t: number) => this.action(t));
-  hail = N.perform((t: number) => this.greeting(t));
+  // Both tails swing on after the car. The scout watches the driver through the same camera, so the two are one act: at
+  // each moment it moves the car and the camera first. perform() reads the present last, which leaves them there.
+  acts = N.perform((t: number) => ({ ride: this.action(t), hail: this.greeting(t) }));
   greeting(t: number) {
     // Finish with the waving paw up as the car settles.
     const b = ease(6.04, 6.69, t);
@@ -221,7 +221,7 @@ export default class Tram extends Scene {
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const { st, card, driver } = this;
     st.begin(out).stir(f.lt);
-    const { pose, opts } = this.ride(f.lt);
+    const { ride: { pose, opts }, hail } = this.acts(f.lt);
     const source = this.sun.on(card);
     const lit = ease(4.36, 4.68, f.lt) * (1 - ease(6.23, 6.93, f.lt));
     this.lamp.visible = lit > 0;
@@ -233,7 +233,7 @@ export default class Tram extends Scene {
     // target and rendering its shadow through the first part of the ride.
     this.friend.mesh.visible = f.lt > 5.3;
     if (this.friend.mesh.visible)
-      this.friend.draw(st, this.scout, this.hail(f.lt), { ...greet, ...this.sun.on(this.friend, 0.88) });
+      this.friend.draw(st, this.scout, hail, { ...greet, ...this.sun.on(this.friend, 0.88) });
     st.show();
     return st.end();
   }

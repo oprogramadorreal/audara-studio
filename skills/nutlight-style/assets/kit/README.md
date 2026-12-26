@@ -232,7 +232,7 @@ c.restore()
   guides together without moving a hand on a prop. `head` tilts in the picture. `nod` (−0.21 to
   +0.21 radians) turns the face up or down over the cheeks. Its effect fades toward profile.
   `watch` moves the eyes first, then turns and tips the head a little after them. It keeps a `yaw` or
-  `nod` the pose gives. Use `nod: 0` for an eyes-only glance. From the front `tilt` puts the weight over
+  `nod` the pose gives, however many looks follow. Use `nod: 0` for an eyes-only glance. From the front `tilt` puts the weight over
   one foot and `headTilt` tips the head to a side (.1 shows, .2 is a question). Both are radians, positive to
   the drawing's right before `face` mirrors it. To look down at a partner
   without turning the body back, and let both resting forearms drop toward the belly, use
@@ -336,10 +336,12 @@ pip.draw(st, x, y, this.act(t), o)
 
 - It reads the last second and a half of the act, so a seek gives the same frame. Only the tail and the
   ears change. Every paw and foot stays where the act put it.
-- Make it once. It remembers where the act was, so a frame asks for the act twice, however far back it looks.
+- Make it once. It remembers where the act was, so a frame asks for the act about twice, however far back it looks.
   Take all the pose depends on from the `t` the act receives: the mark, the weights, the walker's own `x`.
   With a value from outside the tail can't answer it, and a seek could bring back another frame.
-- An act can return everything a frame needs, such as `{ near, small, signal }` or what `grasp` returns. Each
+- Two actors who look at each other share one act, `(t) => ({ ride: driver(t), hail: scout(t) })`, and so do all who
+  depend on a camera or a card that the act moves. The console says `[act]` when one reads what another has moved.
+- An act can return everything a frame needs, such as `{ near, small, signal }`, a list or what `grasp` returns. Each
   pose in it gets its follow-through and the rest comes back as it is at `t`. The act is asked for `t` last, so
   it may also move a card or a lever.
 - A second argument scales the follow-through and 0 leaves the pose alone. Rehearse the same act you draw.
@@ -420,8 +422,9 @@ pip.draw(st, x, y, this.act(t), o)
   For a raised mark above the desk pass `support: deskEdge` with the pad.
   From the front, the shoulder rolls back for a close mark and a long reach takes the weight with it
   (`sway: false` keeps the hips where the pose has them, on `grasp` too).
-  Pin the other hand with `joint:'tipF'`
-  on the resulting pose. Set `brace:false` to keep the torso where you put
+  Pin the other hand with `joint:'tipF'` on the resulting pose. The body stays with
+  the hand that closed first. A second mark for the same hand, as in pointing at a button and then
+  pressing it, takes it straight across. Leave the first on until the second has arrived. Set `brace:false` to keep the torso where you put
   it and `armN.upper` or `armF.upper` to specify the foreshortening yourself.
   A target high behind a shoulder can still force a fold. Check the arms and
   move the target or the seat if needed.
@@ -431,7 +434,7 @@ pip.draw(st, x, y, this.act(t), o)
   the table: close the paws with `weight` while `k` is 1, then bring `k` to 0. Reverse both to put it back.
 
   ```ts
-  const crate = N.bakeFit(c => N.paintCrate(c, R, 170, 124))      // a field. Its origin is a lower corner
+  const crate = N.bakeFit(c => N.paintCrate(c, R, 170, 124, { shadow: 0 }))      // a field. Its origin is a lower corner
   // in the act
   const go = N.walkTo(t, 1.7, 4.6, 560, 1370, 1, 140, 'walk')
   const early = t < 3, k = early ? 1 - N.smootherstep(1, 1.6, t) : N.smootherstep(4.8, 5.5, t)
@@ -442,7 +445,8 @@ pip.draw(st, x, y, this.act(t), o)
 
   In profile stand with the middle of the load 100 to 180 × scale ahead, on something about 130 high. The body leans in
   to it. From the front keep it within 90 of the actor's own line. A place out of reach reports the miss.
-  `grips: [[-60,40], [60,40]]` names two points of the art to hold it by, `shift` moves the hold forward and down.
+  `grips: [[-60,40], [60,40]]` names two points of the art to hold it by, `shift` moves the hold forward and down,
+  `angle` tips it (up to .3 either way).
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
   The art's pivot is the first handle unless you give `handle`. Both `handle` and `other`
   (a second handle) are offsets from the pivot in the art.

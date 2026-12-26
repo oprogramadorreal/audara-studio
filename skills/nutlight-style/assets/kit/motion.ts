@@ -108,12 +108,21 @@ const TICKS = 48000;
 /**
  * The last second and a half of the track `at`, newest first and without the present, for springPull():
  * `lookBack(at)(t)`. A look is five frames of sixty before the next, so all but the newest were already made for an
- * earlier frame. It keeps them: `at` has to be a function of its time and nothing else.
+ * earlier frame. It keeps them: `at` has to be a function of its time and nothing else. With `same`, one it kept is
+ * asked for again every few frames, and the console says when the answer has changed.
  */
-export function lookBack<T>(at: (time: number) => T): (t: number) => T[] {
+export function lookBack<T>(at: (time: number) => T, same?: (a: T, b: T) => boolean): (t: number) => T[] {
   const seen = new Map<number, T>(), step = LOOK * TICKS;
+  let asked = 0;
   return (t) => {
     const now = Math.round(t * TICKS), past: T[] = [];
+    if (same && ++asked % 7 === 0) {
+      const tick = now - (2 + asked % (LOOKS - 2)) * step, kept = seen.get(tick);
+      if (kept !== undefined && !same(kept, at(tick / TICKS))) {
+        same = undefined;
+        console.warn(`[act] an act given to perform() moved in two ways at ${(tick / TICKS).toFixed(2)} s: it reads something it doesn't set itself, like a camera or a card that another act moves. A seek could draw another frame. Put both in one act`);
+      }
+    }
     for (let i = 1; i < LOOKS; i++) {
       const tick = now - i * step;
       let q = seen.get(tick);

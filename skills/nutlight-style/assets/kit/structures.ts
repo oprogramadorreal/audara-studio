@@ -1242,14 +1242,14 @@ export function paintSlabEdge(c: C2, R: Rig, x0: number, x1: number, y: number, 
 // ------------------------------------------------------------------------------------------------------------
 /** A wooden crate seen three-quarter, origin its bottom-left front corner: three values (the top the lightest; of the
  * front and the side, the one toward the rig's light the lighter), boards on every face, an edge of light where two
- * lit faces meet, a contact shadow leaning away from the light. */
-export function paintCrate(c: C2, R: Rig, w: number, h: number, o: { d?: number; col?: string } = {}) {
+ * lit faces meet, a contact shadow leaning away from the light (`shadow: 0` for one that gets carried off). */
+export function paintCrate(c: C2, R: Rig, w: number, h: number, o: { d?: number; col?: string; shadow?: number } = {}) {
   const k = R.c, d = o.d ?? w * 0.3, col = o.col ?? k.wood, dark = mixs(col, k.woodDark, 0.6), lit = mixs(col, k.beamLit, 0.5);
   const dx = d * 0.6, dy = d * 0.45, sideLit = R.L[0] > 0.2, lw = Math.max(1, w * 0.012);
   // the contact shadow, leaning away from the light (under a light from the right it stops 6 px left of the front
   // corner, the room a default bake leaves there: the crate's origin is that corner, and nothing else is left of it)
   const sx1 = w * 1.17 + dx * 0.3 - (sideLit ? w * 0.07 : -w * 0.03), sx0 = Math.max(-6, sx1 - w * 1.24);
-  c.fillStyle = css(k.rackGroove, 0.34); c.fill(ell((sx0 + sx1) / 2, 1, (sx1 - sx0) / 2, Math.max(3, h * 0.05)));
+  c.fillStyle = css(k.rackGroove, 0.34 * (o.shadow ?? 1)); c.fill(ell((sx0 + sx1) / 2, 1, (sx1 - sx0) / 2, Math.max(3, h * 0.05)));
   // the front: soft light across the boards, lighter toward the light
   c.fillStyle = sideLit ? lgrad(c, 0, 0, w, 0, [[0, mixs(col, dark, 0.4)], [0.5, mixs(col, dark, 0.18)], [1, col]]) : lgrad(c, 0, 0, w, 0, [[0, mixs(col, lit, 0.35)], [0.6, col], [1, mixs(col, dark, 0.25)]]); c.fillRect(0, -h, w, h);
   c.fillStyle = lgrad(c, 0, -h * 0.22, 0, 0, [[0, css(k.woodDark, 0)], [1, css(k.woodDark, 0.3)]]); c.fillRect(0, -h * 0.22, w, h * 0.22);

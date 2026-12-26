@@ -176,7 +176,7 @@ export class Field {
 /** Give a mesh the movement of its painting. Meshes with none need no attributes: theirs read as zero. */
 export function stirMesh(g: THREE.BufferGeometry, a: Art) {
   const uv = g.getAttribute('uv'), n = uv.count, m = movesOf(a), du = a.u1 - a.u0, dv = a.v1 - a.v0;
-  const blade = new Float32Array(4 * n), move = new Float32Array(4 * n), path = new Float32Array(4 * n);
+  const blade = new Float32Array(4 * n), move = new Float32Array(4 * n), path = new Float32Array(4 * n), room = new Float32Array(4 * n);
   if (m)
     for (let i = 0; i < n; i++) {
       const x = (uv.getX(i) - a.u0) / du, y = (uv.getY(i) - a.v0) / dv, { give: s, path: p } = m, j = 4 * i;
@@ -187,16 +187,19 @@ export function stirMesh(g: THREE.BufferGeometry, a: Art) {
       }
       if (p) { path[j] = (x - p[0]) / p[2]; path[j + 1] = (y - p[1]) / p[3]; path[j + 2] = p[2] * du; path[j + 3] = p[3] * dv; }
     }
+  // Moved paint is read from its own region, never from the drawing beside it in an atlas.
+  if (m && !a.drift) for (let i = 0; i < n; i++) room.set([a.u0, a.v0, a.u1, a.v1], 4 * i);
   // A repeating sheet passes by reading further along (Art.drift).
   if (a.drift) for (let i = 0; i < n; i++) move[4 * i + 2] = (a.drift / a.w) * du;
   g.setAttribute('stirBlade', new THREE.BufferAttribute(blade, 4));
   g.setAttribute('stirMove', new THREE.BufferAttribute(move, 4));
   g.setAttribute('stirPath', new THREE.BufferAttribute(path, 4));
+  g.setAttribute('stirRoom', new THREE.BufferAttribute(room, 4));
 }
 export const PAPER_STIR = {
   vertexHead: /* glsl */ `
-attribute vec4 stirBlade; attribute vec4 stirMove; attribute vec4 stirPath;
-varying vec4 vStirBlade; varying vec3 vStirMove; varying vec4 vStirPath; varying float vStirPlace;
+attribute vec4 stirBlade; attribute vec4 stirMove; attribute vec4 stirPath; attribute vec4 stirRoom;
+varying vec4 vStirBlade; varying vec3 vStirMove; varying vec4 vStirPath; varying vec4 vStirRoom; varying float vStirPlace;
 `,
   vertex: /* glsl */ `
   {
@@ -209,14 +212,14 @@ varying vec4 vStirBlade; varying vec3 vStirMove; varying vec4 vStirPath; varying
     #endif
     spot = modelMatrix * spot; along = modelMatrix * along;
     vStirPlace = spot.x - 0.5 * spot.z;
-    vStirBlade = stirBlade; vStirPath = stirPath;
+    vStirBlade = stirBlade; vStirPath = stirPath; vStirRoom = stirRoom;
     // A mirrored drawing still leans the way the wind blows.
     vStirMove = vec3(along.x < 0.0 ? -stirMove.xy : stirMove.xy, stirMove.z);
   }
 `,
   fragmentHead: /* glsl */ `
 uniform sampler2D windStrip; uniform vec4 windAt;
-varying vec4 vStirBlade; varying vec3 vStirMove; varying vec4 vStirPath; varying float vStirPlace;
+varying vec4 vStirBlade; varying vec3 vStirMove; varying vec4 vStirPath; varying vec4 vStirRoom; varying float vStirPlace;
 ${MOVES}
 vec2 stir(vec2 uv) {
   if (windAt.w == 0.0) return uv;
@@ -228,7 +231,8 @@ vec2 stir(vec2 uv) {
   }
   if (vStirPath.z > 0.0) uv += glitter(vStirPath.xy, windAt.z) * vStirPath.zw;
   uv.x -= fract(vStirMove.z * windAt.z);
-  return uv;
+  // (meshes without the attribute read 0, 0, 0, 1)
+  return vStirRoom.z > 0.0 ? clamp(uv, vStirRoom.xy, vStirRoom.zw) : uv;
 }
 `,
 };

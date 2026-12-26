@@ -103,7 +103,7 @@ function paper(a: Art, soft: boolean, field: Field) {
         '#include <map_fragment>',
         `
       vec2 inkUv = stir(vMapUv);
-      vec4 ink = smoothRead(texture2D(map, inkUv), map, inkUv, vec4(0.0, 0.0, 1.0, 1.0), dFdx(inkUv), dFdy(inkUv), 0.0);
+      vec4 ink = smoothRead(texture2D(map, inkUv), map, inkUv, vStirRoom.z > 0.0 ? vStirRoom : vec4(0.0, 0.0, 1.0, 1.0), dFdx(inkUv), dFdy(inkUv), 0.0);
       vec3 dye = ink.rgb / max(ink.a, 0.001);
       if (ink.a < 0.3) {
         // Nearly clear paint: take its colour from a few texels round, as the sprites do (stage-gl.ts).

@@ -2167,6 +2167,54 @@ try {
   });
   assert.deepEqual([again.seam, again.wind], [0, 0], 'the last frame left a trace');
   assert.ok(again.moved > 1000, 'nothing stirred');
+  // Wind reads a drawing's paint a little to one side. On a depth card
+  // it read past the edge and brought in the drawing beside it in the
+  // atlas: a red panel showed at the sides of a green plant.
+  const bled = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 960, h = 540, out = new T.WebGLRenderTarget(w, h), bytes = new Uint8Array(w * h * 4);
+    const deep = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'bled' }, N.rig('city'));
+    try {
+      const [tall, short] = deep.build(() => {
+        const atlas = new N.Atlas(1800, 440), flex = { root: [200, 370], tip: [200, 15], flutter: 0.12 };
+        const fill = (color: string, x: number, wide: number, tall: number) => (c: CanvasRenderingContext2D) => {
+          c.fillStyle = color;
+          c.fillRect(x, 370 - tall, wide, tall);
+        };
+        return [370, 240].map((tall) => {
+          atlas.add(400, 370, fill('#FF0000', 0, 400, 370));
+          return atlas.add(400, 370, fill('#00FF00', 170, 60, tall), { anchor: [0.5, 0.5], flex });
+        });
+      });
+      // By itself and mirrored, two of a kind in a batch, and two kinds in another.
+      const at = (art, x: number, y: number) => deep.place(art, 1.4, [x, y, 0]);
+      at(tall, -2.2, 0.8);
+      at(tall, -2.2, -0.8).scale.x *= -1;
+      deep.batch([at(tall, 0, 0.8), at(tall, 0, -0.8)]);
+      deep.batch([at(tall, 2.2, 0.8), at(short, 2.2, -0.8)]);
+      return [0, 1, 0.75, 0.5, -0.5, -1].map((wind, i) => {
+        deep.begin(out).stir(i / 2, () => wind).view([0, 0, 6], [0, 0, 0]);
+        deep.show();
+        renderer.readRenderTargetPixels(out, 0, 0, w, h, bytes);
+        const n = { red: 0, green: 0, side: 0 };
+        for (let j = 0; j < bytes.length; j += 4) {
+          if (bytes[j]! > 60) n.red++;
+          if (bytes[j + 1]! > 150) { n.green++; n.side += (j / 4) % w; }
+        }
+        return n;
+      });
+    } finally {
+      deep.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  assert.deepEqual(bled.map((n) => n.red), bled.map(() => 0), 'the wind brought in the drawing next door');
+  assert.ok(bled.every((n) => n.green > 0.9 * bled[0]!.green), 'the wind lost some of the plant');
+  assert.ok(Math.abs(bled[1]!.side / bled[1]!.green - bled[5]!.side / bled[5]!.green) > 2, 'the plants stood still');
   // Two examples stood a laptop in a box worked out by hand, and it cut
   // the top off the lid. A fitted box holds all that a roomy one does,
   // with the origin in the same place, and nothing touches its sides.

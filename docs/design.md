@@ -1157,18 +1157,26 @@ the user's own library. They wanted it repeatable without a session reading the 
   so the rump stays over the feet. A look starts in the eyes and the head comes after them. A gesture starts in
   the hips, the hand opens at an even pace, and a long reach takes the weight along. The contact still decides:
   a hand that already holds something keeps the body where it was, and a head or a nod the scene set stays set.
+  It takes the body over as gradually as it closes. A rule that only asked whether the other hand had begun to reach
+  moved the head 30 units in one frame. One hand goes from mark to mark in the same way. A pose used to have room for
+  one mark a hand, so the second wiped out the first, and a finger that had pointed at a button fell to the chest
+  before it pressed it. The arm now knows both, and goes across (`hands.ts`).
   What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
   asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
   the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five
   frames of sixty apart, so all but the newest were made for an earlier frame. `perform` is made once for a scene
-  and keeps them, and a frame asks for the act twice instead of seventeen times.
+  and keeps them, and a frame asks for the act about twice instead of seventeen times. Keeping them has a price: an act
+  that reads what another act moves, as one squirrel looking at another through a camera the first one's act had set,
+  drew one frame when played and another after a seek. Those belong in one act. Now and then `perform` asks again for a
+  look it kept, and the console says so if the answer has changed.
   Turned down: a wind-up before every gesture (mannered, as in 0.21.0), a simulation carried from frame to
   frame, and body movement added after the hands are solved (it pulls them off the thing they hold).
 - **A setting moves without being asked.** The references are stills, and a scene built to match one was a
   still with actors in it. One wind, a function of time and place, now reaches the grass, the crowns, a flag
   and a mill one after another. A painting says how it gives when it is baked: where its roots are, where its
   tips are and how far they travel. The shader moves the paint inside its own card, since painting the grass
-  again on every frame would cost far more than the shot. The sprite shader was already at WebGL2's sixteen
+  again on every frame would cost far more than the shot. It never reads past the drawing's own edges, where an atlas
+  has another one. The sprite shader was already at WebGL2's sixteen
   attributes, so on the Stage a drawing that moves is a batch of its own with the wind in its uniforms. A far
   view is painted in layers that measure like the one picture they replace, so its clouds can cross the sun
   behind ridges that stay. The sun's path slides on the water. `hover` lets a camera at rest float by a few

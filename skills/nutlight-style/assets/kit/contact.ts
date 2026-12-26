@@ -9,7 +9,8 @@ import type { Path } from './motion';
 import { detour } from './route';
 import { checkArms } from './limb';
 import { cross, inOutline, checkHands, type DrawingPlane } from './overlap';
-import { endOn, POSE, type Joints, type SqDrawOpts, type SqPose, type Squirrel, type BodyPart } from './squirrel';
+import { dress, handOver, marked, reachOf, release } from './hands';
+import { endOn, POSE, type ArmAngles, type Joints, type SqDrawOpts, type SqPose, type Squirrel, type BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
 
@@ -531,26 +532,77 @@ export class Solid {
  * Only the final contact is locked. */
 export type Approach = Pt | { clear: Pt; over: Pt };
 
+export interface PinOptions {
+  joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
+  /** Set the fingers flat on the surface. Choose the tangent in
+   * rig coordinates (+1 points forward on a table) or let the
+   * two hands turn toward each other in the front view. */
+  pad?: boolean | 1 | -1;
+  /** Front view, turn the elbow towards us with the wrist or grip
+   * still on its mark. .5 faces us, 1 reverses the bend. Short
+   * reaches and planted palms limit the turn to keep the wrist open. */
+  swivel?: number;
+  /** The front shoulder follows a long reach by default. In
+   * profile a pad on the first hand brings the body with it. A
+   * second pin leaves the first in place. For other contacts opt
+   * in on the first hand, or give a separate 0..1 anticipation. */
+  brace?: boolean | number;
+  /** Front view. The weight goes with a long reach too, for the first
+   * hand: as the other one closes on its own mark, the body stays with
+   * that. Give a share of it, or false to keep the hips where the pose
+   * has them. */
+  sway?: boolean | number;
+  /** Optional direction for the fingers, e.g. across a grip. */
+  toward?: Pt;
+  /** Radians to either side of the forearm for an aimed grip, or
+   * the target bend of a pad or front touch (1.29). PI keeps the length. */
+  wristLimit?: number;
+  weight?: number;
+  tolerance?: number;
+  /** For a finite support. Aim past the lip on the way in and
+   * out, with this offset from the target in drawing coordinates.
+   * Replaces the infinite plane clearance, retaining the pad angle. */
+  via?: Approach;
+  /** The supporting surface under a raised pad. Its normal can
+   * stay fixed while the fingers turn to reach the target. */
+  support?: Edge;
+  normal?: Pt;
+  /** Room as the hand swings, in drawing units. Tapers to zero on contact. */
+  clearance?: number;
+}
+
 /** Solve after the motion and breathing, before joints or draw.
  * At full weight an unreachable target reports the miss. Choose a
  * closer mark or a longer arm. For a card use [0,0], card.local(pt).
  * The grips are the two handle anchors. For a flat surface, supply
  * Solid.surface(...) or a point and outward normal in the drawing.
  * Otherwise the arc of the elbow can swing a hand past the mark
- * during approach or withdrawal. */
-export function pin(
+ * during approach or withdrawal. A hand that already has a mark, from
+ * another pin, a grasp or indicate, goes from that one to this. */
+export function pin(actor: Squirrel, origin: Pt, p: SqPose, target: Pt | Edge, o: SqDrawOpts = {}, how: PinOptions = {}): SqPose {
+  const arm = how.joint === 'tipF' || how.joint === 'gripF' ? 'F' : 'N', key = arm === 'F' ? 'armF' : 'armN';
+  const held = reachOf(p, arm), w = Math.max(0, Math.min(1, how.weight ?? 1));
+  if (held && !w) return p;
+  const from = marked(p, arm) ? release(p, arm) : p, q = land(actor, origin, from, target, o, how, w + held * (1 - w));
+  if (q === from) return p;
+  return handOver(p, { ...q, [key]: { ...q[key], own: from[key] } }, arm, w);
+}
+
+/** The hand on its mark, or that far on the way from where the pose has it. The body goes by the weight, and so do the
+ * way in and the room it needs. `hold` is the arm's own: more than that for a hand which another mark still has. */
+function land(
   actor: Squirrel,
   origin: Pt,
   p: SqPose,
   target: Pt | Edge,
-  o: SqDrawOpts = {},
+  o: SqDrawOpts,
   {
     joint = 'tip',
     pad,
     swivel = 0,
     toward,
-    brace = endOn(o.view) || (!!pad && !(joint === 'tipF' ? p.reachN : p.reachF)),
-    sway = !(joint === 'tipF' || joint === 'gripF' ? p.reachN : p.reachF),
+    brace,
+    sway,
     wristLimit,
     weight = 1,
     tolerance = 0.5,
@@ -558,49 +610,15 @@ export function pin(
     via,
     support,
     clearance,
-  }: {
-    joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
-    /** Set the fingers flat on the surface. Choose the tangent in
-     * rig coordinates (+1 points forward on a table) or let the
-     * two hands turn toward each other in the front view. */
-    pad?: boolean | 1 | -1;
-    /** Front view, turn the elbow towards us with the wrist or grip
-     * still on its mark. .5 faces us, 1 reverses the bend. Short
-     * reaches and planted palms limit the turn to keep the wrist open. */
-    swivel?: number;
-    /** The front shoulder follows a long reach by default. In
-     * profile a pad on the first hand brings the body with it. A
-     * second pin leaves the first in place. For other contacts opt
-     * in on the first hand, or give a separate 0..1 anticipation. */
-    brace?: boolean | number;
-    /** Front view. The weight goes with a long reach too, for the first
-     * hand. Give a share of it, or false to keep the hips where the pose
-     * has them. */
-    sway?: boolean | number;
-    /** Optional direction for the fingers, e.g. across a grip. */
-    toward?: Pt;
-    /** Radians to either side of the forearm for an aimed grip, or
-     * the target bend of a pad or front touch (1.29). PI keeps the length. */
-    wristLimit?: number;
-    weight?: number;
-    tolerance?: number;
-    /** For a finite support. Aim past the lip on the way in and
-     * out, with this offset from the target in drawing coordinates.
-     * Replaces the infinite plane clearance, retaining the pad angle. */
-    via?: Approach;
-    /** The supporting surface under a raised pad. Its normal can
-     * stay fixed while the fingers turn to reach the target. */
-    support?: Edge;
-    normal?: Pt;
-    /** Room as the hand swings, in drawing units. Tapers to zero on contact. */
-    clearance?: number;
-  } = {}
+  }: PinOptions,
+  hold = weight
 ): SqPose {
   const mark = 'normal' in target ? target.point : target;
   if ('normal' in target) normal ??= target.normal;
   if (pad) normal ??= support?.normal;
   if (weight <= 0 && (!normal || via)) return p;
   weight = Math.max(0, Math.min(1, weight));
+  hold = Math.max(weight, Math.min(1, hold));
   // Lead the wrist over the support, then bring the hand home.
   // The grip and every socket coincide exactly at full weight.
   let at = mark;
@@ -613,6 +631,7 @@ export function pin(
         b = u - u ** 4;
       at = [mark[0] + a * via.clear[0] + b * via.over[0], mark[1] + a * via.clear[1] + b * via.over[1]];
       weight *= 2 - weight;
+      hold *= 2 - hold;
     } else {
       const r = 1 - weight ** 4;
       at = [mark[0] + r * via[0], mark[1] + r * via[1]];
@@ -625,7 +644,7 @@ export function pin(
   const face = o.face ?? 1;
   if (pad && (!normal || handle)) throw Error('A resting pad needs a fingertip and a surface normal');
   const side = pad === true ? (endOn(o.view) && !far ? -1 : 1) : pad || 0;
-  const flat = side * weight * weight * (3 - 2 * weight);
+  const flat = side * hold * hold * (3 - 2 * hold);
   if (side && endOn(o.view)) {
     // On a desk the elbows open outward and the hands turn in.
     // Keep an explicitly authored bend, even for a crossed reach.
@@ -647,9 +666,13 @@ export function pin(
     const aim = { angle, weight: 1, follow, ...(side ? { pad: flat } : {}) };
     p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
   }
-  if (brace) {
-    const effort = brace === true ? 1 - (1 - weight) ** 2 : brace;
-    if (sway) p = actor.sway(...origin, [{ at, arm: far ? 'F' : 'N', toward }], o, p, effort * +sway);
+  // How far the other hand has yet to close. One already on its mark
+  // keeps the body, and lets this one have it only as it lets go.
+  const free = 1 - reachOf(p, far ? 'N' : 'F');
+  const effort = typeof brace === 'number' ? brace : (1 - (1 - weight) ** 2) * (brace === undefined ? (endOn(o.view) ? 1 : pad ? free : 0) : +brace);
+  if (effort) {
+    const share = effort * +(sway ?? free);
+    if (share) p = actor.sway(...origin, [{ at, arm: far ? 'F' : 'N', toward }], o, p, share);
     p = actor.brace(...origin, ...at, o, p, far ? 'F' : 'N', effort, handle);
   }
   // Keep the existing controls for a deliberately rigid profile.
@@ -659,8 +682,8 @@ export function pin(
     ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight)
     : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight);
   const key = far ? 'armF' : 'armN';
-  const turn = weight && endOn(o.view) ? Math.max(0, Math.min(1, swivel)) : 0;
-  const route = handle && endOn(o.view) && (weight < 1 || turn > 0);
+  const turn = hold && endOn(o.view) ? Math.max(0, Math.min(1, swivel)) : 0;
+  const route = handle && endOn(o.view) && (hold < 1 || turn > 0);
   if (h.upper !== undefined || turn || route || p[key].swivel || p[key].handle) {
     const a = { ...p[key] };
     if (h.upper !== undefined) a.upper = h.upper;
@@ -672,9 +695,9 @@ export function pin(
   if (toward) {
     const aim = far ? p.touchF! : p.touchN!;
     if (h.angle !== undefined) aim.angle = h.angle;
-    aim.weight = weight;
+    aim.weight = hold;
   }
-  const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
+  const result = !hold ? p : far ? { ...p, reachF: h.pt, reachFw: hold } : { ...p, reachN: h.pt, reachNw: hold };
   if (normal && !via && (endOn(o.view) || project) && !handle) {
     // Preserve the projected bend as the fingers turn. Re-solving
     // from the lifted wrist at full length could reverse the elbow.
@@ -713,7 +736,7 @@ export function pin(
     if (d > -w) {
       const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
       if (!flat)
-        return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, {
+        return land(actor, origin, p, [x + nx * lift, y + ny * lift], o, {
           joint,
           tolerance,
           toward: [x - wx, y - wy],
@@ -890,12 +913,14 @@ export function grasp(
     return { first, edge, span, toward: direction ? prop.edge([0, 0], direction).normal : span };
   };
   // Both hands pull on the same chest. Move it before measuring the
-  // chin, so the head is already where the arms will leave it.
-  if (sway && !pose.reachN && !pose.reachF) {
+  // chin, so the head is already where the arms will leave it. A hand
+  // on another mark keeps it where that needs it.
+  const free = 1 - Math.max(reachOf(pose, 'N'), reachOf(pose, 'F'));
+  if (sway && free) {
     const { first, edge, span, toward } = grips();
     const marks: { at: Pt; arm: 'N' | 'F'; toward?: Pt }[] = [{ at: first, arm: 'N', toward }];
     if (edge && span) marks.push({ at: edge, arm: 'F', toward: [-span[0], -span[1]] });
-    pose = actor.sway(...origin, marks, o, pose, +sway * (edge ? 1 - (1 - k) ** 2 : k));
+    pose = actor.sway(...origin, marks, o, pose, +sway * free * (edge ? 1 - (1 - k) ** 2 : k));
   }
   if (chin) {
     const edge = prop.edge(chin.point, chin.normal);
@@ -924,10 +949,11 @@ export function grasp(
   // never flips the hinges in the middle of a carry.
   if (other && endOn(o.view)) {
     const across = (other[0] - (handle?.[0] ?? 0)) * (o.face ?? 1) < 0;
-    pose = { ...pose, armN: { across, ...pose.armN }, armF: { across, ...pose.armF } };
+    const bent = (a: ArmAngles) => ((a.own ?? a).across === undefined ? dress(a, { across }) : a);
+    pose = { ...pose, armN: bent(pose.armN), armF: bent(pose.armF) };
   }
   const from = pose.armN.curl ?? 0;
-  const hand = { ...pose, pointN: pose.pointN * (1 - k), armN: { ...pose.armN, curl: from + (curl - from) * k } };
+  const hand = { ...pose, pointN: pose.pointN * (1 - k), armN: dress(pose.armN, { curl: from + (curl - from) * k }) };
   // On opposite edges of a tablet the two sets of fingers curl
   // toward each other, even when a wrist folds across the forearm.
   const shift = other ? Math.min(1, Math.max(-1, lead)) * k * (1 - k) : 0;
@@ -947,10 +973,11 @@ export function grasp(
     const both = {
       ...solved,
       pointF: (pose.pointF ?? 0) * (1 - k),
-      armF: { ...pose.armF, curl: rest + (curl - rest) * k },
+      armF: dress(pose.armF, { curl: rest + (curl - rest) * k }),
     };
     solved = pin(actor, origin, both, edge, opts, {
       joint: 'gripF',
+      sway: false,
       swivel: otherSwivel,
       weight: k - shift,
       via: otherVia,
@@ -1012,8 +1039,9 @@ export function carry(
   // From the front each paw takes its own side. In profile the near one takes the side by the body.
   if ((b[0] - a[0]) * face * (front ? 1 : -1) > 0) [a, b] = [b, a];
   const middle: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  // A little more arm, as the shoulder blades come forward round a load.
-  const w = 0.14 * Math.min(1, 2 * weight);
+  // A little more arm, as the shoulder blades come forward round a load, and more as it tips: one corner comes up to
+  // the chin and the paw at the other end goes down.
+  const w = (0.14 + 2 * Math.sin(angle) ** 2) * Math.min(1, 2 * weight);
   pose = { ...pose, reachK: Math.max(pose.reachK ?? 1, 1 + w), reachKF: Math.max(pose.reachKF ?? 1, 1 + w) };
   // It goes where the shoulders go, up and down a little less.
   const chest = (p: SqPose): Pt => {
@@ -1027,9 +1055,12 @@ export function carry(
     [origin[0] + face * (best[0] + shift[0]) * s + to[0] - from[0], origin[1] + (best[1] + shift[1]) * s + 0.84 * (to[1] - from[1])],
     angle, scale * s, middle
   );
-  // The chin rests above the load and never on the paws.
-  const down = soft(11 * s - actor.faceGap(...origin, pose, hold.edge([middle[0], top]), o), 6 * s);
-  const mark: Pt = [hold.pivot[0], hold.pivot[1] + down];
+  // The chin rests above the load and never on the paws. (Behind a back the load is on the other side of the chin.)
+  const under = (at: Attachment) => {
+    const edge = at.edge([middle[0], top]);
+    return o.view === 'back' ? 0 : soft(11 * s - actor.faceGap(...origin, pose, edge, o), 6 * s) / Math.max(0.5, -edge.normal[1]);
+  };
+  const mark: Pt = [hold.pivot[0], hold.pivot[1] + under(hold)];
   // Up first and then in. On the way back, over its place and then down.
   const over = 1 - (1 - k) ** 2,
     land = k * k;
@@ -1041,15 +1072,17 @@ export function carry(
   if (effort > 0 && !front) pose = actor.brace(...origin, ...prop.point(b), o, pose, 'F', effort * effort * (3 - 2 * effort), true);
   // Before an arm is straight it draws the load in, so a stride that swings one shoulder back never pulls a paw off.
   if (weight > 0 && k < 1) {
-    const room = 14 * s;
+    const room = 14 * s, bare = release(release(pose, 'N'), 'F');
     for (let i = 0; i < 3; i++) {
-      const J = actor.joints(...origin, pose, o), to: Pt = [prop.pivot[0], prop.pivot[1]];
+      const J = actor.joints(...origin, bare, o), to: Pt = [prop.pivot[0], prop.pivot[1]];
       for (const [arm, grip, shoulder] of [['N', a, J.shoulderN], ['F', b, J.shoulderF]] as const) {
         const p = prop.point(grip), dx = p[0] - shoulder[0], dy = p[1] - shoulder[1], m = Math.hypot(dx, dy) || 1;
-        const pull = soft(actor.reachGrip(...origin, p[0] + (dx / m) * room, p[1] + (dy / m) * room, o, pose, arm).short, room);
+        const pull = soft(actor.reachGrip(...origin, p[0] + (dx / m) * room, p[1] + (dy / m) * room, o, bare, arm).short, room);
         to[0] -= (dx / m) * pull;
         to[1] -= (dy / m) * pull;
       }
+      // Drawn in, it could come up against the chin.
+      to[1] += (1 - over) * under(new Attachment(to, prop.angle, scale * s));
       prop = new Attachment(to, prop.angle, scale * s);
     }
   }
