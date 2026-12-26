@@ -84,6 +84,67 @@ const springRestV = (t: number, freq: number, damping: number) => {
   const z = clamp(damping, 0.02, 0.98), w = TAU * freq, wd = w * Math.sqrt(1 - z * z);
   return ((w * w) / wd) * Math.exp(-z * w * t) * Math.sin(wd * t);
 };
+/** How far apart, and how many, the looks back along a track are (s). */
+const LOOK = 1 / 12, LOOKS = 17;
+const pulls = new Map<string, Float64Array>();
+/** The share each look back has in where a spring is now. They add up to one. */
+export function springPull(freq: number, damping: number, lag = 0): Float64Array {
+  const key = freq + '/' + damping + '/' + lag;
+  let w = pulls.get(key);
+  if (!w) {
+    w = new Float64Array(LOOKS);
+    let last = 0;
+    for (let i = 0; i < LOOKS; i++) {
+      const s = i === LOOKS - 1 ? 1 : springRest((i + .5) * LOOK - lag, freq, damping);
+      w[i] = s - last;
+      last = s;
+    }
+    pulls.set(key, w);
+  }
+  return w;
+}
+/** Looks are kept by their time in 48,000ths of a second, which has a whole number for the frames of any usual rate. */
+const TICKS = 48000;
+/**
+ * The last second and a half of the track `at`, newest first and without the present, for springPull():
+ * `lookBack(at)(t)`. A look is five frames of sixty before the next, so all but the newest were already made for an
+ * earlier frame. It keeps them: `at` has to be a function of its time and nothing else. With `same`, one it kept is
+ * asked for again every few frames, and the console says when the answer has changed.
+ */
+export function lookBack<T>(at: (time: number) => T, same?: (a: T, b: T) => boolean): (t: number) => T[] {
+  const seen = new Map<number, T>(), step = LOOK * TICKS;
+  let asked = 0;
+  return (t) => {
+    const now = Math.round(t * TICKS), past: T[] = [];
+    if (same && ++asked % 7 === 0) {
+      const tick = now - (2 + asked % (LOOKS - 2)) * step, kept = seen.get(tick);
+      if (kept !== undefined && !same(kept, at(tick / TICKS))) {
+        same = undefined;
+        console.warn(`[act] an act given to perform() moved in two ways at ${(tick / TICKS).toFixed(2)} s: it reads something it doesn't set itself, like a camera or a card that another act moves. A seek could draw another frame. Put both in one act`);
+      }
+    }
+    for (let i = 1; i < LOOKS; i++) {
+      const tick = now - i * step;
+      let q = seen.get(tick);
+      if (q === undefined) seen.set(tick, (q = at(tick / TICKS)));
+      past.push(q);
+    }
+    if (seen.size > 4096) for (const tick of seen.keys()) if (tick > now || tick < now - LOOKS * step) seen.delete(tick);
+    return past;
+  };
+}
+/**
+ * Where something loose has got to behind the thing that moves it: a damped spring pulled along by the smooth track
+ * `at` (a position or an angle over time). It leaves late, runs on past a stop and settles, and the way back is not the
+ * way out played backwards. It only reads the track's recent past, so it is still a function of time, and a hold is
+ * exact. For a hanging lamp, a ribbon, a strap, an antenna or a branch: `angle = amount * (drag(t, at) - at(t))`.
+ */
+export function drag(t: number, at: (time: number) => number, o: { freq?: number; damping?: number; lag?: number } = {}): number {
+  const w = springPull(o.freq ?? 1.6, o.damping ?? .45, o.lag ?? 0);
+  let y = 0;
+  for (let i = 0; i < w.length; i++) y += w[i]! * at(t - i * LOOK);
+  return y;
+}
 /** one layer of gradient noise: 0 on every whole x, sloping through it either way, so it never pauses there */
 const grad1 = (x: number, seed: number) => {
   const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10);
@@ -403,6 +464,17 @@ export function camLerp(a: Cam, b: Cam, k: number): Cam {
 export function camKeys(t: number, ks: [number, Cam][], ends: 'rest' | 'free' = 'rest'): Cam {
   const comp = (f: (c: Cam) => number) => smoothKeys(t, ks.map(([tt, c]) => [tt, f(c)] as [number, number]), ends);
   return { x: comp((c) => c.x), y: comp((c) => c.y), zoom: Math.exp(comp((c) => Math.log(c.zoom))), rot: comp((c) => c.rot), back: Math.exp(comp((c) => Math.log(1 + (c.back ?? 0)))) - 1 };
+}
+/** Where a resting camera floats: three slow swings of unrelated lengths (14, 18 and 23 s), −1..1 each. */
+export const floating = (t: number, seed = 0) => ({
+  x: Math.sin((TAU * t) / 14 + 1.9 * seed), y: Math.sin((TAU * t) / 18 + 2.3 * seed + 1.1), z: Math.sin((TAU * t) / 23 + 3.1 * seed + 0.4),
+});
+/** A camera that rests longer than a beat turns the picture into a still. This keeps the layers parting: a slow slide of
+ * up to 18 px at depth 1, under 9 px a second. `st.cam = N.hover(camera(t), t)`. `k` fades it: 0 where a join needs the
+ * exact frame. On a DepthStage use st.hover. */
+export function hover(c: Cam, t: number, k = 1, seed = 0): Cam {
+  const f = floating(t, seed);
+  return { ...c, x: c.x + (18 * k * f.x) / c.zoom, y: c.y + (7 * k * f.y) / c.zoom, zoom: c.zoom * (1 + 0.008 * k * f.z) };
 }
 /** The camera that frames a world rect (x, y, w, h: top-left and size) lying at `depth`, with a margin. */
 export function frameRect(x: number, y: number, w: number, h: number, o: { depth?: number; pad?: number; rot?: number } = {}): Cam {

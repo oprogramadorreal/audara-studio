@@ -76,6 +76,8 @@ function lantern(c: N.C2) {
 }
 
 const wick: N.Pt = [-101, -444];
+// Where the hand closes on the torch.
+const anchor: N.Pt = [-7, -179];
 const cord = N.Path.bezier({ x: wick[0], y: wick[1] }, { x: -19, y: -449 }, { x: 42, y: -390 }, { x: -8, y: -335 });
 function kindling(c: N.C2) {
   const rnd = N.mulberry32(91);
@@ -228,8 +230,9 @@ function beacon(c: N.C2, i: number) {
   for (let j = -3; j <= 3; j++) {
     c.save();
     c.translate(j * 48, 16 - rnd() * 17);
-    N.paintBoulder(c, R, 81 + rnd() * 52, 48 + 65 * rnd(), { seed: 71 + i * 7 + j, base: k.towerSide, lit: k.hill });
-    if (j % 2) N.paintSpray(c, R, 108, 68, { seed: 43 + j, base: k.towerSide, lit: k.leafMoon, density: 12 });
+    const wide = 94 + rnd() * 62;
+    N.paintBoulder(c, R, wide, wide * (0.44 + 0.2 * rnd()), { seed: 71 + i * 7 + j, base: N.mixs(k.towerSide, k.leafNear, 0.4), lit: N.mixs(k.towerSide, k.hillLit, 0.6) });
+    if (j % 2) N.paintSpray(c, R, 108, 68, { seed: 43 + j, base: N.mixs(k.leafTeal, k.plant, 0.4), lit: k.plantLit, density: 12 });
     c.restore();
   }
 }
@@ -267,21 +270,17 @@ export default class Signal extends Scene {
     const st = this.st;
     // Paint the far shore once, then arrange the paving, colonnade
     // and vegetation at their real distances in front of it.
-    const distant = N.bake(
-      3584,
-      1536,
-      (c) =>
-        N.paintValley(c, 3584, 1536, R, {
-          horizon: 826 / 1536,
-          sun: 2276 / 3584,
-          radius: 91,
-          islands: 10,
-          relief: 448,
-          seed: 49,
-        }),
-      { anchor: [0.5, 826 / 1536], res: 0.634 }
-    );
-    const sky = st.place(distant, 74, [0, 1.33, -32], { facing: 'fixed', backdrop: true });
+    const distant = N.valley(3584, 1536, R, {
+      horizon: 826 / 1536,
+      sun: 2276 / 3584,
+      radius: 91,
+      islands: 10,
+      relief: 448,
+      seed: 49,
+      res: 0.634,
+    });
+    // Its horizon is 58 units below the centre. Bring that to the eye.
+    const sky = st.place(distant, 74, [0, 1.33 + (58 * 74) / 3584, -32], { facing: 'fixed', backdrop: true });
     const floor = N.bake(
       1820,
       1200,
@@ -333,8 +332,8 @@ export default class Signal extends Scene {
       407,
       429,
       (c) =>
-        N.paintSpray(c, R, 640, 418, { seed: 136, flowers: 6, base: N.mixs(k.leafTeal, k.leafMid, 0.32), lit: k.plantLit }),
-      { res: 0.86 }
+        N.paintSpray(c, R, 640, 418, { seed: 136, flowers: 6, base: N.mixs(k.leafTeal, k.plant, 0.5), lit: k.plantLit }),
+      { res: 0.86, flex: { root: [0, 0], tip: [0, -400] } }
     );
     const small = N.bakeAt(
       584,
@@ -342,8 +341,8 @@ export default class Signal extends Scene {
       292,
       279,
       (c) =>
-        N.paintSpray(c, R, 453, 255, { seed: 7, base: N.mixs(k.leafMid, k.leafTeal, 0.37), lit: k.fieldLit, flowers: 2 }),
-      { res: 0.81 }
+        N.paintSpray(c, R, 453, 255, { seed: 7, base: N.mixs(k.leafTeal, k.plant, 0.62), lit: k.fieldLit, flowers: 2 }),
+      { res: 0.81, flex: { root: [0, 0], tip: [0, -245] } }
     );
     for (const side of [-1, 1]) {
       for (let i = 0; i < 4; i++) {
@@ -432,7 +431,7 @@ export default class Signal extends Scene {
     }
     if (ctx.params.rehearse) {
       N.rehearse(0, 10, (t, check) => {
-        this.action(t, check);
+        this.check(t, check);
         // Both drawings extend past the join, even in the widest frame.
         const y = 0.75 * ctx.H;
         if (st.coverScale(sky, [0, 0, ctx.W, y]) > 1) throw Error('Edge of panorama');
@@ -441,9 +440,11 @@ export default class Signal extends Scene {
     }
   }
 
+  // Tails and ears trail behind. The shot is read for t last, so the camera and the cards end where they are at t.
+  acts = N.perform((t: number) => this.action(t));
   // Solve the shot independently of painting it. Seeking to the middle
   // of the ignition gives the same grip as playing from the entrance.
-  action(t: number, check?: N.CheckActor) {
+  action(t: number) {
     const st = this.st,
       open = N.smootherstep(0, 4.25, t),
       take = N.smootherstep(3.72, 4.87, t) * (1 - N.smootherstep(5.32, 6.38, t)),
@@ -457,7 +458,7 @@ export default class Signal extends Scene {
       ],
       [-1.084 + 0.911 * open + 0.87 * wide, 1.053 + 0.055 * open + 0.81 * wide, -4.48 + 4.48 * open - 1.22 * wide],
       31.21 + 2.79 * open + 4.12 * wide
-    );
+    ).hover(t);
     const card = this.messenger;
     // Lock the actor's plane to the torch and the wick for the touch.
     if (open === 1) card.mesh.rotation.y = 0;
@@ -492,7 +493,6 @@ export default class Signal extends Scene {
     const away = N.smootherstep(2.31, 3.32, t);
     const tilt = 0.055 + carry + 0.17 * away * (1 - take) ** 2 + 0.62 * take;
     const lift = new N.Attachment([185 + 12 * away, -156 - 8 * Math.sin(t * 6.28) * (1 - open)], tilt, 0.84);
-    const anchor: N.Pt = [-7, -179];
     // Aim the point in the flame. The torch and the hand follow the
     // same handle, including on the way back to the carrying position.
     // The fingers point across the shaft in its own coordinates.
@@ -513,7 +513,8 @@ export default class Signal extends Scene {
       this.lamp,
       target,
       { view: 'front' },
-      { socket: anchor, angle: tilt, scale: 0.84, toward: [1, 0] }
+      // The brazier's lip leaves little room to lean in.
+      { socket: anchor, angle: tilt, scale: 0.84, toward: [1, 0], sway: 0.2 }
     );
     const [fx, fy] = prop.point([0, -150]);
     const cheer = N.smootherstep(5.24, 5.61, t) * (1 - N.smootherstep(5.74, 6.125, t));
@@ -553,54 +554,55 @@ export default class Signal extends Scene {
     const source = this.watch.project(st.eye, card.point([fx, fy]));
     q = this.keeper.watch(0, 0, ...source, { view: 'front', face: -1 }, q, 0.73 * (1 - rise));
     q = this.keeper.indicate(0, 0, -680, -827, { view: 'front', face: -1 }, q, indicate);
-    // Check named collisions, leaving the shaft between the fingers.
-    // This runs in rehearsal only. Watch the rendered motion too.
-    if (check) {
-      const { parts } = check(this.amber, hit, {
-        card,
-        draw: o,
-        against: { base: this.base, lip: this.lip },
-        lock: { grip: prop.pivot },
-        extra: [
-          prop.part('wood', 14, [0, -80], [0, 63]),
-          prop.part('cup', 32, [0, -110], [0, -111]),
-          prop.part('rim', 47, [0, -140]),
-        ],
-      });
-      const { parts: partner } = check(this.keeper, q, {
-        card: this.watch,
-        draw: { view: 'front', face: -1 },
-        against: { lip: this.lip },
-      });
-      if (N.overlaps(parts, partner, card, this.watch).length) throw Error('Keeper too close');
-      const self = N.overlaps(
-        parts.filter((p) => ['wood', 'cup', 'rim'].includes(p.name)),
-        parts.filter((p) => ['head', 'muzzle', 'earN', 'earF', 'armN'].includes(p.name))
-      );
-      if (self.length) throw Error('Lamp meets ' + self.join(','));
-      const end = prop.part('pommel', 14, [0, 63]);
-      if (
-        N.overlaps(
-          [end],
-          parts.filter((p) => p.name === 'forearmN')
-        ).length
-      )
-        throw Error('Handle crosses sleeve');
-      if (take === 1 && card.point(prop.point(anchor)).distanceTo(this.ember) > 1e-6) throw Error('Off wick');
-      if (take > 0.9) {
-        const q = card.local(this.ember),
-          hx = q[0] - prop.pivot[0],
-          hy = q[1] - prop.pivot[1];
-        if (-hx * Math.sin(tilt) + hy * Math.cos(tilt) > -154 * 0.84) throw Error('Touching metal');
-      }
+    return { q, o, hit, card, prop, tilt, fx, fy, take, rise };
+  }
+  // Check named collisions, leaving the shaft between the fingers.
+  // This runs in rehearsal only. Watch the rendered motion too.
+  check(t: number, check: N.CheckActor) {
+    const { q, o, hit, card, prop, tilt, take } = this.acts(t);
+    const { parts } = check(this.amber, hit, {
+      card,
+      draw: o,
+      against: { base: this.base, lip: this.lip },
+      lock: { grip: prop.pivot },
+      extra: [
+        prop.part('wood', 14, [0, -80], [0, 63]),
+        prop.part('cup', 32, [0, -110], [0, -111]),
+        prop.part('rim', 47, [0, -140]),
+      ],
+    });
+    const { parts: partner } = check(this.keeper, q, {
+      card: this.watch,
+      draw: { view: 'front', face: -1 },
+      against: { lip: this.lip },
+    });
+    if (N.overlaps(parts, partner, card, this.watch).length) throw Error('Keeper too close');
+    const self = N.overlaps(
+      parts.filter((p) => ['wood', 'cup', 'rim'].includes(p.name)),
+      parts.filter((p) => ['head', 'muzzle', 'earN', 'earF', 'armN'].includes(p.name))
+    );
+    if (self.length) throw Error('Lamp meets ' + self.join(','));
+    const end = prop.part('pommel', 14, [0, 63]);
+    if (
+      N.overlaps(
+        [end],
+        parts.filter((p) => p.name === 'forearmN')
+      ).length
+    )
+      throw Error('Handle crosses sleeve');
+    if (take === 1 && card.point(prop.point(anchor)).distanceTo(this.ember) > 1e-6) throw Error('Off wick');
+    if (take > 0.9) {
+      const q = card.local(this.ember),
+        hx = q[0] - prop.pivot[0],
+        hy = q[1] - prop.pivot[1];
+      if (-hx * Math.sin(tilt) + hy * Math.cos(tilt) > -154 * 0.84) throw Error('Touching metal');
     }
-    return { q, o, hit, card, fx, fy, take, rise };
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st,
       t = f.lt;
-    st.begin(out);
-    const { q, card, fx, fy, o, hit, take, rise } = this.action(t);
+    st.begin(out).stir(t);
+    const { q, card, fx, fy, o, hit, take, rise } = this.acts(t);
     st.clear(k.skyMid);
     card.paint(st, (x, y) => {
       this.amber.draw(st, x, y, hit, {

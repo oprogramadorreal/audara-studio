@@ -6,7 +6,7 @@ import { SCALE } from '../engine/gl';
 import { clamp, smootherstep } from '../engine/util';
 import type { Col } from './color';
 import type { SqDrawOpts } from './squirrel';
-import { bake, BUDGET, type Art, type Pt } from './art';
+import { bake, BUDGET, type Art, type Layered, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
 import { Cord, type CordOptions } from './cord';
 import type { DrawingPlane } from './overlap';
@@ -15,6 +15,9 @@ import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
 import { Lamp, mount, type Face } from './lamp';
 import type { Focus } from './camera';
+import { floating } from './motion';
+import { SMOOTH_GLSL } from './stage-gl';
+import { breeze, Field, PAPER_STIR, stirMesh, type Wind } from './stir';
 import { walkTo } from './squirrel';
 
 export type XYZ = readonly [number, number, number];
@@ -45,20 +48,24 @@ type Piece = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
 // A sky turns with the view. One strip bends the painting around
 // the eye. Only the direction of a ray matters, even in a dolly.
-type Span = { arc: number; level: number; height: number; art: Art; edge: number };
+type Span = { arc: number; level: number; height: number; art: Pick<Art, 'w' | 'h' | 'data'>; edge: number };
 
 function wrap(art: Art, span: Span) {
-  const g = new THREE.PlaneGeometry(1, 1, Math.ceil(span.arc * 60), 1);
+  // A layer covers its own part of the whole picture.
+  const { w, h } = span.art, part = art === span.art ? [0, 0, 1, 1] : [-(art.ox ?? 0) / w, -(art.oy ?? 0) / h, art.w / w, art.h / h];
+  const [px, py, pw, ph] = part as [number, number, number, number];
+  const g = new THREE.PlaneGeometry(1, 1, Math.ceil(span.arc * pw * 60), 1);
   const points = g.getAttribute('position'), uv = g.getAttribute('uv');
   const edge = span.edge;
   for (let i = 0; i < points.count; i++) {
-    const u = uv.getX(i), v = uv.getY(i), a = (u - .5) * span.arc;
-    points.setXYZ(i, Math.sin(a), (v - 1 + span.level) * span.height, -Math.cos(a));
+    const u = uv.getX(i), v = uv.getY(i), a = (px + u * pw - .5) * span.arc;
+    points.setXYZ(i, Math.sin(a), (span.level - py - (1 - v) * ph) * span.height, -Math.cos(a));
     const s = edge + u * (1 - 2 * edge);
     const du = (art.pad + s * art.w) / (2 * art.pad + art.w);
     const dv = (art.pad + (1 - v) * art.h) / (2 * art.pad + art.h);
     uv.setXY(i, art.u0 + du * (art.u1 - art.u0), art.v0 + dv * (art.v1 - art.v0));
   }
+  stirMesh(g, art);
   return g;
 }
 
@@ -69,10 +76,11 @@ function planeOf(a: Art) {
   const plane = new THREE.PlaneGeometry(1 + (2 * pad) / w, (h + 2 * pad) / w).translate(0.5 - ax, ((ay - 0.5) * h) / w, 0);
   const uv = plane.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v0 : v1);
+  stirMesh(plane, a);
   return plane;
 }
 
-function paper(a: Art, soft: boolean) {
+function paper(a: Art, soft: boolean, field: Field) {
   const m = new THREE.MeshBasicMaterial({
     map: a.tex,
     side: THREE.DoubleSide,
@@ -88,11 +96,21 @@ function paper(a: Art, soft: boolean) {
   // Keep Three's normal map and alpha test for the shadow pass.
   if (a.srcMode === 0)
     m.onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace(
+      // Grass bends and water sparkles by reading the paint from another place (stir.ts).
+      Object.assign(s.uniforms, field.uniforms);
+      s.vertexShader = PAPER_STIR.vertexHead + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + PAPER_STIR.vertex);
+      s.fragmentShader = PAPER_STIR.fragmentHead + SMOOTH_GLSL + s.fragmentShader.replace(
         '#include <map_fragment>',
         `
-      vec4 ink = texture2D(map, vMapUv);
-      diffuseColor *= sRGBTransferEOTF(vec4(ink.rgb / max(ink.a,0.001),ink.a));`
+      vec2 inkUv = stir(vMapUv);
+      vec4 ink = smoothRead(texture2D(map, inkUv), map, inkUv, vStirRoom.z > 0.0 ? vStirRoom : vec4(0.0, 0.0, 1.0, 1.0), dFdx(inkUv), dFdy(inkUv), 0.0);
+      vec3 dye = ink.rgb / max(ink.a, 0.001);
+      if (ink.a < 0.3) {
+        // Nearly clear paint: take its colour from a few texels round, as the sprites do (stage-gl.ts).
+        vec4 wide = textureGrad(map, inkUv, dFdx(inkUv) * 5.0, dFdy(inkUv) * 5.0);
+        dye = mix(wide.rgb / max(wide.a, 0.001), dye, smoothstep(0.1, 0.3, ink.a));
+      }
+      diffuseColor *= sRGBTransferEOTF(vec4(dye, ink.a));`
       );
     };
   return m;
@@ -429,6 +447,16 @@ class SupportBatch {
 }
 
 export class DepthStage extends Stage {
+  private readonly field = new Field();
+  private blowing: { t: number; wind: Wind } | null = null;
+  private lull?: Wind;
+  /** As on a Stage: everything placed that was baked with `flex` bends to the wind and the sun's path sparkles. A gust
+   * crosses the ground at a slant. For a flag or a mill read your breeze() at x − z/2. Give it the span of ground in the
+   * shot (default 12). */
+  override stir(t: number | null, wind?: Wind) {
+    this.blowing = t === null ? null : { t, wind: wind ?? (this.lull ??= breeze({ span: 12 })) };
+    return this;
+  }
   private supportGroups: SupportBatch[] = [];
   private batches: PaperBatch[] = [];
   private singles = new Set<Ordered>();
@@ -490,6 +518,7 @@ export class DepthStage extends Stage {
   private normalQ = new THREE.Quaternion();
   private vertical = new THREE.Vector3(0, 1, 0);
   private lookDir = new THREE.Vector3();
+  private aim = new THREE.Vector3();
 
   // Keep the width along +X on level ground and use the same
   // tangent plane for the artwork and its cast shadows.
@@ -515,16 +544,36 @@ export class DepthStage extends Stage {
   /** Wrap a distant painting around the camera. Give its horizontal
    * angle in degrees. level is the fraction down the art at eye
    * height. The shot looks at its centre at yaw (radians). */
-  panorama(art: Art, degrees = 160, { level = .5, yaw = 0 } = {}) {
+  panorama(art: Art | Layered, degrees = 160, { level = .5, yaw = 0 } = {}): Piece {
     if (!(degrees > 0 && degrees <= 360 && level >= 0 && level <= 1 && Number.isFinite(yaw)))
       throw Error('Wrap at most 360 degrees. Put eye level between 0 and 1');
     const arc = degrees * Math.PI / 180;
     // Keep the seam in ink. Even one clear texel can leave a bright
     // line as a full circle shrinks on screen.
-    const edge = degrees < 360 || (!art.pad && !art.u0 && art.u1 >= 1)
+    const many = 'layers' in art;
+    if (many && degrees >= 360) throw Error('Wrap a picture in layers less than all the way round');
+    const edge = many || degrees < 360 || (!art.pad && !art.u0 && art.u1 >= 1)
       ? 0 : Math.min(.015, Math.max(1 / 640, 1.5 / art.w));
-    const span = { arc, level, height: arc * art.h / art.w, edge, art };
-    const paint = paper(art, true), before = paint.onBeforeCompile;
+    const span: Span = { arc, level, height: arc * art.h / art.w, edge, art };
+    if (many) {
+      // The front layer carries the rest, so it is the one to turn or hide.
+      const [front, ...rest] = [...art.layers].reverse().map((a, i) => this.skyStrip(a, span, -31 - .1 * i));
+      front!.add(...rest);
+      front!.position.copy(this.eye.position);
+      front!.rotation.y = yaw;
+      this.skies.set(front!, span);
+      this.world.add(front!);
+      return front!;
+    }
+    const piece = this.skyStrip(art, span, -31);
+    piece.position.copy(this.eye.position);
+    piece.rotation.y = yaw;
+    this.skies.set(piece, span);
+    this.world.add(piece);
+    return piece;
+  }
+  private skyStrip(art: Art, span: Span, order: number): Piece {
+    const paint = paper(art, true, this.field), before = paint.onBeforeCompile;
     paint.fog = false;
     // Draw at the far plane behind opaque scenery, even through
     // a steep tilt. Preserve the ordinary sRGB decode for bakes.
@@ -535,11 +584,7 @@ export class DepthStage extends Stage {
     };
     paint.customProgramCacheKey = () => 'panorama' + art.srcMode;
     const piece = new THREE.Mesh(wrap(art, span), paint);
-    piece.renderOrder = -31;
-    piece.position.copy(this.eye.position);
-    piece.rotation.y = yaw;
-    this.skies.set(piece, span);
-    this.world.add(piece);
+    piece.renderOrder = order;
     return piece;
   }
 
@@ -606,7 +651,19 @@ export class DepthStage extends Stage {
   }
   /** Static or moving Art. Repeating an Art shares its geometry, paint
    * and texture. Width excludes transparent padding, includes the drawing. */
-  place(art: Art, width: number, at: Position, o: PlaceOptions = {}) {
+  place(art: Art | Layered, width: number, at: Position, o: PlaceOptions = {}): Piece {
+    if ('layers' in art) {
+      // The front layer carries the rest. Move, turn or hide that one, and measure on it as on one painting.
+      const n = art.layers.length - 1, front = art.layers[n]!, piece = this.place(front, width, at, o);
+      this.placedArt.set(piece.geometry, { ...front, w: art.w, h: art.h, ax: .5, ay: .5 });
+      for (let i = 0; i < n; i++) {
+        const a = art.layers[i]!;
+        const back = this.place(a, a.w / art.w, [0, 0, 0], { ...o, facing: 'fixed', soft: true, castShadow: false, order: piece.renderOrder - .1 * (n - i) });
+        this.singles.delete(back);
+        piece.add(back);
+      }
+      return piece;
+    }
     let g = this.pieces.get(art);
     if (!(width > 0)) throw Error('Place art at a positive width');
     if (!g) {
@@ -634,7 +691,7 @@ export class DepthStage extends Stage {
     const key = art.srcMode + (solid ? 4 : soft ? 2 : 0) + (backdrop ? 8 : 0);
     let m = group.get(key);
     if (!m) {
-      m = paper(art, soft);
+      m = paper(art, soft, this.field);
       m.fog = !backdrop;
       if (art.srcMode === 0) this.baked.add(m);
       if (solid) {
@@ -934,7 +991,7 @@ export class DepthStage extends Stage {
    * Start from the sky colour. Keep only a base painted for this sample. */
   override begin(out: THREE.WebGLRenderTarget, look?: typeof this.look, keep = false) {
     for (const card of this.cards) card.rest();
-    super.begin(out, look);
+    super.begin(out, look, true); // open sky is a backdrop here, so no look at the edges
     if (!keep) this.clear(this.look.skyTop);
     return this;
   }
@@ -1141,13 +1198,25 @@ export class DepthStage extends Stage {
     return this.view(p, at, fov);
   }
 
+  /** A camera that rests longer than a beat turns the picture into a still. Call this after view, arc or frameOn: the eye
+   * circles what it looks at, by one degree and slowly, so the subject stays put and the world in front of it and behind
+   * it slides. For a shot that looks past its subject give the subject as `about`. `k` fades it: 0 where a join needs
+   * the exact frame. The setting must reach a little past the frame (coverScale). */
+  hover(t: number, k = 1, o: { seed?: number; about?: Position } = {}) {
+    if (!k) return this;
+    const f = floating(t, o.seed), aim = this.aim.clone(), c = o.about ? setPoint(new THREE.Vector3(), o.about) : aim.clone();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.eye.matrixWorld, 0), up = new THREE.Vector3(0, 1, 0);
+    const turn = (p: THREE.Vector3) => p.sub(c).multiplyScalar(1 + 0.008 * k * f.z).applyAxisAngle(right, -0.006 * k * f.y).applyAxisAngle(up, 0.019 * k * f.x).add(c);
+    return this.view(turn(this.eye.position.clone()), turn(aim), this.eye.fov);
+  }
+
   /** Set each frame before projecting any reaches or anchors. */
   view(from: Position, at: Position, fov = 34) {
     const eye = this.eye;
     this.lens(fov);
     setPoint(eye.position, from);
-    eye.lookAt(setPoint(this.lookDir, at));
-    this.sightHeight = this.lookDir.y;
+    eye.lookAt(setPoint(this.aim, at));
+    this.sightHeight = this.aim.y;
     eye.updateMatrixWorld();
     const d = eye.getWorldDirection(this.lookDir);
     const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);
@@ -1211,9 +1280,14 @@ export class DepthStage extends Stage {
   show(time = 0) {
     this.flush();
     if (!this.out) throw Error('Call begin before show');
-    const r = this.ctx.renderer,
+    const { eye, blowing } = this,
+      r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
-    this.eye.updateWorldMatrix(true, false);
+    eye.updateWorldMatrix(true, false);
+    // The wind is laid out round the camera, so it waits for this frame's
+    // view. Round the last frame's it came out a rounding step apart.
+    if (blowing) this.field.set(blowing.t, blowing.wind, eye.position.x - eye.position.z / 2);
+    else this.field.still();
     for (const cord of this.cords) if (cord.mesh.visible) cord.update(this.eye);
     this.paperOrder.set(this.eye, this.sightHeight, this.singles);
     for (const batch of this.batches) batch.update(this.world, this.paperOrder, this.eye);
@@ -1236,10 +1310,11 @@ export class DepthStage extends Stage {
     for (const cord of this.cords) cord.mesh.geometry.dispose();
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
-    for (const sky of this.skies.keys()) {
-      sky.geometry.dispose();
-      sky.material.dispose();
-    }
+    for (const sky of this.skies.keys())
+      for (const part of [sky, ...(sky.children as Piece[])]) {
+        part.geometry.dispose();
+        part.material.dispose();
+      }
     this.skies.clear();
     for (const s of this.stock) s.geometry.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
@@ -1250,6 +1325,7 @@ export class DepthStage extends Stage {
     this.receiver?.material.dispose();
     for (const group of this.supportGroups) group.dispose();
     this.shadeInk?.dispose();
+    this.field.dispose();
     for (const cover of this.receivers.values()) cover?.removeFromParent();
     this.receivers.clear();
     this.singles.clear();

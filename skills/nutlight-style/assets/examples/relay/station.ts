@@ -85,7 +85,7 @@ export default class Station extends Scene {
   override init() {
     if (!this.ctx.params.rehearse) return;
     N.rehearse(0, 8.81, (t, check) => {
-      const { A, B, near, small, o, oj, pad, touch, tap } = this.action(t);
+      const { A, B, near, small, o, oj, pad, touch, tap } = this.acts(t);
       const { joints } = check(this.operator, near, {
         at: A,
         draw: o,
@@ -102,6 +102,7 @@ export default class Station extends Scene {
       });
     });
   }
+  acts = N.perform((t: number) => this.action(t));
   action(t: number) {
     const p = this.signal.point(t);
     const alive = N.sweep((t - 0.647) / 0.881),
@@ -220,7 +221,7 @@ export default class Station extends Scene {
             [8.81, N.cam(942, 552, 1.034)],
           ]);
     st.begin(out);
-    const { A, B, o, near, oj, small, pad, rest } = this.action(t);
+    const { A, B, o, near, oj, small, pad, rest } = this.acts(t);
     st.sky(outpost.sky);
     this.sky.draw(st, t);
     st.planet(1487, 151, 107, {
@@ -232,12 +233,13 @@ export default class Station extends Scene {
       rimK: 1.7,
       glowK: 1.23,
       surface: {
+        map: 'earth',
         ...outpost.surface,
         clouds: 0.681,
-        spin: 1.713 + t * 0.033,
-        tilt: 0.181,
+        spin: -1.5 + t * 0.033,
+        drift: t * 0.03,
+        tilt: 0.26,
         roll: 0.14,
-        level: 0.011,
       },
     });
     st.sprite(this.land.ground, 0, 0);

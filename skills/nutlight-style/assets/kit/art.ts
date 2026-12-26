@@ -15,6 +15,7 @@ import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from 
 import { ACTS } from './palette';
 import { cell, sheet } from './sheet';
 import { through } from './limb';
+import { flexPad, type Flex } from './stir';
 
 // ------------------------------------------------------------------------------------------------------------
 // Art: a baked region of a texture
@@ -35,6 +36,19 @@ export interface Art {
   data?: any;
   /** The painter's origin in art units from the top left. Defaults to (0, 0). */
   ox?: number; oy?: number;
+  /** How it gives in the wind, from the painter's origin (Stage.stir). */
+  flex?: Flex;
+  /** A repeating sheet that passes by itself, in art units per second to the right (Stage.stir). */
+  drift?: number;
+}
+/** One picture of w by h in layers, from the back, so parts of it can move by themselves (valley()). Stage.sprite and
+ * DepthStage.place and .panorama take it like an Art anchored at its centre. The front layer spans the whole width. */
+export interface Layered { w: number; h: number; layers: readonly Art[]; data?: any }
+/** Put layers together. Each was baked with its origin on the picture's top left corner. */
+export function layered(w: number, h: number, layers: readonly Art[], data?: unknown): Layered {
+  for (const a of layers) { a.ax = (w / 2 + (a.ox ?? 0)) / a.w; a.ay = (h / 2 + (a.oy ?? 0)) / a.h; }
+  if (!layers.length || Math.abs(layers[layers.length - 1]!.w - w) > 1e-6) throw Error('Give the front layer the width of the picture');
+  return { w, h, layers, data };
 }
 export interface BakeOpts {
   /** This painting is uploaded often and never read back on the CPU.
@@ -51,7 +65,11 @@ export interface BakeOpts {
   /** the art's default rim light (default 1): 0 for ground, mounds, backdrops and text, which must not outline
    * like glass (the rim is for silhouettes against the sky or what is behind) */
   rim?: number;
+  /** Grass, a crown or a bough that moves in the wind (Stage.stir): what stays, what travels most and how far. From the
+   * painter's origin. Leaves its own room around the drawing. */
+  flex?: Flex;
 }
+const padOf = (o: Pick<BakeOpts, 'pad' | 'flex'> | undefined) => Math.max(o?.pad ?? 6, flexPad(o?.flex));
 
 /** Texel accounting: physical texels baked and still held (all scenes; a stage's dispose() gives its own back). */
 export const BUDGET = { texels: 0 };
@@ -158,13 +176,21 @@ function paintOrigin(c: CanvasRenderingContext2D, w: number, h: number, o: BakeO
   return { ox, oy, ax: o.anchor?.[0] ?? ox / w, ay: o.anchor?.[1] ?? oy / h };
 }
 
+/** Say so when a painter leaves its box empty, as one that drew beside it does. In backing pixels. Most paintings have
+ * something on the middle row or column, so the rest is seldom read. */
+function checkPainted(c: CanvasRenderingContext2D, x: number, y: number, pw: number, ph: number, size: string, draw: unknown) {
+  const any = (x: number, y: number, w: number, h: number) => c.getImageData(x, y, w, h).data.some((v) => v > 0);
+  if (any(x, y + (ph >> 1), pw, 1) || any(x + (pw >> 1), y, 1, ph) || any(x, y, pw, ph)) return;
+  console.warn(`[bake] a ${size} painting came out empty, so its painter drew beside the box. The origin is the top left corner in bake() and (x, y) in bakeAt(w, h, x, y, paint); bakeFit(paint) finds the box. The painter: ${String(draw).replace(/\s+/g, ' ').slice(0, 90)}`);
+}
+
 /** Paint one piece of art into its own texture. By default draw from the upper left. */
 export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T,
     o: BakeOpts & { defocus?: number } = {}): Art {
   // For a fixed soft plane (e.g. nearby leaves). The drawing and
   // filter both scale with the output. One upload, no per-frame pass.
   const blur = o.live ? 0 : Math.max(0, o.defocus ?? 0);
-  const res = (o.res ?? 1) * paintScale(), pad = Math.max(o.pad ?? 6, Math.ceil(3 * blur));
+  const res = (o.res ?? 1) * paintScale(), pad = Math.max(padOf(o), Math.ceil(3 * blur));
   const cv = makeCanvas((w + 2 * pad) * res, (h + 2 * pad) * res);
   const c = scaleContext2D(o.live ? liveContext(cv) : cv.getContext('2d', cpu)!, res);
   c.save();
@@ -172,6 +198,7 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
   const pivot = paintOrigin(c, w, h, o);
   const data = draw(c);
   c.restore();
+  if (!o.live) checkPainted(c, 0, 0, cv.width, cv.height, `${w} × ${h}`, draw);
   if (blur > 0) {
     c.save();
     c.globalCompositeOperation = 'copy';
@@ -179,14 +206,39 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
     c.drawImage(cv, 0, 0, cv.width / res, cv.height / res);
     c.restore();
   }
-  return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim };
+  return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim, flex: o.flex };
+}
+
+/** A drawing placed by its own origin, in a box found for you, so no side of it is cut. It is drawn twice: once small to
+ * see how far it reaches, then for real. Use `bakeAt` for a picture that fills or is cut by its box, like a wall or a sky. */
+export function bakeFit<T = unknown>(draw: (c: CanvasRenderingContext2D) => T,
+    o: Pick<BakeOpts, 'res' | 'rim' | 'flex'> & { defocus?: number } = {}): Art {
+  const far = 2048, step = 8, n = (2 * far) / step;
+  const c = scaleContext2D(makeCanvas(n, n).getContext('2d', cpu)!, 1 / step);
+  c.translate(far, far);
+  draw(c);
+  const px = c.getImageData(0, 0, n, n).data;
+  let x0 = n, y0 = n, x1 = -1, y1 = -1;
+  for (let i = 0; i < n * n; i++) {
+    if (!px[4 * i + 3]) continue;
+    const x = i % n, y = (i - x) / n;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = y;
+  }
+  if (x1 < 0) throw Error('bakeFit: nothing is drawn near the origin');
+  if (Math.min(x0, y0) === 0 || Math.max(x1, y1) === n - 1) throw Error(`bakeFit: the drawing reaches ${far} units from its origin. Give bakeAt the box to keep`);
+  // One more cell on every side, for what is too faint to show at this size.
+  const origin = [far - (x0 - 1) * step, far - (y0 - 1) * step] as const;
+  return bake((x1 - x0 + 3) * step, (y1 - y0 + 3) * step, draw, { origin, res: o.res, rim: o.rim ?? 0, pad: 4, defocus: o.defocus, flex: o.flex });
 }
 
 /** One seamless drawing repeated by the sampler. Paint all the way
  * to matching edges. The anchor and returned size span the whole run.
  * Socket marks and other painter data come from the first tile. */
 export function bakeTiles<T>(w: number, h: number, repeat: number | readonly [number, number],
-    draw: (c: CanvasRenderingContext2D) => T, o: Pick<BakeOpts, 'res' | 'anchor' | 'rim'> = {}): Art {
+    draw: (c: CanvasRenderingContext2D) => T, o: Pick<BakeOpts, 'res' | 'anchor' | 'rim'> & {
+      /** Passes by itself, in art units per second to the right, once the stage is stirred (Stage.stir): clouds, traffic
+       * far below. What leaves at one side comes in at the other. */
+      drift?: number } = {}): Art {
   const [cols, rows] = typeof repeat === 'number' ? [repeat, 1] : repeat;
   const density = (o.res ?? 1) * paintScale();
   if (!(Number.isSafeInteger(cols) && Number.isSafeInteger(rows) && Math.min(cols, rows, w, h, density) > 0 &&
@@ -197,9 +249,9 @@ export function bakeTiles<T>(w: number, h: number, repeat: number | readonly [nu
     c.scale(c.canvas.width / (w * density), c.canvas.height / (h * density));
     return draw(c);
   }, { res: o.res, anchor: o.anchor, rim: o.rim ?? 0, pad: 0 });
-  if (cols > 1) tile.tex.wrapS = THREE.RepeatWrapping;
+  if (cols > 1 || o.drift) tile.tex.wrapS = THREE.RepeatWrapping;
   if (rows > 1) tile.tex.wrapT = THREE.RepeatWrapping;
-  return { ...tile, u1: cols, v1: rows, w: w * cols, h: h * rows };
+  return { ...tile, u1: cols, v1: rows, w: w * cols, h: h * rows, drift: o.drift };
 }
 
 // CPU copies of baked art (e.g. the same floor plan on a notice
@@ -237,7 +289,7 @@ export class Atlas {
     this.tex = texOf(this.cv);
   }
   add<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T, o: BakeOpts = {}): Art {
-    const pad = o.pad ?? 6, [gw,gh] = cell(w,h,pad);
+    const pad = padOf(o), [gw,gh] = cell(w,h,pad);
     if (gw > this.w) throw new Error(`Atlas: a ${w}×${h} piece doesn't fit a ${this.w}-wide atlas`);
     if (this.x + gw > this.w) { this.x = 0; this.y += this.rowH; this.rowH = 0; }
     if (this.y + gh > this.h) throw new Error(`Atlas full (${this.w}×${this.h}): make it bigger or use a second one`);
@@ -250,11 +302,12 @@ export class Atlas {
     const pivot = paintOrigin(c, w, h, o);
     const data = draw(c);
     c.restore();
+    checkPainted(c, ...[x0, y0, w + 2 * pad, h + 2 * pad].map((v) => Math.round(v * this.res)) as [number, number, number, number], `${w} × ${h}`, draw);
     this.tex.needsUpdate = true;
     // Ceil rounds the backing canvas up to a whole texel. Match the
     // painted transform even on the far shelf at fractional density.
     const dx = this.res / this.cv.width, dy = this.res / this.cv.height;
-    return { tex: this.tex, u0: x0 * dx, v0: y0 * dy, u1: (x0 + w + 2 * pad) * dx, v1: (y0 + h + 2 * pad) * dy, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim };
+    return { tex: this.tex, u0: x0 * dx, v0: y0 * dy, u1: (x0 + w + 2 * pad) * dx, v1: (y0 + h + 2 * pad) * dy, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim, flex: o.flex };
   }
 }
 
@@ -266,7 +319,7 @@ export type Illustration = readonly [
   width: number,
   height: number,
   draw: (c: CanvasRenderingContext2D) => unknown,
-  options?: Pick<BakeOpts, 'origin' | 'anchor' | 'pad' | 'rim'>,
+  options?: Pick<BakeOpts, 'origin' | 'anchor' | 'pad' | 'rim' | 'flex'>,
 ];
 /** For adjacent painted faces use a common trim. The outer stroke
  * also covers the edge texels in the padding. Its colour tapers
@@ -296,7 +349,7 @@ export function pack<K extends string>(drawings: Record<K, Illustration>, res = 
   const names = Object.keys(drawings) as K[];
   const sizes = names.map((name) => {
     const [w, h, , o] = drawings[name],
-      pad = o?.pad ?? 6;
+      pad = padOf(o);
     if (!(w > 0 && h > 0 && pad >= 0 && Number.isFinite(w + h + 2 * pad))) throw Error('Invalid dimensions of ' + name);
     return cell(w, h, pad);
   });

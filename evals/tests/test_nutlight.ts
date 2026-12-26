@@ -12,7 +12,7 @@ const project = process.argv[2] && path.resolve(process.argv[2]);
 if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
 const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'bend', 'limb', 'sheet', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
+for (const file of ['squirrel', 'hands', 'bend', 'limb', 'sheet', 'motion', 'light', 'color', 'palette', 'props', 'nature', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
@@ -45,19 +45,31 @@ export class Atlas {
   }
 }
 `);
-await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = null, paintTerrace = null');
-await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = null');
+await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintTerrace = null');
+await Bun.write(path.join(dir, 'kit/towers.ts'), 'export const paintTower = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx,look) {this.ctx = ctx;this.look = look;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, wavePaw, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, paceReaches, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
-const { strike, sweep, travel, retime, cameraTrack, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
+const { strike, sweep, travel, retime, cameraTrack, compareAt, Flight, Path, follow, cam, hover, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin, hex } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
 
+// A resting camera keeps sliding, slowly, and leaves the exact frame
+// alone where a join asks for it.
+{
+  const base = cam(1130, 402, 2.3, 0.04, 0.2);
+  assert.deepEqual(hover(base, 5.1, 0), base);
+  for (let i = 0; i < 1800; i++) {
+    const a = hover(base, i / 60), b = hover(base, (i + 1) / 60);
+    assert.ok(Math.hypot(a.x - base.x, a.y - base.y) * base.zoom < 20);
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) * base.zoom * 60 < 9);
+    assert.ok(a.rot === base.rot && a.back === base.back && Math.abs(a.zoom / base.zoom - 1) < 0.009);
+  }
+}
 // Once the ramps end, the translation component of screen velocity
 // stays level on the selected plane, even during a push and dolly.
 {
@@ -645,7 +657,7 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
     assert.ok(dist(previous.tip, j.tip) < .5);
     previous = j;
   }
-  assert.ok(Math.abs(dist(previous.tip, previous.wristN) - 56 * o.scale) < 1e-6);
+  assert.ok(Math.abs(dist(previous.tip, previous.wristN) - 60 * o.scale) < 1e-6);
   const x = rest.shoulderF[0] + face * (view === 'front' ? -1 : 1) * 170 * o.scale;
   const y = rest.shoulderF[1];
   assert.equal(sq.reach(50, 400, x, y, o, 'F', stretch).ok, false);
@@ -1050,7 +1062,7 @@ for (const slim of [.86, 1.04, 1.22]) {
   const actor = new Squirrel({ ...CAST.amber, slim: slim / 1.04 });
   for (const lean of [-.3, -.16, 0, .16, .3]) {
     const p = { ...POSE.stand, turn: 1, lean };
-    const { root, lean: rot, sy } = actor.solve(p, 'front');
+    const { root, hipRoll: rot, sy } = actor.solve(p, 'front');
     const floor = actor.joints(0, 0, p, front).heelN[1];
     for (const [x, y] of [[0, 11], [54, 5], [76, 2], [97, -4]] as const) {
       assert.ok(root[1] + x * slim * Math.abs(Math.sin(rot)) + y * sy * Math.cos(rot) <= floor);
@@ -1126,7 +1138,7 @@ for (const face of [-1, 1] as const) for (const slope of [-.19, -.07, .13, .19])
     close(Math.tan(r.legN.footA) * face, slope);
     for (const [x, y] of [[0, 11], [54, 5], [76, 2], [97, -4]] as const) {
       for (const side of [-1, 1]) {
-        const a = r.lean, u = x * actor.slim * side, v = y * r.sy;
+        const a = r.hipRoll, u = x * actor.slim * side, v = y * r.sy;
         const X = r.root[0] + u * Math.cos(a) - v * Math.sin(a);
         const Y = r.root[1] + v * Math.cos(a) + u * Math.sin(a);
         assert.ok(Y <= p.grade * X);
@@ -1283,7 +1295,7 @@ for (const suit of [false, true]) {
   const actor = new Squirrel({ ...CAST.amber, gear: { suit } });
   const chest = suit ? actor.parts.suitFront : actor.parts.front;
   assert.ok(chest.rim > 0);
-  const rims: number[] = [], sprites: { w: number; h: number }[] = [];
+  const rims: number[] = [], sprites: { w: number; h: number }[] = [], painted = new Map<object, readonly unknown[] | undefined>();
   const stage = {
     redrawRows(rows, res) {
       const result = {};
@@ -1291,8 +1303,11 @@ for (const suit of [false, true]) {
         result[key] = this.redraw(w, h, x, y, res, paint, rim);
       return result;
     },
-    redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
-      ({ w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 }),
+    redraw(w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number, inputs?: readonly unknown[]) {
+      const art = { w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 };
+      painted.set(art, inputs);
+      return art;
+    },
     sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number; backRim?: number }) {
       sprites.push(art);
       if (art === actor.parts.earN || art === actor.parts.earF || art === actor.parts.tail) {
@@ -1302,6 +1317,10 @@ for (const suit of [false, true]) {
       if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
     },
   };
+  // A suit paints each hand for its sleeve. Know that one by how far
+  // its finger is out.
+  const isPaw = (a: { w: number }, out: 0 | 1) =>
+    suit ? a.w === 84 && painted.get(a)?.[1] === out : a === (out ? actor.parts.pawPoint : actor.parts.paw);
   const turns = [0, .004, .5, .996, 1];
   for (const turn of turns)
     actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
@@ -1331,8 +1350,8 @@ for (const suit of [false, true]) {
     const q=actor.indicate(0,0,face*388,-699,o,p,w,{arm:'F'});
     sprites.length=0;
     actor.draw(stage,0,0,q,o);
-    const rest = sprites.indexOf(actor.parts.paw);
-    assert.ok(rest>=0 && sprites.indexOf(actor.parts.pawPoint)>rest, 'resting sleeve hid pointing paw');
+    const rest = sprites.findIndex(a => isPaw(a, 0));
+    assert.ok(rest>=0 && sprites.findIndex(a => isPaw(a, 1))>rest, 'resting sleeve hid pointing paw');
   }
 
   // Even a tiny movement revealed the change of pixel grid at close range.
@@ -1413,8 +1432,8 @@ for (const suit of [false, true]) {
     const handle = { ...actor.parts.paw };
     actor.draw(stage, 0, 0, POSE.tap, {view, hold: handle, light: false, screen: true, flat: 1});
     assert.ok(sprites.indexOf(handle) >= 0);
-    assert.ok(sprites.indexOf(handle) < sprites.indexOf(actor.parts.pawPoint));
-    assert.equal(sprites.filter(a => a === actor.parts.pawPoint).length, 1);
+    assert.ok(sprites.indexOf(handle) < sprites.findIndex(a => isPaw(a, 1)));
+    assert.equal(sprites.filter(a => isPaw(a, 1)).length, 1);
   }
   // Passing a single prop keeps its grip shape. No second copy, no
   // exposed knuckles and no duplicate fingers on either pass.
@@ -1437,8 +1456,8 @@ for (const suit of [false, true]) {
     for (const arm of [undefined, 'F', 'N']) {
       const pose = { ...POSE.cheer, pointN: 1, turn: .92 };
       const o = { view, light: false, screen: true, flat: 1, alpha: .46 };
-      const delayed = [arm !== 'N' && actor.parts.paw, arm !== 'F' && actor.parts.pawPoint].filter(Boolean);
-      const waiting = () => sprites.filter(a => delayed.includes(a));
+      const delayed = [0, 1].filter(out => arm !== (out ? 'F' : 'N'));
+      const waiting = () => sprites.flatMap(a => delayed.filter(out => isPaw(a, out)));
       sprites.length = 0;
       const inFront = actor.drawBehind(stage, 0, 0, pose, o, from, arm);
       assert.equal(waiting().length, 0);
@@ -1467,6 +1486,128 @@ for(const gear of [{}, {suit:true,hat:true},{backpack:true,vest:true,glasses:tru
   assert.ok(extra.atlas.res < lead.atlas.res && extra.atlas.res >= 380/520);
   assert.ok(lead.atlas.w*lead.atlas.h < 1280*(gear.suit||gear.vest?840:640));
 }
+// An act is led by the eyes, the head and the hips. Its loose parts
+// come along behind, and nothing that is already held moves.
+{
+  const { alive, perform } = await import(path.join(dir, 'kit/squirrel.ts'));
+  const { smootherstep } = await import(path.join(dir, 'engine/util.ts'));
+  const { drag } = await import(path.join(dir, 'kit/motion.ts'));
+  const who = new Squirrel(CAST.amber), at: [number, number] = [0, 0];
+  const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const o of [{ view: 'front' as const }, { view: 'front' as const, face: -1 as const }, {}, { view: 'away' as const }]) for (const turn of [0, .5, 1]) {
+    if (!o.view && turn) continue;
+    const p = { ...POSE.stand, turn }, f = o.face ?? 1, high = [f * 330, -520] as const, low = [f * 260, -60] as const;
+    const up = who.watch(...at, ...high, o, p), down = who.watch(...at, ...low, o, p);
+    // A second look starts from the pose, never from the first look.
+    const again = who.watch(...at, ...low, o, up);
+    for (const key of ['yaw', 'nod', 'head'] as const) close(again[key] ?? 0, down[key] ?? 0, 1e-9);
+    const half = who.watch(...at, ...low, o, up, .55);
+    for (const key of ['yaw', 'nod', 'head'] as const) {
+      const [a, b, c] = [up[key] ?? 0, half[key] ?? 0, down[key] ?? 0];
+      assert.ok(b >= Math.min(a, c) - 1e-9 && b <= Math.max(a, c) + 1e-9, key + ' swung past the second look');
+    }
+    // The head goes the way of the eyes. An authored one stays put.
+    if (o.view !== 'away') assert.ok(who.joints(...at, down, o).nose[1] > who.joints(...at, up, o).nose[1] + 6);
+    const eyes = who.watch(...at, ...high, o, { ...p, nod: 0 });
+    assert.deepEqual([eyes.yaw, eyes.nod, eyes.head], [undefined, 0, p.head]);
+    assert.equal(who.watch(...at, ...high, o, { ...p, yaw: .1 }).yaw, .1);
+    // What the pose gives stays through any number of looks, and so does what it is given after one.
+    for (const own of [{ nod: 0 }, { yaw: .1, nod: .08 }, { yaw: -.1 }]) {
+      const straight = who.watch(...at, ...low, o, { ...p, ...own });
+      for (const next of [who.watch(...at, ...high, o, { ...p, ...own }), { ...up, ...own }]) {
+        const look = who.watch(...at, ...low, o, next);
+        for (const key of ['yaw', 'nod', 'head'] as const) close(look[key] ?? 0, straight[key] ?? 0, 1e-9);
+        for (const key of ['yaw', 'nod'] as const) if (key in own) close(look[key]!, (own as typeof p)[key]!, 1e-9);
+      }
+    }
+    // Between a pose that gives its nod and one that doesn't, the head gets free or still bit by bit.
+    const plain = { ...POSE.stand, turn };
+    for (const [from, to] of [[{ nod: -.1 }, { nod: .1 }], [{}, { nod: 0 }], [{ nod: 0 }, { nod: .1, yaw: -.1 }], [up, { ...plain, nod: 0 }], [up, plain]] as const)
+      for (const play of [(k: number) => mixPose({ ...plain, ...from }, { ...plain, ...to }, k), (k: number) => poseKeys(2 * k, [[0, { ...plain, ...from }], [1.2, { ...plain, ...to }]], .45)]) {
+        let last: ReturnType<typeof who.watch> | undefined;
+        for (let i = 0; i <= 480; i++) {
+          const q = who.watch(...at, ...low, o, play(i / 480));
+          if (last) for (const key of ['yaw', 'nod', 'head'] as const) assert.ok(Math.abs((q[key] ?? 0) - (last[key] ?? 0)) < .008, key + ' jumped between two poses at ' + i);
+          last = q;
+        }
+      }
+  }
+  // The hand swings out at one pace. An eased weight eased again left
+  // most of the arc to a tenth of a second.
+  for (const [view, turn, mark] of [['front', 0, [300, -560]], ['front', 1, [330, -560]], ['side', 0, [330, -520]], ['side', 0, [340, -240]], ['front', 0, [300, -140]]] as const) {
+    const o = { view }, base = who.watch(...at, ...mark, o, { ...POSE.stand, turn });
+    let last = who.joints(...at, base, o).tip, length = 0, peak = 0;
+    for (let i = 1; i <= 150; i++) {
+      const tip = who.joints(...at, who.indicate(...at, ...mark, o, base, smootherstep(0, 150, i)), o).tip, d = far(tip, last);
+      length += d; peak = Math.max(peak, d); last = tip;
+    }
+    assert.ok(peak / (length / 150) < 3.2, view + ' gesture snaps: ' + (peak / (length / 150)).toFixed(2));
+    // The hips lead and the soles stay. A hand on something stops them.
+    const early = who.indicate(...at, ...mark, o, base, .16), full = who.indicate(...at, ...mark, o, base);
+    const key = view === 'front' ? 'tilt' : 'lean', moved = (q: typeof base) => (q[key] ?? 0) - (base[key] ?? 0);
+    assert.ok(moved(full) > .012 && moved(early) > .15 * moved(full), 'the arm goes off on its own');
+    const a = who.joints(...at, base, o), b = who.joints(...at, full, o);
+    assert.ok(far(a.soleN, b.soleN) < 1e-9 && far(a.soleF, b.soleF) < 1e-9);
+    const held = { ...base, reachF: who.reach(...at, view === 'front' ? -90 : 90, -130, o, 'F', base).pt };
+    const still = who.indicate(...at, ...mark, o, held);
+    assert.equal(still[key] ?? 0, held[key] ?? 0);
+    assert.ok(far(who.joints(...at, still, o).pawF, who.joints(...at, held, o).pawF) < 1e-9);
+  }
+  // Weight toward a mark at the end of the arm. Two that pull apart cancel.
+  {
+    const o = { view: 'front' as const }, one = who.sway(...at, [{ at: [250, -190], arm: 'N' }], o, POSE.stand);
+    assert.ok(one.tilt! > .02 && one.tilt! <= .13);
+    assert.equal(who.sway(...at, [{ at: [80, -180], arm: 'N' }], o, POSE.stand), POSE.stand);
+    const s = who.joints(...at, POSE.stand, o), dx = 190, y = -170;
+    const both = who.sway(...at, [{ at: [s.shoulderN[0] + dx, y], arm: 'N' }, { at: [s.shoulderF[0] - dx, y], arm: 'F' }], o, POSE.stand);
+    assert.ok(Math.abs(both.tilt ?? 0) < .004);
+  }
+  // Follow-through: nothing on a hold, late on a start, past a stop.
+  const lean = (t: number) => .2 * smootherstep(0, .4, t), act = (t: number) => ({ ...POSE.stand, lean: lean(t), reachN: [60, -120] as [number, number] });
+  close(drag(9, lean), .2, 1e-12); close(drag(-3, lean), 0, 1e-12);
+  assert.ok(drag(.2, lean) < lean(.2) - .04 && Math.max(...Array.from({ length: 90 }, (_, i) => drag(.4 + i / 60, lean))) > .206);
+  const acted = perform(act), rest = acted(9);
+  for (const key of ['tail', 'ears'] as const) close(rest[key], POSE.stand[key], 1e-12);
+  const mid = acted(.24);
+  assert.ok(mid.tail > .03 && mid.tailBend! > mid.tail && mid.tailTip! > mid.tail && mid.ears < -.02);
+  assert.deepEqual([mid.reachN, mid.lean, mid.armN], [act(.24).reachN, act(.24).lean, act(.24).armN]);
+  // It remembers the act. The same frame comes back after a seek, and playing on asks for it twice a frame (and once
+  // more every seventh, to see that it still says the same).
+  {
+    let asked = 0;
+    const scene = () => perform((t: number) => (asked++, { near: act(t), held: { pose: act(t - .5), prop: 'card' }, light: t })), play = scene();
+    for (let i = 0; i <= 120; i++) play(i / 60);
+    asked = 0;
+    const on = Array.from({ length: 60 }, (_, i) => play((121 + i) / 60));
+    assert.equal(asked, 128);
+    assert.deepEqual(on[7], scene()(128 / 60));
+    const back = play(.75);
+    assert.deepEqual([back, back.near, back.held.prop, back.light], [scene()(.75), acted(.75), 'card', .75]);
+    close(back.held.pose.tail, acted(.25).tail, 1e-12);
+    assert.equal(perform(act, 0)(.24).tail, POSE.stand.tail);
+    // A list comes back a list, with each pose in it carried through, and what is no pose comes back as it was.
+    const [one, two, , crowd] = perform((t: number) => [act(t), act(t - .5), 'card', { row: [act(t)] }] as const)(.75);
+    for (const [a, b] of [[one, .75], [two, .25], [crowd.row[0], .75]] as const) close(a.tail, acted(b).tail, 1e-12);
+    const other = { lean: .3, sy: .4 }, spot = new Map([[1, 2]]), rest = perform(() => ({ other, spot, nothing: null }))(1);
+    assert.deepEqual([rest.other, rest.spot, rest.nothing], [{ lean: .3, sy: .4 }, spot, null]);
+    // An act that reads what something else sets answers in two ways, and is told so. One that doesn't is left in peace.
+    const warn = console.warn, said: string[] = [];
+    console.warn = (...a) => said.push(a.join(' '));
+    try {
+      let camera = 0;
+      const own = perform((t: number) => { camera = t; return { ...act(t), head: .1 * camera }; });
+      for (let i = 0; i < 90; i++) own(i / 60);
+      assert.deepEqual(said, []);
+      const borrowed = perform((t: number) => ({ ...act(t), head: .1 * camera }));
+      for (let i = 0; i < 90; i++) { camera = i / 60; borrowed(i / 60); }
+      assert.ok(said.length === 1 && said[0]!.startsWith('[act]'), said.join());
+    } finally { console.warn = warn; }
+  }
+  // poseKeys follows its own keys through. perform replaces that part.
+  const keys = (t: number) => poseKeys(t, [[0, POSE.stand], [.8, withPose(POSE.stand, { lean: .2 })]], .5);
+  close(perform(keys)(.9).tail, perform(t => { const q = keys(t); return { ...q, tail: q.tail - (q.behind?.[0] ?? 0), behind: undefined }; })(.9).tail, 1e-12);
+  assert.equal(alive(POSE.stand, 2, 3, 0), POSE.stand);
+}
 console.log('Nutlight turn, reach, gait and light checks passed');
 
 if (project) {
@@ -1490,7 +1631,7 @@ if (project) {
   assert.ok(surfaceView(surfacePoint(.12,-.02,0,0),Math.PI,0).z<0);
   // Two different worlds, one moving mark. At every intermediate
   // frame both cameras project the centre and radius identically.
-  await Bun.write(path.join(dir,'kit/stage-gl.ts'), 'export class QuadPass {}');
+  await Bun.write(path.join(dir,'kit/stage-gl.ts'), "export class QuadPass {}; export const SMOOTH_GLSL = '';");
   await Bun.write(path.join(dir,'kit/camera.ts'), Bun.file(path.join(kit,'camera.ts')));
   const {matchAt, focusAt, matchCam, passBehind, camProject, openK, wipeEdge} = await import(path.join(dir,'kit/camera.ts'));
   const old={x:1077,y:684,r:68}, next={x:660,y:442,r:398};
@@ -1538,7 +1679,7 @@ if (project) {
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
   const guides=path.join(dir,'kit/overlap.ts');
   await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
-  const { Solid, offsetEdge, pin, grasp, Attachment, rehearse } = await import(contacts);
+  const { Solid, offsetEdge, pin, grasp, carry, Attachment, rehearse } = await import(contacts);
   const { overlaps, checkHands, scatter } = await import(guides);
   // A head can clear a shelf while the cap still catches it.
   // At full front the pack is behind the body. It comes into view
@@ -1941,11 +2082,17 @@ if (project) {
     const a = at[root];
     const target = (r: number) => [a[0] + face * (far ? -1 : 1) * .8 * r * o.scale, a[1] + .6 * r * o.scale];
     assert.throws(() => pin(actor, origin, pose, target(138), o, { joint, brace: false }), /missed/);
-    assert.throws(() => pin(actor, origin, pose, target(151), o, { joint }), /missed/);
+    // With the hips held, the shoulder alone can't cover this. The
+    // weight going over with the reach can, up to a limit of its own.
+    assert.throws(() => pin(actor, origin, pose, target(151), o, { joint, sway: false }), /missed/);
+    const leant = pin(actor, origin, pose, target(151), o, { joint });
+    close(dist(actor.joints(...origin, leant, o)[joint], target(151)), 0);
+    assert.ok(Math.abs(leant.dx - pose.dx) + Math.abs((leant.tilt ?? 0) - (pose.tilt ?? 0)) > .01, 'the body stayed behind');
+    assert.throws(() => pin(actor, origin, pose, target(230), o, { joint }), /missed/);
     let previous = at;
     for (let i = 0; i <= 240; i++) {
       const mark = target(119 + 20 * Math.sin(Math.PI * i / 240));
-      const p = pin(actor, origin, pose, mark, o, { joint });
+      const p = pin(actor, origin, pose, mark, o, { joint, sway: false });
       const j = actor.joints(...origin, p, o), arm = armOf(j, far ? 'F' : 'N');
       close(dist(j[joint], mark), 0);
       close(arm.upper, 64 * o.scale);
@@ -2109,6 +2256,248 @@ if (project) {
       prev = j;
     }
   }
+  // The other hand's first move is a small one: the body, the pointing arm and the resting one all pass from one to the
+  // other bit by bit, whichever hand comes first. The hand that has arrived stays on its mark.
+  {
+    const who = new Squirrel(CAST.amber), at = [0, 0], front = { view: 'front' };
+    const names = ['head', 'elbowN', 'elbowF', 'wristN', 'wristF', 'tip', 'tipF', 'shoulderN', 'shoulderF'];
+    const smooth = (label, act, limit = 1) => {
+      let last;
+      for (let i = 0; i <= 1200; i++) {
+        const j = who.joints(...at, ...act(i / 1200));
+        if (last) for (const name of names) assert.ok(dist(j[name], last[name]) < limit, label + ': ' + name + ' jumped ' + dist(j[name], last[name]).toFixed(1) + ' at ' + i / 1200);
+        last = j;
+      }
+    };
+    const near = [90, -130], out = [-220, -220];
+    smooth('near, then far', (w) => [pin(who, at, pin(who, at, POSE.stand, near, front, { weight: w }), out, front, { joint: 'tipF' }), front]);
+    smooth('far, then near', (w) => [pin(who, at, pin(who, at, POSE.stand, out, front, { joint: 'tipF' }), near, front, { weight: w }), front]);
+    const box = { ...who.toolbox, w: 60, h: 40, ax: .5, ay: .5 };
+    smooth('a hold beside a touch', (w) => [grasp(who, at, pin(who, at, POSE.stand, [-90, -130], front, { joint: 'tipF', weight: w }), box, [170, -150], front).pose, front]);
+    for (const view of ['front', 'side', 'away'])
+      for (const [x, joint] of [[600, 'tip'], [600, 'tipF'], [-600, 'tip'], [-600, 'tipF']])
+        for (const how of [{}, { normal: [0, -1] }, { normal: [0, -1], pad: true }]) {
+          const mark = view === 'side' ? [130, -150] : [joint === 'tip' ? 90 : -90, -130];
+          smooth(view + ' points to ' + x + ' as ' + joint + ' leaves', (w) => [who.indicate(...at, x, -260, { view }, pin(who, at, POSE.stand, mark, { view }, { joint, weight: w, ...how })), { view }], 2.4);
+        }
+    const both = pin(who, at, pin(who, at, POSE.stand, near, front), [-130, -170], front, { joint: 'tipF' }), j = who.joints(...at, both, front);
+    close(dist(j.tip, near), 0, 1e-6); close(dist(j.tipF, [-130, -170]), 0, 1e-6);
+    // The same hand goes from one mark to the next, point at it and then press it: never by way of its rest, in any
+    // order, with the one before still held or on its way out. A real jump stays one however finely its step is cut.
+    for (const view of ['front', 'side', 'away', 'back']) {
+      const o = { view }, end = view === 'front' || view === 'away', as = (act) => (p, weight, q) => [act(p, weight, q), q];
+      const hold = (act) => (p, weight, q) => { const { pose, opts } = act(p, weight, q); return [pose, opts]; };
+      const press = end ? [90, -130] : [130, -130], shelf = end ? [190, -200] : [170, -200], big = { ...who.toolbox, w: 150, h: 90, ax: .5, ay: 1 };
+      const calls = {
+        press: as((p, weight, q) => pin(who, at, p, press, q, { weight })),
+        shelf: as((p, weight, q) => pin(who, at, p, shelf, q, { weight })),
+        point: as((p, weight, q) => who.indicate(...at, 600, -260, q, p, weight)),
+        wave: as((p, weight) => wavePaw(p, 1.62 * weight, 0)),
+        hold: hold((p, weight, q) => grasp(who, at, p, box, end ? [120, -150] : [140, -150], q, { weight })),
+        lift: hold((p, weight, q) => carry(who, at, p, big, q, { weight, rest: { at: [end ? 0 : 150, -90], k: 1 - weight } })),
+        ...(view === 'back' ? {} : {
+          palm: as((p, weight, q) => pin(who, at, p, { point: end ? [80, -110] : [120, -110], normal: [0, -1] }, q, { weight, pad: true })),
+          wall: as((p, weight, q) => pin(who, at, p, { point: end ? [170, -190] : [175, -190], normal: [-1, 0] }, q, { weight })),
+        }),
+      };
+      const ways = { 'as the first leaves': (w) => [1 - w, w], 'over the first': (w) => [1, w], 'under the second': (w) => [w, 1] };
+      for (const [a, first] of Object.entries(calls)) for (const [b, second] of Object.entries(calls)) if (a !== b) for (const [how, way] of Object.entries(ways)) {
+        const play = (w) => { const [u, v] = way(w), [p, q] = first(POSE.stand, u, o); return who.joints(...at, ...second(p, v, q)); };
+        let last = play(0);
+        for (let i = 1; i <= 60; i++) {
+          const now = play(i / 60), far = names.filter(name => dist(now[name], last[name]) > 9), most = {};
+          for (let s = 1, from = last; far.length && s <= 24; s++) { const to = play((i - 1 + s / 24) / 60); for (const name of far) most[name] = Math.max(most[name] ?? 0, dist(to[name], from[name])); from = to; }
+          for (const name of far) assert.ok(most[name] < .5 * dist(now[name], last[name]), view + ', ' + a + ' then ' + b + ' ' + how + ': ' + name + ' jumped ' + most[name].toFixed(0) + ' at ' + i / 60);
+          last = now;
+        }
+        // While the first is held the finger goes straight across to the next: a slight arc, no dip toward the chest.
+        if (how === 'over the first' && ['press', 'shelf', 'point'].includes(a) && ['press', 'shelf'].includes(b)) {
+          const from = play(0).tip, to = play(1).tip, long = dist(from, to);
+          for (let i = 1; i < 20; i++) {
+            const at = play(i / 20).tip, off = Math.abs((to[0] - from[0]) * (at[1] - from[1]) - (to[1] - from[1]) * (at[0] - from[0])) / long;
+            assert.ok(off < .25 * long + 8, view + ', ' + a + ' then ' + b + ': the finger strays ' + off.toFixed(0) + ' of ' + long.toFixed(0));
+          }
+        }
+        if (b === 'press' || b === 'shelf') close(dist(play(how === 'under the second' ? .5 : 1).tip, b === 'press' ? press : shelf), 0, 1e-6);
+      }
+      // A hand typing on its keys keeps patting while it still comes from somewhere else.
+      const desk = (w) => typing(pin(who, at, who.indicate(...at, 600, -300, o, POSE.stand, 1 - w), press, o, { weight: w }), 1.1, 1, 3), lift = who.joints(...at, desk(1), o).tip[1] - press[1];
+      assert.ok(Math.abs(lift) > 1 && dist(who.joints(...at, desk(.9999), o).tip, who.joints(...at, desk(1), o).tip) < .2, view + ' typing starts with a jerk');
+    }
+  }
+  // On the way to a mark in reach a hand never fails, and none of it comes at once. The longest stretches are halved
+  // again and again: a fast move falls to nothing there, a jump stays as long as it was.
+  {
+    const who = new Squirrel(CAST.amber), at = [0, 0], flat = (x, y, normal = [0, -1]) => ({ point: [x, y], normal });
+    const seen = ([p, o]) => {
+      const { joints: j, parts } = who.guides(...at, p, o), hand = (id) => parts.filter(({ name }) => name === 'finger' + id || name === 'tip' + id).flatMap(({ outline }) => outline);
+      return { bones: [j.elbowN, j.wristN, j.elbowF, j.wristF, j.head], hands: [hand('N'), hand('F')] };
+    };
+    // (a palm that turns over is traced from its other side, so its nearest points count)
+    const apart = (a, b) => Math.max(...a.bones.map((p, i) => dist(p, b.bones[i])), ...a.hands.flatMap((h, i) => h.map((p) => Math.min(...b.hands[i].map((q) => dist(p, q))))));
+    const leap = (play) => {
+      const n = 40, all = Array.from({ length: n + 1 }, (_, i) => play(i / n)), long = all.slice(1).map((v, i) => [apart(all[i], v), i]).sort((a, b) => b[0] - a[0]);
+      let most = 0, when = 0;
+      for (const i of [long[0][1], long[1][1], long[2][1], 0, n - 1]) {
+        let a = i / n, b = (i + 1) / n, u = all[i], v = all[i + 1];
+        for (let s = 0; s < 24; s++) { const m = (a + b) / 2, w = play(m); if (apart(u, w) > apart(w, v)) { b = m; v = w; } else { a = m; u = w; } }
+        if (apart(u, v) > most) { most = apart(u, v); when = b; }
+      }
+      return [most, when];
+    };
+    const touch = (mark, how) => (p, weight, o) => [pin(who, at, p, mark, o, { ...how, weight }), o], ways = [];
+    // A grip beside a surface, turned about its handle.
+    for (const view of ['front', 'away']) for (const face of [1, -1]) {
+      for (const [x, y] of [[31, -158], [62, -140]]) for (const swivel of [.31, .6, .923]) ways.push([`${view}, a grip at ${x * face} turned ${swivel}`, { view, face }, touch(flat(x * face, y), { joint: 'grip', swivel })]);
+      ways.push([`${view}, a grip on a side`, { view, face }, touch(flat(43 * face, -158, [-face, 0]), { joint: 'grip', sway: false })]);
+    }
+    // Over the lip of a table in profile, by the way the guide gives.
+    for (const face of [1, -1]) for (const x of [104, 118, 131]) for (const y of [-104, -126]) for (const pad of [undefined, true])
+      ways.push([`over a lip at ${x * face}, ${y}${pad ? ', flat' : ''}`, { view: 'side', face }, touch(flat(x * face, y), { pad, via: { clear: [-90 * face, -65], over: [20 * face, -60] } })]);
+    // The far hand turns over between what it did and what it does next.
+    const lid = { ...who.toolbox, w: 160, h: 90, ax: .5, ay: .5 }, cross = { ...POSE.stand, armF: { ...POSE.stand.armF, across: true } };
+    const does = {
+      point: touch([-95, -175], { joint: 'tipF' }), press: touch(flat(-80, -150), { joint: 'tipF', pad: true }), grip: touch([-75, -150], { joint: 'gripF' }),
+      hold: (p, weight, o) => { const { pose, opts } = grasp(who, at, p, lid, [80, -140], o, { handle: [80, 20], other: [-80, 20], weight }); return [pose, opts]; },
+    };
+    for (const [a, first] of Object.entries(does)) for (const [b, next] of Object.entries(does)) if (a !== b) ways.push([a + ' then ' + b, { view: 'front' }, (p, w, o) => { const [q, r] = first(p, 1, o); return next(q, w, r); }]);
+    ways.push(['rest then hold', { view: 'front' }, (p, w, o) => (w ? does.hold(p, w, o) : [p, o])], ['rest then across', { view: 'front' }, (p, w, o) => [mixPose(p, cross, w), o]],
+      ['a mix into a half closed grip', { view: 'front' }, (p, w, o) => [mixPose(p, pin(who, at, p, flat(55, -150), o, { joint: 'grip', swivel: .4, weight: .6 }), w), o]]);
+    for (const [name, o, act] of ways) {
+      const [by, when] = leap((w) => seen(act(POSE.stand, w, o)));
+      assert.ok(by < .5, `${name}: a hand jumps ${by.toFixed(1)} at ${when.toFixed(4)}`);
+    }
+    // Turned or not, an arm brings its hand the same way, and no nearer to a surface than it was told to.
+    for (const view of ['front', 'away']) for (const face of [1, -1]) for (const far of [false, true]) for (const [x, y, nx, ny] of [[125, -280, -1, 0], [88, -205, -.28, -.96], [62, -140, 0, -1]])
+      for (const clearance of [undefined, 4]) for (const weight of [.3, .5, .6, .7, .8, .9, .97]) {
+        const side = far ? -face : face, o = { view, face }, mark = flat(x * side, y, [nx * side, ny]), joint = far ? 'gripF' : 'grip', where = `${view} ${face} ${joint} at ${x}, ${y}, ${weight} of the way`;
+        const [plain, ...turned] = [0, .31, .6, 1].map((swivel) => who.joints(...at, pin(who, at, POSE.lookUp, mark, o, { joint, swivel, weight, clearance }), o)[joint]);
+        assert.ok((plain[0] - mark.point[0]) * nx * side + (plain[1] - y) * ny > (1 - weight) * (clearance ?? 35) - 1e-6, 'too near the surface, ' + where);
+        for (const q of turned) assert.ok(dist(q, plain) < 1e-6, 'the turn moved the hand ' + dist(q, plain).toFixed(2) + ', ' + where);
+      }
+  }
+  // A load in both arms from one call: any size, any view, still, on a walk and at a run. Both paws stay
+  // on it, the load never jumps and never covers the face. At rest it lies exactly where the scene put it.
+  for (const [view, turn] of [['side', 0], ['side', 1.2], ['front', 0], ['front', 1], ['away', .4], ['back', 0], ['back', 1]] as const)
+    for (const [w, h] of [[170, 148], [150, 66], [120, 210], [300, 60], [44, 48]])
+      for (const [face, scale, last] of [[1, 1.3, 3.1], [-1, .6, 1.6]]) {
+        const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, o = { view, face, scale };
+        let before: number[] | undefined, step: number[] | undefined;
+        for (let i = 0; i <= 240; i++) {
+          const t = i / 60, go = walkTo(t, .3, last, 400, 400 + face * 700 * scale, scale), at = [go.x, 800];
+          const p = alive({ ...go.pose, turn }, t, 5), { pose, opts, prop, grip, gripF } = carry(actor, at, p, box, o), where = w + '×' + h + ' ' + view + ' at ' + t;
+          const j = actor.joints(...at, pose, opts);
+          assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, 'a paw off the load ' + where);
+          if (view !== 'back') assert.ok(actor.faceGap(...at, pose, prop.edge([0, -h]), opts) > 3.5 * scale, 'the load in the face ' + where);
+          const s = actor.joints(...at, p, o), now = [0, 1].map(n => (prop.pivot[n] - (s.shoulderN[n] + s.shoulderF[n]) / 2) / scale), d = before && [now[0] - before[0], now[1] - before[1]];
+          // (in profile the chin rides on it, so it moves as evenly as the head does)
+          if (d && step) assert.ok(Math.hypot(d[0] - step[0], d[1] - step[1]) < (view === 'side' ? 2 : 1.2), 'the load twitched in the arms, ' + where);
+          before = now; step = d;
+        }
+        for (const base of [POSE.stand, POSE.sit, POSE.lookUp]) for (const angle of [-.3, -.15, .15, .3]) {
+          const { pose, opts, prop, grip, gripF } = carry(actor, [400, 800], { ...base, turn }, box, o, { angle }), j = actor.joints(400, 800, pose, opts), where = w + '×' + h + ' ' + view + ' tilted ' + angle;
+          assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, 'a paw off the load ' + where);
+          if (view === 'back') continue;
+          // (with the chin up in profile, the line of a tipped edge goes on behind the load and through the throat)
+          if (base !== POSE.lookUp || view !== 'side') assert.ok(actor.faceGap(400, 800, pose, prop.edge([0, -h]), opts) > 3.5 * scale, 'the load in the face ' + where);
+          assert.ok(!new Solid([-w / 2, -h], [w / 2, 0]).follow(prop).crossings(actor.bounds(400, 800, pose, opts)).includes('head'), 'the load in the head ' + where);
+        }
+        const rest = [400 + face * 90 * scale, 800 - Math.max(0, Math.min(135, 210 - h)) * scale], still = { ...POSE.stand, turn };
+        for (const weight of view === 'side' ? [0, .5, 1] : [0]) {
+          const down = carry(actor, [400, 800], still, box, o, { weight, rest: { at: rest, k: 1 } });
+          close(dist(down.prop.pivot, rest), 0);
+        }
+      }
+  {
+    const said: string[] = [], warn = console.warn;
+    console.warn = (...a) => said.push(a.join(' '));
+    try {
+      // A load leaves its place and comes back to it from where it is, with no step however finely it is looked at. A
+      // jump keeps its size when the time between two frames is cut in eight.
+      const parts = ['head', 'elbowN', 'elbowF', 'wristN', 'wristF', 'shoulderN', 'shoulderF'];
+      const coral = new Squirrel(CAST.coral);
+      const lifts = [['front', 60, 66, 80, 130, 0, POSE.stand, actor], ['side', 170, 124, 130, 90, .15, POSE.lookUp, actor], ['side', 170, 124, 130, 90, .3, POSE.lookUp, coral]] as any[];
+      // The guide's places: the top of the drawing at 200, or 230 end-on, on nothing higher than 135, and as much lower
+      // as the corner of a tipped load hangs down. From there it comes up off its table and stays out of the face.
+      for (const [view, xs, high] of [['side', [100, 140], 200], ['front', [-40, 0, 40], 230], ['away', [-40, 40], 230], ['back', [80, 100], 230]] as const)
+        for (const [w, h] of [[170, 124], [120, 150], [60, 66], [300, 60], [150, 44]]) for (const x of xs) for (const angle of [0, .1, -.2])
+          lifts.push([view, w, h, x, Math.min(135, high - h) - w / 2 * Math.sin(Math.abs(angle)), angle, POSE.stand, actor, true]);
+      for (const [view, w, h, x, up, angle, pose, who, guide] of lifts) {
+        const box = { ...who.toolbox, w, h, ax: .5, ay: 1 }, o = { view }, where = [view, w + '×' + h, 'from', x, up, 'tilted', angle].join(' ');
+        const play = (u: number) => {
+          const { pose: p, opts, prop, grip, gripF } = carry(who, [0, 0], pose, box, o, { angle, rest: { at: [x, -up], k: 1 - u } }), j = who.joints(0, 0, p, opts);
+          assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, 'a paw off the load, ' + where + ' at ' + u);
+          if (guide) {
+            const under = Math.max(prop.point([-w / 2, 0])[1], prop.point([w / 2, 0])[1]) + up;
+            assert.ok(under < .1, 'the load sank ' + under.toFixed(1) + ' through its table, ' + where + ' at ' + u);
+            if (view === 'front' || view === 'side') assert.ok(!new Solid([5 - w / 2, 5 - h], [w / 2 - 5, 0]).follow(prop).crossings(who.bounds(0, 0, p, opts)).some(n => n === 'head' || n === 'muzzle'), 'the load is in the face, ' + where + ' at ' + u);
+          } else said.length = 0;
+          return [...parts.map(n => j[n]), prop.pivot];
+        };
+        let last = play(0);
+        for (let i = 1; i <= 40; i++) {
+          const now = play(i / 40), far = [...now.keys()].filter(n => dist(now[n], last[n]) > 2.5), most = now.map(() => 0);
+          for (let s = 1, from = last; far.length && s <= 8; s++) { const to = play((i - 1 + s / 8) / 40); for (const n of far) most[n] = Math.max(most[n]!, dist(to[n], from[n])); from = to; }
+          for (const n of far) assert.ok(most[n]! < .5 * dist(now[n], last[n]), (parts[n] ?? 'the load') + ' jumped ' + most[n]!.toFixed(1) + ' in a lift ' + where + ' at ' + i / 40);
+          last = now;
+        }
+      }
+      assert.deepEqual(said, [], 'a load that stands where the guide says is under the chin and clear of its table');
+      // One that stands higher than it is carried would sink through its table. The console says by how much, and as much
+      // lower it is right.
+      for (const [w, h, up, angle] of [[150, 44, 186, 0], [170, 124, 106, .3]]) {
+        const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, from = (up: number, k: number) => carry(actor, [0, 0], POSE.stand, box, { view: 'front' }, { angle, rest: { at: [0, -up], k } });
+        from(up, 1);
+        const by = +/^\[carry\] \w+: the load resting at \(0, -\d+\) sinks (\d+) px through what it stands on/.exec(said.join())![1]!;
+        assert.ok(by > 20 && by < 30);
+        for (let i = 0; i <= 20; i++) { const { prop } = from(up - by, 1 - i / 20); assert.ok(Math.max(prop.point([-w / 2, 0])[1], prop.point([w / 2, 0])[1]) + up - by < 5); }
+        assert.equal(said.splice(0).length, 1);
+      }
+      // A load that is right for someone standing is looked at again when they sit down to it.
+      const mug = { ...actor.toolbox, w: 60, h: 66, ax: .5, ay: 1 };
+      for (const pose of [POSE.stand, POSE.stand, POSE.sit]) {
+        assert.equal(said.length, 0);
+        carry(actor, [0, 0], pose, mug, { view: 'front' }, { rest: { at: [0, -158], k: 1 } });
+      }
+      assert.ok(said.splice(0).length, 'the place was not looked at again');
+      // Seen from the front the open arms are behind the load. The paws swing out to its sides and come round it.
+      for (const [w, h] of [[170, 124], [120, 150], [60, 66]]) for (let i = 0; i <= 200; i++) {
+        const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, weight = i / 200;
+        const { pose: p, opts } = carry(actor, [0, 0], POSE.stand, box, { view: 'front' }, { weight, rest: { at: [0, h - 230], k: 1 } });
+        const [round, meet] = opts.holdRound!, { pawN, pawF } = actor.joints(0, 0, p, opts);
+        assert.ok(weight > .5 ? round > 0 : round === 0);
+        // (all the way round just before they close, or the last sliver of the load lingers over the arms)
+        assert.ok(weight < .95 ? round < 1 : weight < .97 || round === 1);
+        assert.ok(Math.abs(meet) < 1e-9, 'the arms do not meet between the paws');
+        if (weight > .6 && weight < .8) assert.ok(Math.min(pawN[0], -pawF[0]) > w / 2 - 14, 'a paw comes through the front of a load ' + w + ' wide at ' + weight);
+      }
+      assert.equal(carry(actor, [0, 0], POSE.stand, actor.toolbox).opts.holdRound, undefined);
+      for (const face of [1, -1] as const) assert.equal(carry(actor, [0, 0], POSE.stand, actor.toolbox, { view: 'front', face }, { grips: [[-60, 40], [0, 40]] }).opts.holdRound![1], -30);
+      // The guide's example, frame by frame: a crate off one stand, across the room and onto another. It rises off the
+      // first, comes down on the second and never goes through the face. (The box is the one bakeFit finds for it.)
+      const window = (t: number, a: number, b: number, i: number, o: number) => smootherstep(a, a + i, t) * (1 - smootherstep(b - o, b, t));
+      const crate = { ...actor.toolbox, w: 192, h: 128, ax: 16 / 192, ay: 120 / 128 };
+      const play = (t: number, foot: number) => {
+        const go = walkTo(t, 1.7, 4.6, 560, 1370, 1, 140, 'walk'), early = t < 3;
+        const held = carry(actor, [go.x, 900], alive(go.pose, t, 4), crate, { face: go.face }, {
+          weight: window(t, .35, 6.2, .6, .5), rest: { at: [early ? 600 : 1410, foot], k: early ? 1 - smootherstep(1, 1.6, t) : smootherstep(4.8, 5.5, t) },
+        });
+        return { ...held, x: go.x };
+      };
+      for (let i = 0; i <= 420; i++) {
+        const t = i / 60, { x, pose, opts, prop } = play(t, 820);
+        assert.ok(!new Solid([-16, -120], [176, 0]).follow(prop).crossings(actor.bounds(x, 900, pose, opts)).some(n => n === 'head' || n === 'muzzle'), 'the crate is in the face at ' + t);
+        assert.ok(prop.pivot[1] < 820 + 1e-6, 'the crate sank at ' + t);
+        // (it dips with the knees as the walker arrives)
+        if (t > 1.6 && t < 4.8) assert.ok(prop.pivot[1] < 805, 'the crate was not lifted at ' + t);
+      }
+      assert.equal(said.length, 0);
+      // Standing higher it would be in the face, and then sink. The console says so once for each place.
+      for (let i = 0; i <= 420; i++) play(i / 60, 760);
+      assert.equal(said.length, 4);
+      for (const [i, x] of [600, 600, 1410, 1410].entries()) assert.match(said[i]!, RegExp('^\\[carry\\] \\w+: the load resting at \\(' + x + ', 760\\) ' + ['goes into the face', 'sinks \\d+ px'][i % 2]));
+    } finally { console.warn = warn; }
+  }
   // Two hands, one rigid prop. The handle in the art is on the near
   // edge, the socket is a moving centre. Body, wrists and panel rotate.
   for(const face of [-1,1]) {
@@ -2178,7 +2567,8 @@ if (project) {
       close(dist(j.gripF,prop.point(other)),0);
       const edge=prop.edge(chin.point,chin.normal);
       close(Math.hypot(...edge.normal),1);
-      const before=actor.faceGap(...origin,p,free.edge(chin.point),o);
+      // The weight goes over with the board. Measure from that chin.
+      const before=actor.faceGap(...origin,pose,free.edge(chin.point),o);
       const after=actor.faceGap(...origin,pose,edge,opts);
       assert.ok(after>=chin.gap*o.scale-1e-6);
       close(after-before,dist(prop.point(socket),middle));
@@ -2275,7 +2665,7 @@ if (project) {
     let previous, caught=0;
     rehearse(0,9,(t,check)=>{
       const k=smootherstep(.3,1.17,t)*(1-smootherstep(7.66,8.6,t));
-      const x=face*(132+19*Math.sin(t*3.1)), y=-180+46*Math.sin(t*1.78);
+      const x=face*(130+14*Math.sin(t*3.1+5)), y=-188+46*Math.sin(t*1.78);
       const box=new Solid([x+36*(face-1),y-68.5],[x+36*(face+1),y+68.5]);
       const target=box.surface([face>0?0:1,.5]);
       const p=alive(original,t,12);
@@ -2354,7 +2744,7 @@ if (project) {
         assert.deepEqual(overlaps(parts,[{name:'pin',a:[a,b],r:.3}]),catchPart.map(n=>[n,'pin']));
       };
       test(23,18.6,true);
-      test(35,8.4,false);
+      test(48,12,false);
     }
     // A high, close ledge needs the shoulder to draw back too.
     // Setting down the second hand leaves the near pad exactly in place.
@@ -2493,7 +2883,7 @@ if (project) {
     const k = 1.304, angle = face*.233, joint = id==='F' ? 'tipF' : 'tip';
     const base = {...POSE.stand, lean:.052, reachK:k, reachKF:k};
     const [x,y] = actor.joints(...origin,base,o)['shoulder'+id];
-    const mark = [x+face*102.46*o.scale,y-137.92*o.scale];
+    const mark = [x+face*106.35*o.scale,y-137*o.scale];
     const wall = new Solid([-24,-275],[0,275]);
     const edge = wall.follow(new Attachment(mark,angle+(face>0 ? Math.PI : 0))).surface([1,.5]);
     let prev;
@@ -2559,7 +2949,7 @@ if (project) {
       const p=pin(actor,[30,0],{...POSE.tap,pointF:1,reachK:1.64,reachKF:1.64},pos,o,{joint,normal:[-dx,-dy]});
       const j=actor.joints(30,0,p,o),w=joint==='tip'?j.wristN:j.wristF;
       close(dist(j[joint],pos),0);
-      close(pos[0]-w[0],56*dx);close(pos[1]-w[1],56*dy);
+      close(pos[0]-w[0],60*dx);close(pos[1]-w[1],60*dy);
     }
   }
   // The reaching finger takes the outside arc past the cheek. Watch
@@ -2780,7 +3170,7 @@ if (project) {
         assert.ok(leg?bottom<-.95:Math.abs(bottom)<1e-5,part.name+' on slope: '+bottom);
       }
     }
-    const wall=new Solid([face*139-3,-126],[face*139+3,-109]);
+    const wall=new Solid([face*110-3,-126],[face*110+3,-109]);
     assert.ok(wall.crossings(parts).includes('body'));
     // Move a partly extended arm over its reach limit at a constant
     // speed. A hard stop makes the elbow kick on the way back.
@@ -3359,7 +3749,7 @@ if (project) {
     if (i === 0) {
       // A successful IK solve alone is insufficient. Move the prop too
       // close. A cut into the muzzle first, then into the cheek.
-      box.position.lerp(base,.16);
+      box.position.lerp(base,.188);
       box.position.y = base.y + .72;
       solid.follow(box);
       const q = pin(actor,[0,0],p,card.local(solid.at(0,.57)));
@@ -3404,7 +3794,7 @@ if (project) {
   card.dispose();
   assert.equal(parent.children.length, 0);
   assert.equal(freed,1);
-  for (const f of ['mirror.ts','lamp.ts','cord.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
+  for (const f of ['mirror.ts','lamp.ts','cord.ts','stir.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
@@ -3677,6 +4067,78 @@ if (project) {
     assert.throws(()=>stage.exposedEdges(round),/placed/);
     stage.world.remove(rail);
     stage.view([0,1,6],[0,1,0]);
+  }
+  // The eye circles its subject: the mark keeps its place and nearly its
+  // size, the world behind it slides. Also for a shot that looks past it.
+  {
+    const mark=[.4,1.2,-.3] as const, behind=[1,2,-14] as const;
+    let slid=0;
+    for(let i=0;i<240;i++) {
+      const t=i*.17;
+      const was=stage.view([2,1.6,6],mark).focusAt(behind);
+      const now=stage.hover(t).focusAt(mark), then=stage.focusAt(behind);
+      close(now.x,960); close(now.y,540);
+      slid=Math.max(slid,Math.hypot(was.x-then.x,was.y-then.y));
+      const before=stage.view([2,1.6,6],[1.4,1.7,-20]).focusAt(mark);
+      const kept=stage.hover(t,1,{about:mark}).focusAt(mark);
+      close(kept.x,before.x,1e-3); close(kept.y,before.y,1e-3);
+      assert.ok(Math.abs(kept.r/before.r-1)<.009);
+    }
+    assert.ok(slid>12 && slid<45,String(slid));
+    const eye=stage.view([2,1.6,6],mark).eye.position.toArray();
+    assert.deepEqual(stage.hover(9,0).eye.position.toArray(),eye);
+    stage.view([0,1,6],[0,1,0]);
+  }
+  // One wind moves everything in a setting. It is a plain function, so
+  // a flag can read it anywhere, in any order, and gets the same push.
+  {
+    const { breeze, movesOf }=await import(path.join(dir,'kit/stir.ts'));
+    const blow=breeze({seed:3}), west=breeze({seed:3,toward:-1});
+    let widest=0;
+    for(let i=0;i<4000;i++) {
+      const t=i/60, x=(i*97)%1920, push=blow(t,x);
+      assert.equal(push,blow(t,x));
+      close(west(t,-x),-push);
+      assert.ok(Math.abs(blow(t+1/60,x)-push)<.05 && Math.abs(blow(t,x+4)-push)<.04);
+      widest=Math.max(widest,Math.abs(push));
+    }
+    assert.ok(widest>.3 && widest<=1);
+    assert.equal(breeze({strength:0,gust:(t: number)=>t})(.4,90),.4);
+    assert.equal(breeze({gust:()=>3})(1,0),1);
+    assert.throws(()=>breeze({span:0}),/span/);
+    // The roots stay. The tips travel `sway` across the stem, to the
+    // side the wind blows. Off-centre origin, leaning stem.
+    const tuft={...art,ox:90,oy:140,flex:{root:[0,0],tip:[30,-130],sway:17}};
+    const {give}=movesOf(tuft), w=tuft.w+2*tuft.pad, h=tuft.h+2*tuft.pad;
+    const height=(x: number,y: number)=>((x+90+tuft.pad)/w-give.root[0])*give.ramp[0]+((y+140+tuft.pad)/h-give.root[1])*give.ramp[1];
+    close(height(0,0),0); close(height(30,-130),1); close(height(15,-65),.5);
+    const dx=give.shift[0]*w, dy=give.shift[1]*h;
+    close(Math.hypot(dx,dy),17); close(30*dx-130*dy,0); assert.ok(dx>0);
+    assert.equal(movesOf(art),null);
+    assert.throws(()=>movesOf({...tuft,flex:{root:[1,1],tip:[1,1],sway:4}}),/tips/);
+  }
+  // A picture in layers measures like one painting, and each layer covers
+  // its own part of it, flat or wrapped round the camera.
+  {
+    const whole={...art,ax:.5,ay:.5,ox:0,oy:0};
+    const behind={...art,w:160,h:90,ox:-20,oy:-10,ax:.5,ay:65/90};
+    const picture={w:200,h:150,layers:[behind,whole]};
+    const flat=stage.place(picture,10,[1,2,-30],{backdrop:true}), one=stage.place(whole,10,[1,2,-30],{backdrop:true});
+    close(stage.coverScale(flat),stage.coverScale(one));
+    close(stage.socket(flat,[31,17]).distanceTo(stage.socket(one,[31,17])),0);
+    const layer=flat.children[0]!;
+    assert.ok(layer.renderOrder<flat.renderOrder);
+    flat.updateWorldMatrix(true,true);
+    // the back layer's own top left corner, past the padding
+    const corner=new T.Vector3(-behind.ax,behind.ay*90/160,0).applyMatrix4(layer.matrixWorld);
+    close(corner.x,1-5+20/20); close(corner.y,2+7.5/2-10/20);
+    const sky=stage.panorama(picture,160,{level:.4}), arc=160*Math.PI/180;
+    const v=(sky.children[0] as InstanceType<typeof T.Mesh>).geometry.getAttribute('position');
+    close(Math.atan2(v.getX(0),-v.getZ(0)),(20/200-.5)*arc);
+    close(v.getY(0),(.4-10/150)*arc*150/200);
+    close(stage.coverScale(sky),stage.coverScale(stage.panorama(whole,160,{level:.4})));
+    assert.throws(()=>stage.panorama(picture,360),/layers/);
+    stage.world.remove(flat,one);
   }
   assert.equal(tower.geometry,flag.geometry);
   assert.equal(tower.material,flag.material);

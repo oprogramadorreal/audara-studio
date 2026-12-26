@@ -1,7 +1,7 @@
 // Round machinery and transparent instruments. Painters use a local origin
 // at the centre of the working surface. Live geometry stays in stage units.
 import { polyPath, rr, type Pt } from './art';
-import { reflectedBars, type Reflections } from './finish';
+import { pool, reflectedBars, type Reflections } from './finish';
 import { css, mixs } from './color';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
@@ -179,78 +179,104 @@ export function paintConsole(c: C2, R: Rig, w: number, o: {
   c.restore();
 }
 
-/** A glazed dome on a circular sill (04, 08). Origin at the foot. The
- * panes narrow around the sides, with the reflection crossing several panes. */
+/** A great dome on the ground (04, 08): broad enamel bands run from its foot to a cap, and between them stand tall bays of
+ * glass, triangulated, with the lamps on behind. One side is in the light, the other in shade. Origin at the foot. */
 export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   light?: string; frame?: string; seed?: number;
-  /** Paint a door, silhouette or display under the long ribs. Origin
+  /** Paint a door, silhouette or display in the middle bay. Origin
    * at the foot, with the dome measuring two units by 1.12. */
   inside?: (c:C2)=>void;
 } = {}) {
   if (!(w > 0 && h > 0)) return;
-  const k = R.c, hot = o.light ?? k.windowWarm, steel = o.frame ?? k.metalLit, dark = k.structDeep;
-  const side = mixs(steel, dark, .57), line = mixs(side, dark, .34);
-  const pane = (i: number, j: number): Pt => {
-    const a = Math.PI * i / 10, b = Math.PI * j / 10;
-    return [-Math.cos(b) * Math.cos(a), -.12 - Math.sin(b) + .092 * Math.sin(a) * Math.cos(b)];
+  const k = R.c, hot = o.light ?? k.windowWarm, steel = o.frame ?? k.baseMetal, side = R.L[0] < 0 ? -1 : 1, seed = o.seed ?? 7;
+  const lit = mixs(steel, k.paper, 0.5), mid = mixs(steel, k.metal, 0.18), shade = mixs(steel, k.metal, 0.7), deep = mixs(mixs(steel, k.metal, 0.9), k.ink, 0.3);
+  // A point of the shell: a is where round the front (−1 left edge, 0 the middle, 1 right), b how far up (0 foot, 1 top).
+  const at = (a: number, b: number): Pt => { const e = Math.PI / 2 * b, q = Math.PI / 2 * a; return [Math.sin(q) * Math.cos(e) ** 0.86, -0.02 - 1.04 * Math.sin(e) ** 0.94 + 0.07 * Math.cos(q) * Math.cos(e)]; };
+  const patch = (a0: number, a1: number, b0: number, b1: number) => {
+    const p: Pt[] = [], N = 8;
+    for (let i = 0; i <= N; i++) p.push(at(a0, lerp(b0, b1, i / N)));
+    for (let i = 1; i <= N; i++) p.push(at(lerp(a0, a1, i / N), b1));
+    for (let i = 1; i <= N; i++) p.push(at(a1, lerp(b1, b0, i / N)));
+    for (let i = 1; i < N; i++) p.push(at(lerp(a1, a0, i / N), b0));
+    return polyPath(p);
   };
+  /** How much light a band standing at a gets. */
+  const sun = (a: number) => clamp(0.5 + 0.62 * side * a);
   c.save(); c.scale(w / 2, h / 1.12);
-  const shell = ell(0, -.12, 1, 1);
-  c.fillStyle = dark; c.fill(ell(0, -.115, 1, .115));
-  c.save(); c.clip(shell); c.beginPath(); c.rect(-1, -1.12, 2, 1.05); c.clip();
-  c.fillStyle = lgrad(c, -.8, -.48, .96, -.65, [[0,line], [.36,side], [.7,steel], [1,side]]);
-  c.fillRect(-1, -1.12, 2, 1.1);
   c.lineJoin = 'round';
-  for (let i = 0; i < 10; i++) for (let j = 0; j < 5; j++) {
-    const a = pane(i,j), b = pane(i+1,j), d = pane(i,j+1), e = pane(i+1,j+1);
-    const panel = polyPath([a,b,e,d]), u = (a[0] + e[0]) / 2;
-    const lit = i >= 3 && i <= 6 || (j === 1 || j === 2) && i !== 2 && i !== 7;
-    const t = hash(o.seed ?? 7,i,j);
-    c.fillStyle = lit ? mixs(hot,k.lampLight,.14 + .62*t)
-      : mixs(side, steel, clamp(.28 + .31*u + .19*t + .048*j));
-    c.fill(panel);
-    if (lit) {
-      const left = (i+j)%2;
-      c.fillStyle = css(hot, .34); c.fill(polyPath(left ? [a,d,b] : [a,e,b]));
-      c.beginPath(); c.moveTo(...(left ? d : a)); c.lineTo(...(left ? b : e));
-      c.strokeStyle = css(line,.58); c.lineWidth = .009; c.stroke();
+  c.fillStyle = css(k.rock, 0.6); c.fill(ell(-side * 0.1, 0.04, 1.08, 0.07));
+  // The enamel, band by band, each its own tone.
+  const edges = [-1, -0.82, -0.47, 0.47, 0.82, 1];
+  for (let i = 0; i < 5; i++) {
+    const s = sun((edges[i]! + edges[i + 1]!) / 2), tone = s > 0.5 ? mixs(mid, lit, (s - 0.5) * 1.8) : mixs(shade, mid, s * 1.7);
+    c.fillStyle = lgrad(c, 0, -1.05, 0, 0.06, [[0, mixs(tone, lit, 0.5)], [0.34, tone], [0.8, mixs(tone, shade, 0.34)], [1, mixs(tone, mixs(shade, hot, 0.24), 0.5)]]);
+    c.fill(patch(edges[i]!, edges[i + 1]!, 0, 1));
+  }
+  // Glass in the bays. [from, to, foot, top, how many triangles across]
+  const bays: [number, number, number, number, number][] = [[-0.41, 0.41, 0.02, 0.8, 4], [-0.76, -0.54, 0.05, 0.3, 2], [0.54, 0.76, 0.05, 0.3, 2], [-0.75, -0.55, 0.42, 0.6, 2], [0.55, 0.75, 0.42, 0.6, 2], [-0.96, -0.86, 0.05, 0.3, 1], [0.86, 0.96, 0.05, 0.3, 1]];
+  const mullion = mixs(mixs(shade, deep, 0.5), hot, 0.22);
+  for (const [j, [a0, a1, b0, b1, n]] of bays.entries()) {
+    const main = j === 0, glass = main ? (() => {
+      // The great bay closes to a point at the top.
+      const p: Pt[] = [];
+      for (let i = 0; i <= 14; i++) { const u = i / 14, b = lerp(b0, b1, u), half = a1 * (u < 0.42 ? 1 : Math.cos((Math.PI / 2) * ((u - 0.42) / 0.58) ** 1.5)); p.push(at(-half, b)); p.unshift(at(half, b)); }
+      return polyPath(p);
+    })() : patch(a0, a1, b0, b1), up = at((a0 + a1) / 2, b1)[1], down = at((a0 + a1) / 2, b0)[1];
+    c.lineWidth = main ? 0.05 : 0.034; c.strokeStyle = mixs(deep, shade, 0.5); c.stroke(glass);
+    c.lineWidth = main ? 0.03 : 0.018; c.strokeStyle = mixs(mid, sun((a0 + a1) / 2) > 0.5 ? lit : shade, 0.5); c.stroke(glass);
+    c.fillStyle = lgrad(c, 0, up, 0, down, [[0, mixs(hot, k.led, 0.3)], [0.3, mixs(hot, k.lampLight, 0.5)], [0.72, mixs(hot, k.lampLight, 0.92)], [1, mixs(hot, k.lampLight, 0.36)]]);
+    c.fill(glass);
+    c.save(); c.clip(glass);
+    // Each pane holds the light a little differently.
+    const rows = main ? 4 : b1 - b0 > 0.24 ? 2 : 1;
+    for (let r = 0; r < rows; r++) for (let q = 0; q < n; q++) {
+      const A = at(lerp(a0, a1, q / n), lerp(b0, b1, r / rows)), B = at(lerp(a0, a1, (q + 1) / n), lerp(b0, b1, r / rows)), C = at(lerp(a0, a1, q / n), lerp(b0, b1, (r + 1) / rows)), D = at(lerp(a0, a1, (q + 1) / n), lerp(b0, b1, (r + 1) / rows));
+      const flip = (r + q) % 2, t = hash(seed + j, r, q);
+      c.fillStyle = css(t < 0.5 ? mixs(hot, k.led, 0.5) : k.paper, t < 0.5 ? 0.16 * (1 - t) : 0.24 * (t - 0.4));
+      c.fill(polyPath(flip ? [A, B, C] : [A, B, D]));
     }
-    c.strokeStyle = css(line,.76); c.lineWidth = .018; c.stroke(panel);
-  }
-  c.fillStyle = rgrad(c, -.19, -.37, .66, [[0, css(k.lampLight,.74)], [1, css(hot,0)]]);
-  c.fillRect(-1,-1.12,2,1.1);
-  if (o.inside) { c.save(); o.inside(c); c.restore(); }
-  // The long ribs catch the sun only along one edge. Paint over
-  // the mullions in the same projection as the glass.
-  for (const i of [1,3,7,9]) {
-    const rib = new Path2D();
-    rib.moveTo(...pane(i,0));
-    for (let j=1;j<=5;j++) rib.lineTo(...pane(i,j));
-    c.lineWidth=.064; c.strokeStyle=line; c.stroke(rib);
-    c.lineWidth=.053; c.strokeStyle=i<5?side:steel; c.stroke(rib);
-    c.translate(.013,0); c.lineWidth=.018; c.strokeStyle=i<5?steel:k.paper; c.stroke(rib); c.translate(-.013,0);
-    for(const j of [1,3]){
-      const [x,y]=pane(i,j);
-      c.fillStyle=line; c.fillRect(x-.039,y-.018,.078,.036);
-      c.fillStyle=hot; c.fillRect(x-.018,y-.016,.057,.018);
+    if (main) {
+      // The room behind the glass: a floor line, a desk, a hanging lamp.
+      c.fillStyle = css(mixs(hot, deep, 0.4), 0.5);
+      c.fillRect(-0.4, down - 0.055, 0.8, 0.06); c.fill(rr(-0.3, down - 0.13, 0.1, 0.1, 0.012)); c.fill(rr(0.19, down - 0.11, 0.13, 0.07, 0.012));
+      c.fillRect(-0.004, -0.62, 0.008, 0.16); c.fill(ell(0, -0.46, 0.036, 0.014));
+      if (o.inside) { c.save(); c.translate(0, 0.02); o.inside(c); c.restore(); }
     }
+    c.strokeStyle = mullion; c.lineWidth = main ? 0.013 : 0.01;
+    c.beginPath();
+    const node = (q: number, r: number) => at(lerp(a0, a1, q / n), lerp(b0, b1, r / rows));
+    for (let r = 0; r < rows; r++) for (let q = 0; q < n; q++) { const flip = (r + q) % 2; c.moveTo(...node(flip ? q + 1 : q, r)); c.lineTo(...node(flip ? q : q + 1, r + 1)); }
+    c.stroke();
+    c.lineWidth = main ? 0.02 : 0.014;
+    c.beginPath();
+    for (let r = 1; r < rows; r++) { c.moveTo(...node(0, r)); for (let q = 1; q <= n * 2; q++) c.lineTo(...at(lerp(a0, a1, q / n / 2), lerp(b0, b1, r / rows))); }
+    if (main) for (const q of [1, 2, 3]) { c.moveTo(...node(q, q === 2 ? 0 : 1)); c.lineTo(...node(q, q === 2 ? 1 : 1)); }
+    c.stroke();
+    c.restore();
+    // Its light on the enamel round it, never past the shell.
+    c.save(); c.clip(patch(-1, 1, 0, 1));
+    pool(c, at((a0 + a1) / 2, (b0 + b1) / 2)[0], (up + down) / 2, main ? 0.66 : 0.2, main ? 0.6 : 0.22, hot, main ? 0.24 : 0.22);
+    c.restore();
   }
-  c.lineWidth = .037; c.strokeStyle = steel; c.stroke(shell);
-  c.fillStyle = css(k.paper,.36);
-  c.fill(polyPath([[.42,-1.07],[.57,-1],[.32,-.41],[.27,-.65]]));
-  c.restore();
-  const sill = new Path2D();
-  sill.ellipse(0,-.144,1,.078,0,Math.PI,0,true);
-  sill.lineTo(1,-.08); sill.ellipse(0,-.08,1,.078,0,0,Math.PI); sill.closePath();
-  c.fillStyle = lgrad(c, -1,0,1,0,[[0,line],[.44,side],[.8,steel],[1,dark]]); c.fill(sill);
-  for (let i = 0; i < 13; i++) {
-    const q = (i+.5)*Math.PI/13;
-    const x = .982*Math.cos(q), y = -.136+.078*Math.sin(q);
-    c.fillStyle = i%3 ? dark : side; c.fillRect(x-.053, y, .097,.05);
-    c.fillStyle = i%3 ? hot : steel; c.fillRect(x-.044, y+.01, .061,.026);
+  // Seams across the enamel, a bright edge down the bands that face the light, rivets where they cross.
+  c.strokeStyle = css(mixs(shade, deep, 0.6), 0.7); c.lineWidth = 0.007;
+  for (const b of [0.35, 0.66]) { c.beginPath(); for (let i = 0; i <= 30; i++) { const a = -1 + i / 15; if (Math.abs(a) < 0.44) c.moveTo(...at(0.44, b)); else c.lineTo(...at(a, b)); } c.stroke(); }
+  for (const a of [-0.82, -0.47, 0.47, 0.82]) {
+    const rib = new Path2D(); rib.moveTo(...at(a, 0)); for (let i = 1; i <= 14; i++) rib.lineTo(...at(a, i / 14 * 0.95));
+    c.lineWidth = 0.01; c.strokeStyle = css(deep, 0.6); c.stroke(rib);
+    c.save(); c.translate(0.012 * side, 0); c.lineWidth = 0.009; c.strokeStyle = css(lit, 0.25 + 0.7 * sun(a)); c.stroke(rib); c.restore();
   }
-  c.fillStyle = side; c.fill(ell(0,-1.094,.193,.027));
-  c.fillStyle = steel; c.fill(ell(0,-1.105,.174,.015));
+  c.fillStyle = css(hot, 0.85);
+  for (const a of [-0.5, 0.5, 0.79]) for (const b of [0.14, 0.47]) { const [x, y] = at(a, b); c.fillRect(x - 0.008, y, 0.016, 0.022); }
+  // The limb on the lit side.
+  const limb = new Path2D(); limb.moveTo(...at(side * 0.995, 0.02)); for (let i = 1; i <= 16; i++) limb.lineTo(...at(side * 0.995, i / 16 * 0.9));
+  c.lineWidth = 0.022; c.strokeStyle = css(lit, 0.9); c.stroke(limb);
+  // The cap, and the sill with its lamps.
+  c.fillStyle = mixs(mid, shade, 0.4); c.fill(rr(-0.2, -1.1, 0.4, 0.06, 0.03));
+  c.fillStyle = lit; c.fill(rr(-0.17 + 0.02 * side, -1.115, 0.34, 0.035, 0.017));
+  const sill = new Path2D(); sill.ellipse(0, -0.02, 1.02, 0.075, 0, Math.PI, 0, true); sill.lineTo(1.02, 0.015); sill.ellipse(0, 0.015, 1.02, 0.075, 0, 0, Math.PI); sill.closePath();
+  c.fillStyle = lgrad(c, -1, 0, 1, 0, side > 0 ? [[0, deep], [0.5, shade], [1, mid]] : [[0, mid], [0.5, shade], [1, deep]]); c.fill(sill);
+  for (let i = 0; i < 9; i++) { const q = (i + 0.5) * Math.PI / 9, x = Math.cos(q), y = 0.075 * Math.sin(q); c.fillStyle = css(hot, i % 2 ? 0.9 : 0.4); c.fill(ell(x, y - 0.002, 0.02 + 0.02 * Math.sin(q), 0.009)); }
   c.restore();
 }
 
@@ -363,31 +389,31 @@ export function paintChip(c: C2, R: Rig, size: number,
           c.fillStyle = glint; c.fill(ell(x-.01,y-.016,.027,.015));
           c.fillStyle = front; c.fillRect(x-.023,y,.046,.014);
         }
-      } else {
-        if (o.brass && depth>.05 && i%2) {
-          c.fillStyle = lgrad(c,0,0,1,.04,[[0,glint],[.13,light],[.41,mixs(k.metal,light,.49)],
-            [.63,glint],[.67,light],[.86,k.windowWarm],[1,glint]]);
-          c.fillRect(0,.03,1,.9);
-        }
-        c.fillStyle = css(k.ink,o.brass && i%2 ? .34 : .51); c.fillRect(.043,.22,.914,.53);
-        for (let j=0;j<6;j++) {
-          const u = .057 + j*.156;
-          c.fillStyle = edge; c.fillRect(u,.19,.09,.12);
-          c.fillStyle = css(glint,.65); c.fillRect(u,.77,.114,.061);
-        }
-      }
-      if (core || depth > .05) {
-        const n = core ? 8 : 23, h = core ? .024 : .31, w = core ? .024 : .017;
-        for (let j = 0; j < n; j++) {
-          const u = core ? .16 + (j+.5)*.66/n : .06 + (j+.5)*.88/n;
+        for (let j = 0; j < 8; j++) {
+          const u = .16 + (j+.5)*.66/8;
           c.fillStyle = j % 3 ? light : glint;
-          c.fillRect(u, core ? .07 : .38, core ? w : w*(j%4===1?1.72:.68), h);
-          if (core) {
-            c.fillRect(u, .9, w, h);
-            c.fillRect(.073, u, w, h);
-            c.fillRect(.9, u, w, h);
-          }
+          c.fillRect(u, .07, .024, .024); c.fillRect(u, .9, .024, .024);
+          c.fillRect(.073, u, .024, .024); c.fillRect(.9, u, .024, .024);
         }
+      } else if (depth > .05) {
+        // A plain thick side. Its edges catch the light, a groove runs along it and a few contacts sit in the groove.
+        const bright = i % 2 === 1;
+        c.fillStyle = lgrad(c, 0, 0, 1, 0, bright
+          ? [[0, mixs(front, light, .62)], [.09, mixs(front, light, .2)], [.34, mixs(front, k.metalLit, .2)], [.38, front], [.8, front], [1, mixs(front, light, .34)]]
+          : [[0, mixs(front, k.rackGroove, .5)], [.52, front], [.56, mixs(front, k.metalLit, .13)], [.9, mixs(front, k.metalLit, .13)], [1, mixs(front, light, .5)]]);
+        c.fillRect(0, 0, 1, 1);
+        c.fillStyle = css(k.ink, .5); c.fillRect(.06, .4, .88, .2);
+        c.fillStyle = css(k.metalLit, .3); c.fillRect(.06, .59, .88, .05);
+        for (const [u, n] of [[.13, 3], [.47, 2], [.76, 4]] as const) for (let j = 0; j < n; j++) {
+          c.fillStyle = j ? css(light, .86) : glint;
+          c.fillRect(u + j * .031, .43, j ? .015 : .021, .14);
+        }
+        c.fillStyle = light; c.fillRect(0, .9, 1, .1);
+        c.fillStyle = glint; c.fillRect(0, 0, 1, .1);
+        c.fillStyle = css(light, .34); c.fillRect(0, .1, 1, .12);
+      } else {
+        c.fillStyle = css(k.ink, .4); c.fillRect(.05, .3, .9, .4);
+        c.fillStyle = light; c.fillRect(0, 0, 1, .16);
       }
       c.restore();
     }
@@ -396,11 +422,19 @@ export function paintChip(c: C2, R: Rig, size: number,
     c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
   };
   const depth = o.core ? .866 : o.brass ? .087 : .067;
-  c.lineWidth = size * .009;
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 20; i++) {
-    const q = edge(j, (i - 9.5) / 22, .48);
-    c.strokeStyle = i % 3 ? light : glint;
-    c.beginPath(); c.moveTo(...p(...q, depth - .033)); c.lineTo(...p(...q, depth + .042)); c.stroke();
+  c.lineJoin = 'round';
+  // Gold pins stand on the hidden face, tall over the middle and thinning out before the corners.
+  const pinShade = mixs(light, k.rackGroove, .5), pin = size * .0135;
+  const pins: [x: number, y: number, h: number, bright: boolean][] = [];
+  for (let j = 0; j < 4; j++) for (const [r, n] of [[.47, 21], [.37, 15]] as const) for (let i = 0; i < n; i++) {
+    const q = edge(j, ((i + .5) / n - .5) * 2 * r * .96, r), [x, y] = p(...q, depth);
+    const g = hash(i + 37 * j, n), tall = Math.exp(-((x / size / .3) ** 2));
+    if (g < .2 + .5 * (1 - tall)) continue;
+    pins.push([x, y, size * (.018 + .062 * tall * (.55 + .45 * hash(n + j, i))), i % 3 === 0]);
+  }
+  for (const [x, y, high, bright] of o.core ? [] : pins.sort((a, b) => b[1] - a[1])) {
+    c.fillStyle = lgrad(c, x - pin / 2, 0, x + pin / 2, 0, [[0, pinShade], [.4, light], [.62, bright ? glint : light], [1, pinShade]]);
+    c.fill(rr(x - pin / 2, y - high * .4, pin, high * 1.4, pin * .4));
   }
   slab(.5, 0, depth, k.metal, o.core);
   c.lineWidth = size * .004;
@@ -425,6 +459,13 @@ export function paintChip(c: C2, R: Rig, size: number,
       cell(u-.04,.347,.078,.009,light);
     }
     cell(u-.033,.414,.028,.026,glint);
+  }
+  // The socket glows, and the traces near it with it.
+  if (!o.core) {
+    c.save();
+    c.clip(polyPath([p(-.5, -.5), p(.5, -.5), p(.5, .5), p(-.5, .5)]));
+    pool(c, 0, 0, size * .56, size * .56 * Math.max(.16, Math.abs(pitch)), light, .5);
+    c.restore();
   }
   slab(.216, -.045, .045, k.device);
   slab(.15, -.06, .015, o.brass ? mixs(k.module, k.slot, .52) : mixs(light, k.paper, .44));

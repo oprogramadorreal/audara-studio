@@ -1091,7 +1091,14 @@ the user's own library. They wanted it repeatable without a session reading the 
   shadows under the elbow. In 0.28.0 the wrist turns into the hand along the same contour.
   Shading follows that contour through the bend. Pressing a key from above used to leave a
   notch where the wrist met the hand. The back of the palm now follows the forearm's angle
-  and width while the finger stays on the surface. The cast shadow follows common tangents
+  and width while the finger stays on the surface. That join is for fur. On a suit it read as
+  a stain, so the sleeve ends in one clean edge with the paw inside it, as in 04. The edge
+  faces a third of the way from the hand to the forearm: square to the forearm, it cut a
+  hanging paw down to its fingers. Drawn over a prop, a suit's hand brings the last of its sleeve
+  along. Without it the prop showed through at the wrist, and with the paw's own heel laid over
+  the sleeve it looked like a mitten. The outline of a limb is all straight lines, none more than a fortieth of a unit
+  off its curve. With arcs in it, Chrome on an integrated GPU filled a folded sleeve wrong about once in a thousand, and
+  a corner shot out of the arm for one frame. The cast shadow follows common tangents
   along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
   projection and lighting of each receiving surface are computed once along this path.
   A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw
@@ -1113,9 +1120,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
   fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while
   bends and lights that can extend beyond the corners keep a wider margin.
-  The far eye thins and fades as the head turns. Changing the opacity of a clipped radial
-  gradient on that first turn stalled the upload of the changing drawings in several shots.
-  Putting the opacity in each colour stop keeps the reflection through the turn.
+  The far eye thins and fades as the head turns. Changing the opacity of a gradient on that
+  first turn stalled the upload of the changing drawings in several shots. Every gradient on the
+  cast puts its opacity in its colour stops, which keeps the reflection through the turn.
   Static paint stays on the CPU until uploaded. Changing contours share reusable surfaces. A held
   gradient on an accelerated 8-bit canvas could differ slightly from the same pose after a seek.
   The kit paints these small pieces at half precision and rounds once on upload. It falls back to
@@ -1151,6 +1158,103 @@ the user's own library. They wanted it repeatable without a session reading the 
   Even a small cabin can float above a jagged cliff when the scene uses the original
   guide points. A footing follows the final outline and bears on the highest spot under
   the full width. A narrow overlap of the two fills closes the seam from antialiasing.
+- **The body leads and the loose parts follow.** Every pose could match its reference and the acting still
+  looked like a puppet's: the arm lifted off a body that took no notice, the eyes moved in a still head and a
+  lean tipped the torso like a board. In 0.31.0 the hips take part of a lean and the spine bends for the rest,
+  so the rump stays over the feet. A look starts in the eyes and the head comes after them. A gesture starts in
+  the hips, the hand opens at an even pace, and a long reach takes the weight along. The contact still decides:
+  a hand that already holds something keeps the body where it was, and a head or a nod the scene set stays set.
+  It takes the body over as gradually as it closes. A rule that only asked whether the other hand had begun to reach
+  moved the head 30 units in one frame. One hand goes from mark to mark in the same way. A pose used to have room for
+  one mark a hand, so the second wiped out the first, and a finger that had pointed at a button fell to the chest
+  before it pressed it. The arm now knows both, and goes across (`hands.ts`).
+  A hand on its way may not change at once either. A grip beside a surface was solved again from where it had been
+  lifted to, and the elbow could come out on the other side, so now it is lifted as it is drawn. An arm that turns
+  (`swivel`) turned about a point in line with the forearm. On the way the paw still hangs from its wrist, so that
+  isn't where the hand is, and the turn took it off its way and once into the wall it had been lifted from. Now it
+  leaves the hand where it is drawn. In profile the way over the lip of a table could lead the hand behind its own
+  shoulder, and the elbow went right round. It stays ahead of the shoulder. The far paw became its mirror image on the
+  first frame of a press or a two-handed hold. How far a palm has turned over is a number now, and half way the paw is
+  drawn the same on both sides.
+  What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
+  asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
+  the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five
+  frames of sixty apart, so all but the newest were made for an earlier frame. `perform` is made once for a scene
+  and keeps them, and a frame asks for the act about twice instead of seventeen times. Keeping them has a price: an act
+  that reads what another act moves, as one squirrel looking at another through a camera the first one's act had set,
+  drew one frame when played and another after a seek. Those belong in one act. Now and then `perform` asks again for a
+  look it kept, and the console says so if the answer has changed.
+  Turned down: a wind-up before every gesture (mannered, as in 0.21.0), a simulation carried from frame to
+  frame, and body movement added after the hands are solved (it pulls them off the thing they hold).
+- **A setting moves without being asked.** The references are stills, and a scene built to match one was a
+  still with actors in it. One wind, a function of time and place, now reaches the grass, the crowns, a flag
+  and a mill one after another. A painting says how it gives when it is baked: where its roots are, where its
+  tips are and how far they travel. The shader moves the paint inside its own card, since painting the grass
+  again on every frame would cost far more than the shot. It never reads past the drawing's own edges, where an atlas
+  has another one. The sprite shader was already at WebGL2's sixteen
+  attributes, so on the Stage a drawing that moves is a batch of its own with the wind in its uniforms. A far
+  view is painted in layers that measure like the one picture they replace, so its clouds can cross the sun
+  behind ridges that stay. The sun's path slides on the water. `hover` lets a camera at rest float by a few
+  pixels. It is an option because a held frame is sometimes the point and a join needs the exact one. Turned
+  down: a camera that never stops as a rule.
+- **A richer picture still opens quickly.** The preview is reloaded all day. Halfway through 0.31.0 the relay took
+  16 seconds to open instead of 4.6, for things nobody would have missed. The planet's shader wrote out two dozen
+  noises one after another, which keeps the compiler busy for seconds. Now a rock, a living world and a chart are
+  shaders of their own, and each asks for its noises in a loop whose length the compiler can't see. The far hills
+  behind the city wore tens of thousands of trees a few pixels tall. Trees that small now stand looser. The rest was
+  the acts, asked for seventeen times at each of the rehearsal's 240 samples a second.
+- **Painted in the order the references are painted.** Enlarged, they put down a lit silhouette first and then
+  the same lobes in the body tone, moved off the light. Light is left only on the sunny side, in two or three
+  tones. The kit had painted the body first and lit each lobe on its own. Lobes of one size at even steps read
+  as a comb, a saw or fish scales, so crowns, clouds, rocks and the firs on a ridge are uneven by construction.
+  Lamplight mixed straight into navy goes grey, and the references take it through rose and violet. `litBy`
+  does the same for pools, halos and lit walls. A far tower or a rack is a quiet dark shape with a few warm
+  windows, and one or two rooms with someone in them carry the scale. Turning the light never moves an outline,
+  so a setting can be relit without its trees changing place, and one seed is the same city after dark. A camera that comes in magnifies the paint, and
+  reading it in straight lines between texels showed as stairs along a slope. Paint drawn well above its size is
+  read with a cubic now, since a sheet baked larger for the closest frame would fill the scene's budget.
+  A prop's box is measured, not guessed. The boxes worked out by hand had cut the lid of the laptop in two shipped
+  scenes, one of them the starter that sessions copy, and nobody had seen it. `bakeFit` paints the prop small once to
+  find how far it reaches. A wall or a sky keeps the box its author gives, since there the cut is meant.
+- **A load is one thing to ask for.** Holding something in both arms took two marks, a clearance under the chin, a
+  lean and the sway of the walk, each solved by the scene. A session new to the kit found four helpers and none that
+  did all of it, and its load hung from one paw. `carry` takes the picture of the load and the pose, and finds a hold
+  that both paws reach with their elbows bent. It gives way to the chin and to an arm about to straighten along one
+  smooth curve. A first version corrected each frame after the fact, and the load twitched at a run. The next began to
+  correct the moment the load left its table, which showed as a jump, and took the wrist to be freer than a closed grip
+  is, so a paw could miss. The correction now grows from nothing as the load leaves, and is measured with the fingers
+  as they will hold and the shoulder as far forward as it will come. Measured without that, the arms seemed too short
+  for a tipped load and pulled it up into the chin. In profile the load is painted between the far arm and the body.
+  Over the near sleeve the paws floated on it, and under that sleeve the shoulder showed as a stump. From the front the
+  open paws had lain on a box like two loose hands. They are behind it now with their arms, swing out past its sides and
+  come round it from there. Faded in, they looked like arms seen through the load. So the load is drawn in two parts,
+  what the arms have passed behind them and a slice still in front, which narrows to a line between the paws. That
+  takes a drawing in one piece. Of a picture in layers each would show the one under it along the cut, so the stage
+  refuses it. The arms had been the part that was cut, drawn once behind the load and once in front. They doubled in a
+  fade, and the fingers of a paw on the middle of the load came all at once. A prop held in the hands keeps its arms
+  behind it, since in front they hid the label of a mail tube and the corner of a tablet.
+  A load at rest stays exactly where the scene stands it, so nothing takes it out of the face when it stands too high.
+  The guide's own example did, and it took a look at every frame to see it. A low load placed by the height that fixed
+  this stood above where it is carried, and sank through its table on the way to the arms. The guide now gives one height
+  for the top and one for what the load stands on, which together work for any size. The console names a load that
+  reaches the face or would sink, and by how much.
+- **A face reads from any side.** The expressions had been drawn from the front and thinned out in the turn, so a
+  frown in three quarters was a face at rest. A pressed brow now lies flat on its lid in every view and a firm mouth
+  runs level to its corner. `tired` and `strained` joined the list, since most of what these squirrels act out is
+  work. The pale fur of the face goes straight out from its place at the front to its place in the turn. Grown from
+  inside the front's own patches, it left a notch in the cheek at a slight turn. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
+  back and the tail stands in front of both. The light along a head's edge stops at the far eye, whose white it had
+  turned pink.
+- **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from
+  what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed
+  through, so a second came out differently after a seek and nothing told the author why. A frame now starts from the
+  rig's sky colour, and the first time an edge is left without paint the console names the scene, the side and the
+  camera. A painter that drew outside its box is named too. A lake view had its air painted in and the stage laid a
+  second haze over it, which took the golden hour to one flat peach. The picture now carries that fact with it. The
+  session had also painted a meadow and hills of its own in a few lobes, while a finished hillside stood far down the
+  guide. The guide now opens with what is ready to use and what most often goes wrong. Turned down: an error in place
+  of the notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in eight and
+  never waits for the GPU, and an export looks at them all).
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. One smooth ramp spread the movement

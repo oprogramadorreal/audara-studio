@@ -93,16 +93,15 @@ try {
         c.clearRect(-w / 2, -h, w, h * 2);
         paintIsland(c, w * 0.95, h, R, { seed, reflection: 1, light: [side, -0.3] });
         const data = c.getImageData(0, 0, w, h * 2).data;
-        for (let y = Math.ceil(0.25 * h); y < h * 0.82; y++) {
-          // Half coverage in the fading reflection. Skip the shallow
-          // water where breakers cover the base of the trees.
-          const v = y / h,
-            alpha = v < 0.44 ? 0.94 - (0.45 * v) / 0.44 : 0.49 - (0.465 * (v - 0.44)) / 0.56;
+        for (let y = Math.ceil(0.06 * h); y < h * 0.44; y++) {
+          // The image is one flat tone that thins out below the crowns,
+          // so the last tips go rather than end as loose specks. Down
+          // to there each row should be as wide as the wood above it.
           let trees = 0,
             reflected = 0;
           for (let x = 0; x < w; x++) {
             if (data[((h - y - 1) * w + x) * 4 + 3] >= 128) trees++;
-            if (data[((h + y) * w + x) * 4 + 3] >= 128 * alpha) reflected++;
+            if (data[((h + y) * w + x) * 4 + 3] >= 48) reflected++;
           }
           if (trees) {
             total += trees;
@@ -112,7 +111,7 @@ try {
       }
     return { total, delta };
   });
-  assert.ok(woods.total > 100000 && woods.delta < 0.035 * woods.total, 'reflection lost treetops');
+  assert.ok(woods.total > 100000 && woods.delta < 0.05 * woods.total, 'reflection lost treetops');
   // The near edge of a round platform sits below the sides. Mirroring
   // everything about its front point lets daylight show at both ends.
   const quaySeam = await page.evaluate(async () => {
@@ -836,6 +835,24 @@ try {
         }
         if (match < 1000) throw Error('empty ' + type);
       }
+    // One seed is one city. Its lamps go on at night and off by day, and
+    // no tower, tree or roof moves for it.
+    const street = (rig, seed) => {
+      c.clearRect(0, 0, w, h);
+      N.paintSkyline(c, N.rig(rig), { from: 0, to: w, y: h - 4, height: 230, centre: 410, gap: 130, ranks: 4, seed, glow: 0 });
+      return c.getImageData(0, 0, w, h).data;
+    };
+    for (const seed of [3, 8, 21]) {
+      const night = street('blueHour', seed), day = street('morning', seed);
+      let built = 0,
+        moved = 0;
+      for (let i = 3; i < night.length; i += 4) {
+        built += Number(night[i] > 128);
+        moved += Number(night[i] > 128 !== day[i] > 128);
+      }
+      // A red lamp on a mast is a few pixels.
+      if (built < 20000 || moved > 0.004 * built) throw Error('the city changed overnight ' + [seed, built, moved]);
+    }
     const treeLine = (seed, sun, rugged) => {
       c.clearRect(0, 0, w, h);
       const knots = [
@@ -1921,6 +1938,47 @@ try {
     }
     return scores;
   });
+  // Sleeves in profile through ten seconds of standing still. On an integrated GPU the browser filled about one in a
+  // thousand wrong when its outline had arcs, and a corner shot out of the arm. (These ten seconds hold some of those.)
+  // The same outline on a CPU canvas is the measure.
+  const shards = await page.evaluate(async () => {
+    const { WebGLRenderer } = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new WebGLRenderer(), st = new N.Stage({ renderer, params: {}, W: 1920, H: 1080, id: 'sleeves' }, N.rig('city'));
+    const actor = new N.Squirrel(N.CAST.amber), sleeves: any[] = [], points = actor.sleeveKnots;
+    actor.sleeveKnots = function (...a) { const k = points.apply(this, a); sleeves.push(k); return k; };
+    const size = 260, across = 8, bad: string[] = [];
+    for (let batch = 0; batch < 6; batch++) {
+      sleeves.length = 0;
+      for (let i = 0; i < 16; i++) actor.bounds(0, 0, N.alive(N.POSE.stand, 3008 + 1.6 * batch + i / 10, 4));
+      const [gpu, cpu] = [false, true].map((willReadFrequently) => {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = size * across;
+        const c = cv.getContext('2d', { willReadFrequently, ...(!willReadFrequently && { colorType: 'float16' }) })!;
+        for (let i = 0; i < across * across; i++) {
+          const s = i % 2 ? 1.25 : 1;
+          c.setTransform(s, 0, 0, s, size * (i % across) + 90, size * Math.floor(i / across) + 340);
+          c.fill(N.limbShape(sleeves[i >> 1]));
+        }
+        const copy = document.createElement('canvas');
+        copy.width = copy.height = cv.width;
+        const g = copy.getContext('2d', { willReadFrequently: true })!;
+        g.drawImage(cv, 0, 0);
+        return new Uint32Array(g.getImageData(0, 0, cv.width, cv.width).data.buffer);
+      });
+      const off = new Map<number, number>();
+      for (let i = 0; i < gpu.length; i++)
+        if (gpu[i] !== cpu[i] && Math.abs((gpu[i]! >>> 24) - (cpu[i]! >>> 24)) > 60) {
+          const cell = Math.floor(i / (size * across) / size) * across + Math.floor((i % (size * across)) / size);
+          off.set(cell, (off.get(cell) ?? 0) + 1);
+        }
+      for (const [cell, n] of off) if (n > 100) bad.push(batch + '/' + cell + ': ' + n);
+    }
+    st.dispose();
+    renderer.dispose();
+    return bad;
+  });
+  assert.deepEqual(shards, [], 'a sleeve filled outside its outline');
   for (const s of scores) {
     console.log(s);
     assert.equal(s.dim, 0, 'hole inside the sleeve');
@@ -2099,6 +2157,255 @@ try {
     return n;
   });
   console.log({ faces });
+  // The same instant comes out the same wherever the player was before.
+  // The wind used to be laid out round the last frame's camera, and a
+  // lake view in layers let the last picture through at the horizon.
+  const again = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 960, h = 540, out = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType });
+    const R = N.rig('golden'), ctx = { renderer, params: {}, W: 1920, H: 1080 };
+    const flat = new N.Stage({ ...ctx, id: 'again' }, R), deep = new N.DepthStage({ ...ctx, id: 'again-deep' }, R);
+    const tuft = (st) => st.build(() => N.bakeAt(300, 220, 150, 210, (c) => N.paintSpray(c, R, 280, 190, { seed: 5 }), { flex: { root: [0, 0], tip: [0, -190] } }));
+    const read = () => {
+      const bytes = new Uint16Array(w * h * 4);
+      renderer.readRenderTargetPixels(out, 0, 0, w, h, bytes);
+      return bytes;
+    };
+    const apart = (a: Uint16Array, b: Uint16Array) => a.reduce((n, v, i) => n + Number(v !== b[i]), 0);
+    try {
+      const lake = flat.build(() => N.valley(2240, 1180, R, { res: 0.6, horizon: 0.38, sun: 0.7 })), grass = tuft(flat);
+      const paint = (under: string, t: number) => {
+        flat.begin(out);
+        flat.clear(under);
+        flat.stir(t).sprite(lake, 960, 540);
+        for (let i = 0; i < 6; i++) flat.sprite(grass, 240 + 290 * i, 900, { still: i % 2 === 0 });
+        flat.flush();
+        return read();
+      };
+      const first = paint('#000000', 2.4);
+      paint('#FFFFFF', 7.1);
+      const seam = apart(first, paint('#FFFFFF', 2.4));
+      const plant = tuft(deep);
+      for (let i = 0; i < 40; i++) deep.place(plant, 1.4, [-6 + 0.31 * i, 0, -((i * 7) % 11)]);
+      const visit = (from) => {
+        deep.begin(out).stir(5).view(from, [0, 1, 0]);
+        deep.show();
+        deep.begin(out).stir(2.4).view([1, 1.6, 6], [0, 1, 0]);
+        deep.show();
+        return read();
+      };
+      const near = visit([1, 1.6, 6]);
+      return { seam, wind: apart(near, visit([9.3, 2.2, 14])), moved: apart(first, paint('#000000', 2.9)) };
+    } finally {
+      flat.dispose();
+      deep.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  assert.deepEqual([again.seam, again.wind], [0, 0], 'the last frame left a trace');
+  assert.ok(again.moved > 1000, 'nothing stirred');
+  // Wind reads a drawing's paint a little to one side. On a depth card
+  // it read past the edge and brought in the drawing beside it in the
+  // atlas: a red panel showed at the sides of a green plant.
+  const bled = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 960, h = 540, out = new T.WebGLRenderTarget(w, h), bytes = new Uint8Array(w * h * 4);
+    const deep = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'bled' }, N.rig('city'));
+    try {
+      const [tall, short] = deep.build(() => {
+        const atlas = new N.Atlas(1800, 440), flex = { root: [200, 370], tip: [200, 15], flutter: 0.12 };
+        const fill = (color: string, x: number, wide: number, tall: number) => (c: CanvasRenderingContext2D) => {
+          c.fillStyle = color;
+          c.fillRect(x, 370 - tall, wide, tall);
+        };
+        return [370, 240].map((tall) => {
+          atlas.add(400, 370, fill('#FF0000', 0, 400, 370));
+          return atlas.add(400, 370, fill('#00FF00', 170, 60, tall), { anchor: [0.5, 0.5], flex });
+        });
+      });
+      // By itself and mirrored, two of a kind in a batch, and two kinds in another.
+      const at = (art, x: number, y: number) => deep.place(art, 1.4, [x, y, 0]);
+      at(tall, -2.2, 0.8);
+      at(tall, -2.2, -0.8).scale.x *= -1;
+      deep.batch([at(tall, 0, 0.8), at(tall, 0, -0.8)]);
+      deep.batch([at(tall, 2.2, 0.8), at(short, 2.2, -0.8)]);
+      return [0, 1, 0.75, 0.5, -0.5, -1].map((wind, i) => {
+        deep.begin(out).stir(i / 2, () => wind).view([0, 0, 6], [0, 0, 0]);
+        deep.show();
+        renderer.readRenderTargetPixels(out, 0, 0, w, h, bytes);
+        const n = { red: 0, green: 0, side: 0 };
+        for (let j = 0; j < bytes.length; j += 4) {
+          if (bytes[j]! > 60) n.red++;
+          if (bytes[j + 1]! > 150) { n.green++; n.side += (j / 4) % w; }
+        }
+        return n;
+      });
+    } finally {
+      deep.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  assert.deepEqual(bled.map((n) => n.red), bled.map(() => 0), 'the wind brought in the drawing next door');
+  assert.ok(bled.every((n) => n.green > 0.9 * bled[0]!.green), 'the wind lost some of the plant');
+  assert.ok(Math.abs(bled[1]!.side / bled[1]!.green - bled[5]!.side / bled[5]!.green) > 2, 'the plants stood still');
+  // A light from behind runs along the edge of the head. As a turn
+  // brings the far eye up to that edge it tinted the white of it, and
+  // the eye looked sore. The fur over the brow does take the light.
+  const edges = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 640, h = 640, out = new T.WebGLRenderTarget(w, h);
+    const [lit, plain] = [0, 1].map(() => new Uint8Array(w * h * 4));
+    const st = new N.Stage({ renderer, params: {}, W: w, H: h, id: 'edges' }, N.rig('hub'));
+    const actor = new N.Squirrel(N.CAST.amber, { height: 640 }), rows: Record<string, number>[] = [];
+    try {
+      for (const face of [1, -1]) for (const yaw of [42, 49, 56]) {
+        const p = { ...N.POSE.stand, yaw: (yaw * Math.PI) / 180, turn: 0 }, x = 320 - 60 * face, y = 700;
+        const o = { view: 'front', face, scale: 1.2 } as const;
+        for (const buffer of [plain, lit]) {
+          const sun = { x: x + face * 900, y: 100, r: 3400, near: .8, width: 8, wash: 0, rim: buffer === lit ? 3.6 : 0, backlight: true, color: '#52a8ff' };
+          st.begin(out);
+          st.clear('#203050');
+          actor.draw(st, x, y, p, { ...o, sources: [sun], light: { rim: Number(buffer === lit) } });
+          st.end();
+          renderer.readRenderTargetPixels(out, 0, 0, w, h, buffer);
+        }
+        // From the screen into the head's own units, by its neck and near eye.
+        const { neck, eye } = actor.joints(x, y, p, o), ink = N.faceInk(N.FUR.amber, p, 'front');
+        const [a, b] = [(eye[0] - neck[0]) * face, eye[1] - neck[1]], [u, v] = ink.near, d = u * u + v * v;
+        const c = (a * u + b * v) / d, s = (b * u - a * v) / d, k = c * c + s * s;
+        const seen = { face, yaw, eye: 0, fur: 0 };
+        for (let i = 0; i < w * h; i++) {
+          const px = ((i % w) + .5 - neck[0]) * face, py = h - Math.floor(i / w) - .5 - neck[1];
+          const X = (c * px + s * py) / k - ink.far[0], Y = (c * py - s * px) / k - ink.far[1];
+          // (a pixel the contour half covers keeps up to half of the light)
+          if (X < -40 || X > 40 || Math.max(...[0, 1, 2].map((q) => Math.abs(lit[4 * i + q] - plain[4 * i + q]))) < 144) continue;
+          if (X > -8 && Y > -30 && Y < 22) seen.eye++;
+          if (Y > -66 && Y < -46) seen.fur++;
+        }
+        rows.push(seen);
+      }
+      return rows;
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log({ edges });
+  for (const { face, yaw, eye, fur } of edges) {
+    assert.ok(fur > 20, `no light along the brow at ${yaw}, facing ${face}`);
+    assert.equal(eye, 0, `the light on the head's edge reached the far eye at ${yaw}, facing ${face}`);
+  }
+  // Two examples stood a laptop in a box worked out by hand, and it cut
+  // the top off the lid. A fitted box holds all that a roomy one does,
+  // with the origin in the same place, and nothing touches its sides.
+  const fitted = await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const R = N.rig('hub'), half = 1300, res = 0.5;
+    const things: Record<string, (c: CanvasRenderingContext2D) => void> = {
+      screen: (c) => N.paintNotebook(c, R, 492, { diagram: 'orbit', slant: 0.41 }),
+      lid: (c) => N.paintNotebook(c, R, 465, { back: true, slant: -0.31 }),
+      mast: (c) => {
+        c.fillStyle = '#FFFFFF';
+        c.fillRect(300, -900, 1, 700);
+      },
+      light: (c) => N.pool(c, -40, 60, 330, 90, '#FFD9A8', 0.9),
+      haze: (c) => {
+        c.filter = 'blur(14px)';
+        c.fillStyle = '#FFFFFF';
+        c.fillRect(-60, -500, 120, 90);
+      },
+    };
+    const wrong: string[] = [], sizes: Record<string, number[]> = {};
+    for (const [name, paint] of Object.entries(things)) {
+      const fit = N.bakeFit(paint, { res }), roomy = N.bakeAt(2 * half, 2 * half, half, half, paint, { res });
+      const [a, b] = [fit, roomy].map(({ tex: { image } }) =>
+        image.getContext('2d').getImageData(0, 0, image.width, image.height)
+      );
+      // Pages of this check paint at twice the size, so here a unit is a pixel.
+      const dx = half - fit.ox, dy = half - fit.oy;
+      let outside = 0, apart = 0, edge = 0;
+      for (let y = 0, i = 0; y < b.height; y++)
+        for (let x = 0; x < b.width; x++, i += 4) {
+          const u = x - dx, v = y - dy;
+          if (u < 0 || v < 0 || u >= a.width || v >= a.height) {
+            outside += b.data[i + 3];
+            continue;
+          }
+          const j = 4 * (v * a.width + u);
+          // Colour counts as much as it covers. A few edges round another way at another place in the canvas.
+          if ([0, 1, 2].some((q) => Math.abs(a.data[j + q] * a.data[j + 3] - b.data[i + q] * b.data[i + 3]) > 8 * 255)) apart++;
+          if (!u || !v || u === a.width - 1 || v === a.height - 1) edge += a.data[j + 3];
+        }
+      if (outside || apart > 60 || edge) wrong.push([name, outside, apart, edge].join(' '));
+      sizes[name] = [fit.w, fit.h];
+    }
+    for (const paint of [() => {}, (c) => c.fillRect(-10, -10, 3000, 20)])
+      try {
+        N.bakeFit(paint);
+        wrong.push('no complaint');
+      } catch {}
+    return { wrong, sizes };
+  });
+  assert.deepEqual(fitted.wrong, [], 'a fitted box cut its drawing');
+  console.log({ fitted: fitted.sizes });
+  // The browser builds another raster pass the first time it paints a
+  // gradient under a globalAlpha. In the preview the first turn of a
+  // head used to stop for it. A part that fades does so in its colours.
+  const fades = await page.evaluate(async () => {
+    const { WebGLRenderer } = await import('/@id/three');
+    const { makeRT } = await import('/src/engine/gl.ts');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new WebGLRenderer();
+    const st = new N.Stage({ renderer, params: {}, W: 1920, H: 1080, id: 'fades' }, N.rig('hub'));
+    const out = makeRT(240, 135);
+    const P = CanvasRenderingContext2D.prototype as any;
+    const real = { fill: P.fill, fillRect: P.fillRect, stroke: P.stroke };
+    const found = new Set<string>();
+    let now = '', plain = 0;
+    for (const op of ['fill', 'fillRect', 'stroke'] as const)
+      P[op] = function (...args: unknown[]) {
+        // Paint that never changes stays on the CPU.
+        if (this.globalAlpha < 1 && !this.getContextAttributes().willReadFrequently) {
+          if (typeof (op === 'stroke' ? this.strokeStyle : this.fillStyle) === 'string') plain++;
+          else found.add(now);
+        }
+        return real[op].apply(this, args);
+      };
+    try {
+      for (const [name, spec] of Object.entries(N.CAST)) {
+        const actor = new N.Squirrel(spec);
+        for (const view of ['front', 'away', undefined] as const)
+          for (let i = 0; i <= 30; i++) {
+            const k = i / 30, o = { view, sources: [{ x: 1200, y: 300, color: '#6CF5DC', r: 900 }] };
+            now = [name, view ?? 'side', i].join(' ');
+            const p = { ...N.POSE.stand, turn: k, eye: 1 - 0.94 * k * (1 - k) * 4, expr: { smile: k, cheek: k, open: 1 - k } };
+            st.begin(out);
+            actor.draw(st, 960, 900, N.wavePaw(actor.watch(960, 900, 400 + 1300 * k, 500, o, p), 2.4 * k, 0), o);
+            st.end();
+          }
+      }
+    } finally {
+      Object.assign(P, real);
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+    return { plain, found: [...found].slice(0, 4) };
+  });
+  assert.deepEqual(fades.found, [], 'gradient under a fading alpha');
+  assert.ok(fades.plain > 0, 'nothing faded');
   // Compare the analytic support with the actual paint. A vertical
   // surface used to cut through the cheek tips and the nose in profile.
   const jaws = await page.evaluate(async () => {
@@ -2141,6 +2448,67 @@ try {
   });
   console.log({ jaws });
   assert.ok(jaws.min >= -0.5 && jaws.max < 8, 'face clearance disagrees with artwork');
+  // Between the front and three-quarter the pale marking joins up. It
+  // once grew from inside the front's patches, so a cheek had two lobes
+  // with a notch between them, and a straight cut on the far side. Below
+  // the mouth each side is one bulge, and no small step of the turn moves
+  // much more of it than the steps around it.
+  const cheeks = await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const S = 3, W = 1020, H = 720, X = 165, Y = 205;
+    const sheet = document.createElement('canvas');
+    sheet.width = W;
+    sheet.height = H;
+    const c = sheet.getContext('2d', { willReadFrequently: true })!;
+    const pale = ['cream', 'creamShade', 'muzzle', 'nose', 'eye', 'iris', 'irisRing', 'sclera', 'scleraShade', 'glint', 'blush', 'mouthIn'];
+    const fur = N.coat('#3a1408', Object.fromEntries(pale.map((k) => [k, '#ffffff'])));
+    let notch = 0, jump = 0;
+    for (const nod of [-.2, .1]) {
+      const moved: number[] = [];
+      let last: Uint8Array | undefined;
+      for (let i = 0; i <= 120; i++) {
+        const ink = N.faceInk(fur, { ...N.POSE.stand, turn: .08 + .004 * i, nod });
+        c.resetTransform();
+        c.clearRect(0, 0, W, H);
+        c.setTransform(S, 0, 0, S, X * S, Y * S);
+        ink.head(c, { forelock: false });
+        c.fillStyle = '#fff';
+        c.fill(ink.nose);
+        const im = c.getImageData(0, 0, W, H).data, now = new Uint8Array(W * H); // 0 outside, 1 fur, 2 the marking
+        let changed = 0;
+        for (let k = 0; k < now.length; k++) {
+          now[k] = im[4 * k + 3]! < 250 ? 0 : im[4 * k]! + im[4 * k + 1]! + im[4 * k + 2]! < 640 ? 1 : 2;
+          if (last && now[k] !== last[k]) changed++;
+        }
+        if (last) moved.push(changed);
+        last = now;
+        const x = Math.round((ink.lips[0] + X) * S), top = Math.round((ink.lips[1] - 8 + Y) * S);
+        for (const side of [-1, 1]) {
+          // How wide the marking is at each height. The lips' ink is thin.
+          const wide: number[] = [];
+          for (let y = top; y < (Y - 13) * S; y++) {
+            let u = 0, fur = 0;
+            while (fur < 3 * S) {
+              const q = now[y * W + x + side * u++];
+              if (!q) break;
+              fur = q === 2 ? 0 : fur + 1;
+            }
+            wide.push(fur < 3 * S ? -1 : u - fur);
+          }
+          for (let k = 1; k < wide.length - 1; k++)
+            if (wide[k]! >= 0) notch = Math.max(notch, (Math.min(Math.max(...wide.slice(0, k)), Math.max(...wide.slice(k + 1))) - wide[k]!) / S);
+        }
+      }
+      moved.forEach((m, i) => {
+        const near = moved.slice(Math.max(0, i - 4), i + 5).sort((a, b) => a - b);
+        jump = Math.max(jump, m / near[near.length >> 1]!);
+      });
+    }
+    return { notch, jump };
+  });
+  console.log({ cheeks });
+  assert.ok(cheeks.notch < .7, 'a notch in the cheek of a turning head: ' + cheeks.notch);
+  assert.ok(cheeks.jump < 1.8, 'the marking jumps in a turn: ' + cheeks.jump);
   // Now use the engine's actual alpha at the floor and contact.
   const probe = await page.evaluate(async () => {
     const { WebGLRenderer, DataUtils } = await import('/@id/three');
@@ -2429,14 +2797,14 @@ try {
         // The tip alone can be on its mark while a curled finger
         // enters the solid. Isolate each hand, including the turned
         // far palm and its partial pass over the chin.
-        function drawHand(p,opts,id) {
-          const [u,v]=actor.joints(0,0,p,opts)['wrist'+id];
+        function drawHand(p,opts,id,who=actor) {
+          const [u,v]=who.joints(0,0,p,opts)['wrist'+id];
           st.sprite=function (a,x,y,o) {
             if ((a.h===48||a.h===88) && Math.abs(x-board.x-u)<.01 && Math.abs(y-board.y-v)<.01)
               put.call(this,a,x,y,o);
           };
           st.begin(out);
-          board.draw(st,actor,p,opts);
+          board.draw(st,who,p,opts);
           return [u,v];
         }
         for (const view of ['side','front']) for (const face of [1,-1]) for (const id of ['N','F']) {
@@ -2475,13 +2843,34 @@ try {
             if (angle===1.16 && start-top<4) throw Error('palm did not follow the forearm');
           }
         }
+        // A bare hand fades into its forearm. A suit's comes out of one
+        // clean edge. Past the wrist they are the same hand, up to the
+        // fingertip on its mark. (In profile the two wrists coincide.)
+        const suited=new N.Squirrel({...N.CAST.amber,gear:{suit:true}});
+        for (const view of ['side','front']) for (const id of ['N','F']) for (const pad of [0,1,-1]) for (const bend of [-.7,.7]) {
+          const arm={sh:.62,el:.7,curl:pad?.4:0}, touch={angle:(pad?pad*Math.PI/4:.27)+bend,weight:1,...(pad?{pad}:{follow:true})};
+          const p={...N.POSE.stand,turn:1,armN:arm,armF:arm,touchN:touch,touchF:touch}, opts={view,light:false};
+          const [bare,cloth]=[actor,suited].map(who=>{
+            const [u,v]=drawHand(p,opts,id,who);
+            return [.1,.5,.9].map(level=>{
+              const ink=new Map<string,boolean>();
+              board.inspect(renderer,[u-80,v-80],[u+80,v+80],(x,y)=>ink.set(x+','+y,Math.hypot(x-u,y-v)<32),level);
+              return ink;
+            });
+          });
+          const count=(ink,wrist)=>[...ink.values()].filter(at=>at===wrist).length/(SCALE*board.res)**2;
+          const soft=count(cloth[0],true)-count(cloth[2],true), heel=count(cloth[1],true)/count(bare[1],true);
+          if (soft>170 || heel<.5 || heel>.85) throw Error('sleeve without a clean edge '+[view,id,pad,bend,soft,heel]);
+          const off=[[bare,cloth],[cloth,bare]].reduce((n,[a,b])=>n+[...a[1]].filter(([k,wrist])=>!wrist&&!b[1].has(k)).length,0);
+          if (view==='side' && off>60) throw Error('hand of a suit off its mark '+[id,pad,bend,off]);
+        }
         // The hip can be a long way from the thigh in a stride.
         // Check the actual leg, ankle and both feet separately.
         for (const suit of [false,true]) for (const leg of [false,true]) {
           const s=new N.Squirrel({...N.CAST.amber,gear:{suit}});
           const a=s.parts;
           st.sprite=function (art,x,y,o) {
-            const thigh = art===a.thigh || art===a.suitThigh || (art.h===a.thighFront.h && art.w===a.thighFront.w);
+            const thigh = art===a.thigh || art===a.suitThigh || art===a.thighFar || (art.h===a.thighFront.h && art.w===a.thighFront.w);
             const foot = art===a.foot || (art.h===a.footFront.h && art.w===a.footFront.w);
             if (leg ? thigh || art===a.ankle : foot) put.call(this,art,x,y,o);
           };
@@ -2741,6 +3130,7 @@ try {
         renderer.readRenderTargetPixels(testRT, 0, 0, width, height, a);
         return a;
       };
+      const flat = readClip(0);
       for (const bend of [0, -0.47, 0.52, 0.02]) {
         const ref = readClip(bend), a = readClip(bend, false), b = readClip(bend, true);
         let error = 0, shown = 0;
@@ -2750,6 +3140,44 @@ try {
           error += Math.abs(f(a[i]) + f(b[i]) - f(ref[i]));
         }
         if (shown < 3000 || error / shown > 0.006) throw Error('sprite clip changed the grid ' + [bend, error, shown]);
+      }
+      // A bend that has died away is no bend (and is not taken for a slice).
+      if (readClip(1e-42).some((v, i) => v !== flat[i])) throw Error('a bend of next to nothing cuts the drawing');
+      // All but a slice and then the slice are the whole picture again: turned, mirrored, faded, as added light and
+      // under a lamp. A card drawn between them is behind the slice and in front of the rest.
+      const between = N.bake(90, 90, (c) => { c.fillStyle = '#ff0000'; c.fillRect(0, 0, 90, 90); });
+      for (const [rot, sx, alpha, add] of [[0, 1, 1, 0], [0.2, 1, 0.5, 0], [-0.6, -1, 0.5, 0], [0.31, -1.1, 0.7, 1], [0.1, 1.2, 0.8, 0.5]]) {
+        const show = (slices: any[], card = false) => {
+          st.begin(out).target(testRT);
+          st.disc(80, 80, 60, '#33558f', { screen: true });
+          for (const [i, slice] of slices.entries()) {
+            if (card && i) st.sprite(between, 80, 60, { screen: true, rim: 0 });
+            st.sprite(stripes, 80, 129, { screen: true, anchor: [0.43, 0.92], rot, sx, alpha, add, rim: 1, slice, sources: [{ x: 30, y: 40, color: '#ffd080', r: 130 }] });
+          }
+          st.end();
+          const a = new Uint16Array(testRT.width * testRT.height * 4);
+          renderer.readRenderTargetPixels(testRT, 0, 0, testRT.width, testRT.height, a);
+          return a;
+        };
+        const whole = show([undefined]), f = DataUtils.fromHalfFloat;
+        for (const [from, to] of [[-30, 22.3], [-11.7, -11.4], [-600, 600], [-600, 4.2], [20, 20], [5, 5 + 1e-9], [5, 5.0005], [5, 5.002]]) {
+          const parts = show([{ from, to, rest: true }, { from, to }]);
+          let off = 0;
+          for (let i = 0; i < whole.length; i++) off = Math.max(off, Math.abs(f(whole[i]) - f(parts[i])));
+          if (off > 0.006) throw Error('a slice and the rest are not the whole picture ' + [rot, sx, alpha, add, from, to, off]);
+        }
+        if (rot || alpha < 1) continue;
+        const a = show([{ from: -30, to: 22, rest: true }, { from: -30, to: 22 }], true), red = (x: number) => { const i = 4 * ((testRT.height - 1 - 60 * SCALE) * testRT.width + x * SCALE); return f(a[i]) > 0.9 && f(a[i + 1]) < 0.1 && f(a[i + 2]) < 0.1; };
+        if (red(52) || red(80) || red(100) || !red(47) || !red(104)) throw Error('a card between two slices is on the wrong side of one');
+      }
+      // The cut would show in a picture in layers, and a bend has no straight one. Neither is drawn wrong in silence.
+      const plate = () => N.bake(90, 90, (c) => { c.fillStyle = '#2255dd'; c.fillRect(0, 0, 90, 90); });
+      for (const [art, bend] of [[N.layered(90, 90, [plate(), plate()]), 0], [plate(), 0.2]] as const) {
+        let said = '';
+        st.begin(out).target(testRT);
+        try { st.sprite(art, 80, 60, { screen: true, bend, slice: { from: -9, to: 20, rest: true } }); } catch (e) { said = (e as Error).message; }
+        st.end();
+        if (!said.includes('slices')) throw Error('a cut that would show is not refused, bend ' + bend);
       }
       // A flat run uses the four corners, including the frame
       // after a mixed run reused that batch for a bent tail.
@@ -2836,25 +3264,47 @@ try {
         );
         return Math.max(tile[2], tile[6], tile[10], tile[14]);
       };
+      // The same goes for a suit, and where only the hands come over it.
+      // With its sleeve hidden, a hand ending at the cuff looked cut off.
+      const dressed = card.actor({ ...N.CAST.amber, gear: { suit: true } });
+      // (one read around both hands instead of one for each point)
+      const pairW = 460 * SCALE, pairH = 270 * SCALE, pair = new Uint16Array(pairW * pairH * 4), pairX = SCALE * (486 - 230), pairY = card.image.height - SCALE * 596;
+      const probe = ([x, y]) => {
+        const u = Math.round(SCALE * (x + 486)) - 1 - pairX, v = card.image.height - Math.round(SCALE * (y + 596)) - 1 - pairY, at = 4 * (v * pairW + u) + 2;
+        if (u < 0 || v < 0 || u > pairW - 2 || v > pairH - 2) throw Error('a wrist outside the picture ' + [x, y]);
+        return Math.max(pair[at], pair[at + 4], pair[at + 4 * pairW], pair[at + 4 * pairW + 4]);
+      };
       let worst = 0;
-      for (const face of [-1, 1])
+      for (const [who, view, pass] of [
+        [actor, 'front', 'hold'], [actor, 'front', 'grip'], [actor, 'side', 'hold'],
+        [dressed, 'front', 'hold'], [dressed, 'front', 'grip'], [dressed, 'front', 'wrist'], [dressed, 'side', 'hold'],
+      ]) for (const face of [-1, 1])
         for (let i = 0; i <= 24; i++) {
-          const a = Math.sin(0.3 * i) * 0.41;
+          // (in profile the near hand takes the side by the body)
+          const side = view === 'side', a = Math.sin(0.3 * i) * (side ? .2 : .41), half = side ? -50 : 69;
           const p = { ...N.POSE.stand, reachK: 1.28, reachKF: 1.28 };
-          const prop = new N.Attachment([0, -145], a, 1, [-69 * face, 0]);
+          const prop = new N.Attachment(side ? [70 * face, -112] : [0, -145], a, 1, [-half * face, 0]);
           const grip = N.grasp(
-            actor,
+            who,
             [0, 0],
             p,
             sign,
             prop,
-            { view: 'front', face, holdAnchor: [0.5 + (69 * face) / 280, 0.5] },
-            { other: [-138 * face, 0], curl: i % 2 ? 0.8 : 0 }
+            // (and an option left from a load in profile changes nothing from the front)
+            { view, face, holdAnchor: [0.5 + (half * face) / 280, 0.5], ...(!side && i % 3 === 0 && { holdBetween: true }) },
+            { other: [-2 * half * face, 0], curl: i % 2 ? 0.8 : 0 }
           );
           st.begin(out);
-          card.draw(st, actor, grip.pose, grip.opts);
-          const j = actor.joints(0, 0, grip.pose, grip.opts);
-          if (DataUtils.fromHalfFloat(blue([0, -145])) < 0.375) throw Error('card missing');
+          card.draw(st, pass === 'hold' ? who : Object.assign(Object.create(who), {
+            draw(st, x, y, p, o) {
+              const hands = who.drawBehind(st, x, y, p, o, pass);
+              st.sprite(sign, x + prop.pivot[0], y + prop.pivot[1], { rot: a, anchor: o.holdAnchor });
+              hands();
+            },
+          }), grip.pose, grip.opts);
+          const j = who.joints(0, 0, grip.pose, grip.opts);
+          renderer.readRenderTargetPixels(card.image, pairX, pairY, pairW, pairH, pair);
+          if (DataUtils.fromHalfFloat(probe(prop.point([-half * face, 0]))) < 0.375) throw Error('card missing');
           for (const [w, g] of [
             [j.wristN, j.grip],
             [j.wristF, j.gripF],
@@ -2867,13 +3317,75 @@ try {
               [-1.36, 0], [-1, -.6], [-1, .6], [-.46, 0], [0, 0], [0, -1], [0, 1],
               [.5, 0], [.84, 0], [.84, .65], [.84, -.65],
             ]) {
-              worst = Math.max(worst, blue([w[0] + u * dx - v * dy, w[1] + u * dy + v * dx]));
+              if (pass === 'wrist' && u < -1) continue; // (an open hand's heel ends there)
+              worst = Math.max(worst, probe([w[0] + u * dx - v * dy, w[1] + u * dy + v * dx]));
             }
           }
           st.end();
           samples++;
         }
       if (DataUtils.fromHalfFloat(worst) > 0.157) throw Error('blue through wrist: ' + DataUtils.fromHalfFloat(worst));
+      // Both arms come round a load from its sides. At every moment each
+      // point of the card is either behind an arm or in front of it.
+      const across = 280 * SCALE, down = 126 * SCALE, front = new Uint16Array(across * down * 4);
+      for (const who of [actor, dressed]) for (const face of [-1, 1]) {
+        let last = 0;
+        for (let i = 9; i <= 20; i++) {
+          const at = [0, -167], { pose, opts } = N.carry(who, [0, 0], N.POSE.stand, sign, { view: 'front', face, light: false }, { weight: i / 20, rest: { at, k: 1 } });
+          st.begin(out);
+          card.draw(st, who, pose, opts);
+          renderer.readRenderTargetPixels(card.image, SCALE * (card.x - 140), card.image.height - SCALE * (card.y - 104), across, down, front);
+          st.end();
+          let half = 0, arms = 0;
+          for (let j = 2; j < front.length; j += 4) {
+            const b = DataUtils.fromHalfFloat(front[j]!);
+            arms += +(b < .25); half += +(b > .25 && b < .7);
+          }
+          if (half > 2600 || arms < last - 400) throw Error('arms fade over a load ' + [who === dressed, face, i, half, arms, last]);
+          last = arms;
+        }
+        if (last < 9000) throw Error('no arms over the load ' + [who === dressed, face, last]);
+      }
+      // None of it comes at once, and nothing counts twice. As they start round the load, are round it and close, the
+      // picture is the same just before and just after: with a paw on the middle of it, through a fade, and in a clip
+      // of the scene's own.
+      const bodyW = 460 * SCALE, bodyH = 340 * SCALE, mid = [[-60, 40], [0, 40]], crate = N.bakeAt(170, 124, 85, 62, (c) => { c.fillStyle = '#0000ff'; c.fillRect(-85, -62, 170, 124); });
+      const [was, is] = [0, 1].map(() => new Uint16Array(bodyW * bodyH * 4)), num = DataUtils.fromHalfFloat;
+      for (const who of [actor, dressed]) for (const [o, grips] of [[{}, mid], [{ alpha: 0.5 }, undefined], [{ alpha: 0.5, clip: { x: 486, y: 420, r: 150 } }, mid]])
+        for (const at of [0.5, 0.96, 1]) {
+          for (const [i, into] of [was, is].entries()) {
+            const weight = Math.min(1, at + (i ? 1e-6 : at === 0.5 ? 0 : -1e-6));
+            const { pose, opts } = N.carry(who, [0, 0], N.POSE.stand, crate, { view: 'front', ...o }, { weight, grips, rest: { at: [0, -168], k: 1 } });
+            st.begin(out);
+            card.draw(st, who, pose, opts);
+            renderer.readRenderTargetPixels(card.image, SCALE * (486 - 230), card.image.height - SCALE * 596, bodyW, bodyH, into);
+            st.end();
+          }
+          let jump = 0;
+          for (let i = 0; i < was.length; i++) if (was[i] !== is[i] && Math.abs(num(was[i]) - num(is[i])) > 0.1) jump++;
+          if (jump > 40) throw Error('arms jump round a load ' + [who === dressed, JSON.stringify(o), !!grips, at, jump]);
+        }
+      // Nor does anything of a hand on its way from one thing to the next: the far palm as it turns over, the fingers
+      // round a prop, the cloth behind a suited one, and the badge up its sleeve as the elbow bends.
+      const flatOn = (x, y) => ({ point: [x, y], normal: [0, -1] }), speck = N.bakeAt(170, 124, 85, 62, (c) => c.fillRect(-85, -62, 2, 2));
+      const does = {
+        rest: (who, p, o) => ({ pose: p, opts: o }), point: (who, p, opts, weight) => ({ pose: N.pin(who, [0, 0], p, [-95, -175], opts, { joint: 'tipF', weight }), opts }),
+        press: (who, p, opts, weight) => ({ pose: N.pin(who, [0, 0], p, flatOn(-80, -150), opts, { joint: 'tipF', pad: true, weight }), opts }),
+        turn: (who, p, opts, weight) => ({ pose: N.pin(who, [0, 0], p, flatOn(-70, -150), opts, { joint: 'tipF', pad: -1, weight }), opts }),
+        hold: (who, p, o, weight) => N.grasp(who, [0, 0], p, speck, [0, -160], o, { handle: [80, 40], other: [-80, 40], weight }),
+      };
+      for (const who of [actor, dressed]) for (const [a, b, from, to] of [['point', 'press', 0, 1e-6], ['press', 'point', 0, 1e-6], ['hold', 'press', 0, 1e-6], ['press', 'hold', 1 - 1e-6, 1], ['rest', 'hold', 0, 1e-6], ['rest', 'turn', 0.85673, 0.85675]]) {
+        for (const [weight, into] of [[from, was], [to, is]]) {
+          const first = does[a](who, N.POSE.stand, { view: 'front' }, 1), { pose, opts } = weight ? does[b](who, first.pose, first.opts, weight) : first;
+          st.begin(out);
+          card.draw(st, who, pose, opts);
+          renderer.readRenderTargetPixels(card.image, SCALE * (486 - 230), card.image.height - SCALE * 596, bodyW, bodyH, into);
+          st.end();
+        }
+        let jump = 0;
+        for (let i = 0; i < was.length; i++) if (was[i] !== is[i] && Math.abs(num(was[i]) - num(is[i])) > 0.1) jump++;
+        if (jump > 40) throw Error('a hand jumps ' + [who === dressed, a, b, jump]);
+      }
       // The belly can mask the root of the far shoulder during a
       // turn. Sweep the folded wrist across that edge and check the
       // colour right through the join, including partial reaches.
@@ -2932,6 +3444,41 @@ try {
           last = row;
         }
         st.end();
+      }
+      // The haunch across a turned body comes out from behind the belly (02), whatever the lean. Cut along a
+      // line of its own, it let the set show between the two as the body leaned back.
+      const wide = 130 * SCALE, tall = 96 * SCALE, flank = new Uint16Array(wide * tall * 4);
+      const hips = (turn, lean, face) => {
+        st.begin(out);
+        card.draw(st, actor, { ...N.POSE.cheer, turn, lean }, { view: 'front', face, light: false });
+        renderer.readRenderTargetPixels(card.image, SCALE * (486 + (face > 0 ? 20 : -150)),
+          card.image.height - SCALE * (596 - 40), wide, tall, flank);
+        st.end();
+        return flank;
+      };
+      for (const face of [-1, 1]) for (const lean of [-.6, 0, .6]) for (const turn of [.6, .75, .9, 1]) {
+        const px = hips(turn, lean, face);
+        for (let v = 0; v < tall; v++) for (let i = 0, open = false; i < wide; i++) {
+          const ink = DataUtils.fromHalfFloat(px[4 * (v * wide + (face > 0 ? i : wide - 1 - i)) + 3]!);
+          if (ink < .1) open = true;
+          else if (open && ink > .5) throw Error('set between belly and haunch ' + [face, lean, turn, i, v]);
+        }
+      }
+      // It changes hands without a step: where the copy behind comes in, where the one in front has its final
+      // form and starts to slide, and where that one has gone.
+      const quarterAt = (q) => {
+        let a = 0, b = 1;
+        for (let i = 0; i < 40; i++) {
+          const turn = (a + b) / 2;
+          if (actor.solve({ ...N.POSE.cheer, turn }, 'front').quarter < q) a = turn; else b = turn;
+        }
+        return b;
+      };
+      for (const face of [-1, 1]) for (const lean of [-.3, .4]) for (const q of [.2, .5, .6, .85, 1]) {
+        const last = hips(quarterAt(q - 1e-4), lean, face).slice(), next = hips(q < 1 ? quarterAt(q + 1e-4) : 1, lean, face);
+        let moved = 0; // (a few soft pixels of an outline change with any step this small)
+        for (let i = 0; i < next.length; i += 4) moved += +[0, 1, 2, 3].some(j => Math.abs(DataUtils.fromHalfFloat(next[i + j]!) - DataUtils.fromHalfFloat(last[i + j]!)) > .06);
+        if (moved > 24) throw Error('haunch changes hands in one frame ' + [face, lean, q, moved]);
       }
       // A folded arm rolls out across the bib during a shrug.
       // Even on a slim build the returning forearm keeps its full
@@ -3128,7 +3675,9 @@ try {
               throw Error('Light at internal join ' + [face, t, x, y]);
             if (Math.hypot(x - elbowN[0], y - elbowN[1]) < 39) elbow++;
           }
-          if (elbow < 10) throw Error('No light at elbow ' + [face, t, elbow]);
+          // (as the arm comes round, the paw passes in front of the elbow)
+          const covered = Math.hypot(wristN[0] - elbowN[0], wristN[1] - elbowN[1]) < 25;
+          if (elbow < 10 && !covered) throw Error('No light at elbow ' + [face, t, elbow]);
         }
       }
       // A wave starts behind the shoulder. On the return neither
@@ -3144,8 +3693,10 @@ try {
             const p = N.wavePaw({ ...N.walk(t * 1.13), turn: N.window01(t, .25, 3.9, 1.5, 1.14) }, t, 1.55);
             st.begin(out);
             card.draw(st, coat, p, { view: 'away', face, light: false });
-            const x = Math.round((card.x + face * 97) * SCALE) - 12;
-            const y = card.image.height - Math.round((card.y - 184) * SCALE) - 28;
+            // (the walk rolls the shoulders from foot to foot: follow the elbow)
+            const [arm, still] = [p, { ...p, tilt: 0 }].map(q => coat.joints(0, 0, q, { view: 'away', face }).elbowN);
+            const x = Math.round((card.x + face * 97 + arm[0] - still[0]) * SCALE) - 12;
+            const y = card.image.height - Math.round((card.y - 184 + arm[1] - still[1]) * SCALE) - 28;
             renderer.readRenderTargetPixels(card.image, x, y, 24, 55, stamp);
             for (let j = 0; j < stamp.length; j += 4) {
               const r = DataUtils.fromHalfFloat(stamp[j]), g = DataUtils.fromHalfFloat(stamp[j + 1]);
@@ -3745,6 +4296,63 @@ try {
     } finally {
       st.dispose();
       under.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  // A layer that stopped short of the frame used to show what was drawn there before. The gap takes the
+  // sky's colour now, and the console names its side once for each scene. An empty bake is named too.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { W, H, makeRT, clearRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), R = N.rig('morning'), out = makeRT(), warn = console.warn, said = [];
+    renderer.autoClear = false;
+    const px = new Uint16Array(4), scale = out.width / W, stages = [];
+    const at = (x, y) => {
+      renderer.readRenderTargetPixels(out, Math.round(x * scale), out.height - 1 - Math.round(y * scale), 1, 1, px);
+      return px.slice(0, 3).join();
+    };
+    const stage = (id, more = {}) => {
+      const st = new N.Stage({ renderer, params: {}, W, H, id, export: true, ...more }, R);
+      stages.push(st);
+      return st;
+    };
+    // The card starts at the left edge of the picture and reaches down to `foot`.
+    const frame = (st, foot, before, keep = false) => {
+      clearRT(renderer, out, before);
+      st.begin(out, undefined, keep);
+      st.rect(1300, foot / 2, 2600, foot, '#224466');
+      st.end();
+      return at(700, 1040);
+    };
+    const expect = (n, ...words) => {
+      if (said.length !== n || words.some((w) => !said[n - 1].includes(w))) throw Error('Bare edge: ' + n + ' of ' + words + ', got ' + JSON.stringify(said));
+    };
+    console.warn = (...a) => said.push(a.join(' '));
+    try {
+      const short = stage('short'), a = frame(short, 1000, [1, 0, 0]), b = frame(short, 1000, [0, 0, 1]);
+      if (a !== b || a === at(700, 500)) throw Error('A gap kept the frame before: ' + [a, b]);
+      expect(1, "'short'", 'bottom edge', '80 px deep on 100%');
+      frame(stage('whole'), 1080, [1, 0, 0]);
+      expect(1);
+      const red = frame(stage('kept'), 1000, [1, 0, 0], true), one = T.DataUtils.toHalfFloat(1);
+      if (red !== [one, 0, 0].join()) throw Error('Lost a backdrop to keep: ' + red);
+      expect(1);
+      const aside = stage('aside');
+      aside.cam = N.cam(930, 540);
+      frame(aside, 1100, [0, 0, 0]);
+      expect(2, "'aside'", 'left edge', '30 px deep on 100%', 'camera at 930, 540');
+      frame(stage('live', { export: false }), 1000, [0, 0, 0]);
+      for (let i = 0; i < 200 && said.length < 3; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(3, "'live'", 'bottom edge');
+      N.bake(40, 32, (c) => c.fillRect(-60, 0, 40, 32));
+      expect(4, '40 × 32', 'came out empty');
+      N.bake(40, 32, (c) => c.fillRect(2, 2, 3, 3));
+      expect(4);
+    } finally {
+      console.warn = warn;
+      for (const st of stages) st.dispose();
       out.dispose();
       renderer.dispose();
     }

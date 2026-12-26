@@ -3089,3 +3089,87 @@ thirds of the size saved the same share. A second of its final render at `--crf 
 **Not run or left out:** the task evals (`dl-explorer-video` now asks for this), a build in an external engine, a
 draft of a heavy scene, and any paid generation. An engine scale under 1 (it saved no more, and the engine and
 the scenes assume whole scales).
+
+## Nutlight acts with the whole body, in settings that live (0.31.0, 2026-12-25)
+
+The director found that videos in the style still had "some of that 'AI slop' feel". They asked for everything the kit
+draws to come as close as it can to the eight references, for movement as smooth as the Kurzgesagt videos, and for
+improvements any later session gets from the kit. Beside the references at the same size, the parts drawn one by
+one held up better than what joined them. An arm lifted off a body that took no notice of it. In a setting nothing
+moved unless an actor touched it. Trees, clouds and hedges were built from lobes of one size, each with its own light.
+
+**What changed.** All of it is in `skills/nutlight-style/assets/kit`. design.md has the reasons ("The body leads and
+the loose parts follow", "A setting moves without being asked", "Painted in the order the references are painted",
+"A load is one thing to ask for", "A face reads from any side", "What the kit can see, it says").
+- The squirrels (`squirrel.ts`). The head rounds over a pale mask and the body is one mass with the shade in its
+  flank. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach and a walk seen
+  head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through,
+  and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in three quarters
+  and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view, still or walking.
+  A hand goes straight from one mark to the next (`hands.ts`).
+  Turned, the belly passes in front of the far haunch as in 02, at any lean.
+- The settings, redrawn from 03–08: open country in `nature.ts`, `peaks.ts` and `shrubs.ts`, city towers in
+  `towers.ts` and the waterfront in `vista.ts`, the computing hall in `hall.ts`, the Moon base and its rover, planets
+  with weather and a globe with the Earth's coastlines in `earth.ts`, nebulas and the data road. `paintTower` and
+  `paintSkyline` took the place of `paintSpire` and `paintHighrise`.
+- What moves by itself. `stir.ts` is one wind for both stages, and `valley` a lake view whose clouds and sun path
+  move. `hover` floats a camera at rest, for a scene that asks for it.
+- Paint drawn far above its baked size is read smoothly (`stage-gl.ts`). `bakeFit` finds the box of a prop by itself.
+- What a first scene trips over. `Stage.begin` empties the frame to the sky colour, and the console names an edge no
+  layer covers or a bake that came out empty. A view with its own air takes no second haze. Meadows, hills and lakes
+  have colours of their own under `morning`, `dusk` and `ember`. The guide opens with "Ready-made".
+- The examples and the two starter scenes in the guides use all of this, so a session that copies one has it from
+  the start.
+
+**Evidence.** Each painter was put beside its reference at the same scale and redrawn until the difference was one of
+subject. The same scenes rendered with both kits are in the pull request, one of them a new set built after 05. A
+session with the skills and no sight of this work was asked in one sentence for a scene that shows what a cache is. In
+about twelve minutes it had eight seconds in the style, one squirrel acting the idea out, and `verify` passed. The
+frames held up where they used the kit's painters and looked thin where it had painted its own meadow, path and tree.
+Of the eight things it said had cost it time, six were changed in the kit and two in the guide.
+Playing the first turn of a head stopped the preview for 60 ms at one frame, as in 0.28.0. The white of
+the eye now fades in its colours like the iris, and so does every other gradient on the cast. The longest gap on a
+first play of the examples is 24 ms. `verify` caught the frame before leaving a trace twice: the wind was laid
+out round the camera of the last frame, and the sky layer of a lake view ended in a half clear row at the horizon. The
+wind now waits for the shot's view and the sky goes on behind the shore. It can't see into what `perform` remembers, as
+one page keeps its first answer: the tram's scout turned an ear by a third of a degree after a seek. The two are one
+act now, and the console says when an act reads what another has moved. Moving a weight by less than a thousandth
+found a second reach that threw the head 30 units. Trying the acting calls in every pair found one hand's second mark
+dropping the arm to its rest at once, by up to 347 units, as it did in 0.30.0. Full wind on a depth card showed the
+drawing beside it in the atlas. All three have checks finer than a frame. A render of every example with the cut sides
+of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
+`carry` was swept the same way, with eight sizes of load from every height it can stand at. In about a third of the lifts
+something jumped as the load left its table, by up to 57 units. Nothing within reach jumps now, but for a tall box that
+stands before the face. The guide's own example had its crate there, which the console now reports. The height that
+fixed it was wrong for a low load: a book stood above where it is carried and sank 23 units through its table. With a
+second height, for what the load stands on, every size, tilt and view passes on the whole cast (15,000 places), and the
+console names a load that would sink. The same sweep at other scales found `carry` stopping with an error on an actor
+drawn 1.3 times as large, since a closed grip could end half a unit off its mark. All of them now land on it.
+A last look at the finished clips found the low sun tinting the white of the tram driver's far eye, and the stones at
+the front of a meadow standing like headstones, one of them lit on the side away from the sun. They are low domes now,
+as in 07. A suit's hands faded into their sleeves, in 0.30.0 too, where 04 has the paw come out of one clean edge. They
+do now, and the fold of a suited arm lost the small steps its light had left there. Over a card or a load they bring the
+end of the sleeve along, where the card had shown through at the wrist. A slight turn of the head had opened a notch in
+the pale fur of its cheek. A search for anything that comes at once in a pickup, down to a millionth of the way, found the
+arms drawn twice as they come round a load. They doubled in a fade, and the fingers of a paw on its middle appeared on the
+last frame. The load is what is cut now, and none of 162 pickups and lifts jumps. The same search caught a corner of a
+sleeve outside the arm. It is the browser's: on the laptop's integrated GPU it filled 46 of 41,000 sleeves in profile
+wrong, and more with 0.30.0. Drawn in straight lines, none of 56,000. The RTX that renders got all of 37,000 right.
+The same search over 480 grips and touches, at random and in every view, found 94 with something that changes at once in
+0.30.0. Two are left, a faint edge in a fade and an elbow at a mark almost under its shoulder, which a rehearsal names.
+The elbow could go to its other side on the last frame of a grip or on the way over the lip of a table. The far paw
+turned into its mirror image, the fingers round a prop opened in one frame, and a badge stepped on its sleeve. Of 7,000
+touches solved without drawing them, 19% jumped in 0.30.0 and 1.4% do now. An arm turned by `swivel` took its hand up
+to 8 units off its way in 0.30.0. While this was being made that grew to 25, and a hand went 3 units into a wall. Now
+the turn leaves the hand where it is, and none of 14,700 grips from the front and from behind comes nearer to its
+surface than it was told to. A landscape in layers showed a hairline where it was cut in two, so the stage refuses to
+cut one.
+Playback keeps the old kit's rate on an RTX 5070 Laptop, about 180 frames a second in every example with none skipped.
+It opens a little later. In a new browser, rehearsal included, the examples took 2.3 to 4.5 seconds and take 2.7 to
+6.5. A reload took 0.4 to 2 seconds and takes 0.4 to 3.5, the difference being mostly the rehearsal of fuller acts.
+The relay had reached 16 before its three causes were found (design.md, "A richer picture still opens quickly").
+
+**Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Systems other than
+Windows, and GPUs other than the two of one laptop.
+Turned down: a wind-up before each gesture, a simulation carried from frame to frame, and a camera that never rests as
+a rule. A project's kit is its own copy, so finished videos stay as they were.

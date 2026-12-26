@@ -414,7 +414,7 @@ export class PixelStage {
   begin(out: THREE.WebGLRenderTarget, c: Cam = mkCam()) {
     this.out = out; this.cam = c; this.nth = 0;
     if (this.hd) { this.st.begin(out); return this; }
-    this.st.begin(this.full);
+    this.st.begin(this.full, undefined, true); // each layer empties it for itself
     const r = this.ctx.renderer;
     r.setRenderTarget(this.acc); r.setClearColor(0x000000, 1); r.clear(true, false, false);
     return this;
@@ -480,7 +480,7 @@ export class PixelStage {
     return this.st.build(() => {
       const st = this.st, r = this.ctx.renderer, buf = new Uint8Array(this.gw * this.gh * 4);
       const all: Uint8Array[] = [];
-      st.begin(this.full);
+      st.begin(this.full, undefined, true);
       for (const v of o.views ?? [mkCam()]) {
         st.cam = v;
         st.target(this.full);

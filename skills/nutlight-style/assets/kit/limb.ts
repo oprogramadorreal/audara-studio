@@ -332,15 +332,18 @@ export function limbBounds(
 const low: number[] = [],
   high: number[] = [];
 
+// Round a disc in straight lines, each along its tangent, never more than 1/40 of a drawing unit off it (a tenth pixel at
+// 4×). With arcs, Chrome on an integrated GPU filled a tight fold wrong now and then, and a corner of the sleeve shot out
+// for one frame.
 function join(path: Path2D, p: Knot, inset: number, from: number, to: number) {
   const r = Math.max(1e-4, p.r - inset);
   const d = (to - from) * 0.5;
-  // Intersect adjacent tangents if the arc would differ by less
-  // than 1/40 of a drawing unit (a tenth pixel at 4×).
-  if (Math.abs(d) < 0.18 && r * d * d < 0.048) {
-    const f = r / Math.cos(d);
-    path.lineTo(p.x + f * Math.cos(from + d), p.y + f * Math.sin(from + d));
-  } else path.arc(p.x, p.y, r, from, to, to < from);
+  const n = Math.max(1, Math.ceil(Math.abs(d) * Math.max(5.6, Math.sqrt(r / 0.048))));
+  const half = d / n, f = r / Math.cos(half);
+  for (let i = 0; i < n; i++) {
+    const a = from + (2 * i + 1) * half;
+    path.lineTo(p.x + f * Math.cos(a), p.y + f * Math.sin(a));
+  }
 }
 
 /** One non-zero winding. A tight fold adds to the existing silhouette.

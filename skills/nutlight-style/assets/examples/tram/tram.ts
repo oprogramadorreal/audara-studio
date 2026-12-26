@@ -35,7 +35,7 @@ export default class Tram extends Scene {
   car = new THREE.Group();
   seat = this.st.support([756, 60, 200], [seatX, -60, 0], { front: this.art.base, top: this.art.cushion });
   // The cutout sizes come from DrawingBounds.fit over the full action.
-  card = this.st.cutout(520, [0, 0, 0], { facing: 'fixed', res: 1.74, size: [703, 544], origin: [421, 524], contact: 350 });
+  card = this.st.cutout(520, [0, 0, 0], { facing: 'fixed', res: 1.74, size: [719, 544], origin: [437, 524], contact: 350 });
   lamp = this.st.place(
     N.bakeAt(
       157,
@@ -57,12 +57,7 @@ export default class Tram extends Scene {
   brake = this.st.lamp(k.warmLight, S * 319);
   driver = this.card.actor({ ...N.CAST.amber, creamCheeks: 0.52, tuft: true, darkTip: 'roll' });
   sky = this.st.panorama(
-    N.bake(
-      2232,
-      1154,
-      (c) => N.paintValley(c, 2232, 1154, R, { sun: 0.661, radius: 72, seed: 9, horizon: 0.46, relief: 324, islands: 6 }),
-      { res: 1.01 }
-    ),
+    N.valley(2232, 1154, R, { sun: 0.661, radius: 72, seed: 9, horizon: 0.46, relief: 324, islands: 6, res: 0.84 }),
     105,
     { level: 0.46 }
   );
@@ -75,7 +70,7 @@ export default class Tram extends Scene {
     opacity: 0.62,
   });
   origin = this.key.position.clone();
-  friend = this.st.cutout(1.465, [8.89, -0.05, 0.21], { facing: 'fixed', res: 1.49, size: [612, 605], origin: [239, 584] });
+  friend = this.st.cutout(1.465, [8.89, -0.05, 0.21], { facing: 'fixed', res: 1.49, size: [636, 624], origin: [239, 603] });
   scout = this.friend.actor({ ...N.CAST.coral, head: 1.1, plume: 0.82, creamCheeks: 1 });
   override init() {
     const { st, car, seat, card, art } = this;
@@ -103,7 +98,7 @@ export default class Tram extends Scene {
       const bumper = new THREE.Vector3(),
         joint = new THREE.Vector3();
       N.rehearse(0, 8, (t, check) => {
-        const { pose, opts, prop } = this.action(t);
+        const { ride: { pose, opts, prop }, hail } = this.acts(t);
         const landing = this.platform.solid;
         if (seat.solid.intersects(landing)) throw Error('seat against platform');
         // The trim projects past the seat. Check its two right corners too.
@@ -115,7 +110,7 @@ export default class Tram extends Scene {
         if (st.coverScale(this.sky) > 1) throw Error('panorama');
         for (const tree of [near, far]) if (st.exposedEdges(tree, 'top', 'left').length) throw Error('tree edge');
         for (const line of forest) if (st.exposedEdges(line, 'bottom').length) throw Error('pine edge');
-        check(this.scout, this.greeting(t), { card: this.friend, draw: greet, margin: 16, against: { landing } });
+        check(this.scout, hail, { card: this.friend, draw: greet, margin: 16, against: { landing } });
         const bar = prop.part('shaft', 9, [0, 42], socket),
           knob = prop.part('grip', 12, [0, -25], [0, 32]);
         const { parts } = check(this.driver, pose, {
@@ -136,6 +131,9 @@ export default class Tram extends Scene {
       });
     }
   }
+  // Both tails swing on after the car. The scout watches the driver through the same camera, so the two are one act: at
+  // each moment it moves the car and the camera first. perform() reads the present last, which leaves them there.
+  acts = N.perform((t: number) => ({ ride: this.action(t), hail: this.greeting(t) }));
   greeting(t: number) {
     // Finish with the waving paw up as the car settles.
     const b = ease(6.04, 6.69, t);
@@ -170,7 +168,7 @@ export default class Tram extends Scene {
       [cx + d * Math.sin(yaw), 1.98 - 0.54 * lift + 0.27 * stop, d * Math.cos(yaw)],
       [cx, 1.06 - 0.19 * lift + 0.21 * stop, 0],
       33
-    );
+    ).hover(t);
     st.air([x, 1, 0], 26, k.hill);
     const pull = ease(4.06, 4.78, t);
     const lever = 0.25 + 0.104 * ease(3.68, 4.12, t) - 0.72 * pull + 0.29 * ease(6.08, 6.59, t);
@@ -222,8 +220,8 @@ export default class Tram extends Scene {
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const { st, card, driver } = this;
-    st.begin(out);
-    const { pose, opts } = this.action(f.lt);
+    st.begin(out).stir(f.lt);
+    const { ride: { pose, opts }, hail } = this.acts(f.lt);
     const source = this.sun.on(card);
     const lit = ease(4.36, 4.68, f.lt) * (1 - ease(6.23, 6.93, f.lt));
     this.lamp.visible = lit > 0;
@@ -235,7 +233,7 @@ export default class Tram extends Scene {
     // target and rendering its shadow through the first part of the ride.
     this.friend.mesh.visible = f.lt > 5.3;
     if (this.friend.mesh.visible)
-      this.friend.draw(st, this.scout, this.greeting(f.lt), { ...greet, ...this.sun.on(this.friend, 0.88) });
+      this.friend.draw(st, this.scout, hail, { ...greet, ...this.sun.on(this.friend, 0.88) });
     st.show();
     return st.end();
   }

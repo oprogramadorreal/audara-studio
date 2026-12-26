@@ -14,6 +14,8 @@ const s2l = (s: number) => (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.
 const l2s = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 const BYTE_LINEAR = Array.from({ length: 256 }, (_, i) => s2l(i / 255));
 const LIN_CACHE = new Map<string, RGB>();
+/** How bright a colour looks, 0..1. */
+export function luma(c: Col) { const [r, g, b] = lin(c); return Math.pow(0.2126 * r + 0.7152 * g + 0.0722 * b, 1 / 2.2); }
 /** '#rrggbb' → linear RGB (cached). A triplet passes through. */
 export function lin(c: Col): RGB {
   if (typeof c !== 'string') return c;
@@ -56,6 +58,39 @@ export function mixs(a: Col, b: Col, k: number): string {
   // Keep leading zeros without three conversions and an array per stop.
   const rgb = 0x1000000 | (ch(16) << 16) | (ch(8) << 8) | ch(0);
   return '#' + rgb.toString(16).slice(1);
+}
+// OKLCH: lightness, chroma and hue as the eye spaces them.
+function lch(c: Col): RGB {
+  const [r, g, b] = lin(c);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const u = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, v = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.hypot(u, v), (Math.atan2(v, u) * 180) / Math.PI];
+}
+function fromLch([L, C, H]: RGB): RGB {
+  const u = C * Math.cos((H * Math.PI) / 180), v = C * Math.sin((H * Math.PI) / 180);
+  const l = (L + 0.3963377774 * u + 0.2158037573 * v) ** 3, m = (L - 0.1055613458 * u - 0.0638541728 * v) ** 3, s = (L - 0.0894841775 * u - 1.291485548 * v) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+}
+/**
+ * A surface with a coloured light on it, `k` of the way from its own colour to the light's. It brightens in its own hue
+ * first and turns to the light's near the end, through violet and rose and never through green, the way things turn at
+ * dusk. A straight mix of a navy wall and a lamp's yellow goes grey half way. Use it wherever paint meets light.
+ */
+export function litBy(base: Col, light: Col, k: number): string {
+  const a = lch(base), b = lch(light), t = clamp(k);
+  let turn = ((b[2] - a[2] + 540) % 360) - 180;
+  const green = ((150 - a[2] + 540) % 360) - 180;
+  if (turn && green / turn > 0 && green / turn < 1) turn -= Math.sign(turn) * 360;
+  const h = a[1] < 0.02 ? b[2] : b[1] < 0.02 ? a[2] : a[2] + turn * (Math.abs(turn) < 60 ? t : t ** 2.4);
+  return hex(fromLch([lerp(a[0], b[0], t), lerp(a[1], b[1], t), h]));
+}
+/** The same colour with `k` times as much colour in it. Its lightness and hue stay. Mixing a blue with an orange loses it. */
+export const vivid = (c: Col, k: number): string => { const [L, C, H] = lch(c); return hex(fromLch([L, C * k, H])); };
+/** What a light looks like where it is nearly gone: a lamp's yellow sinks to amber and rose, a cyan to blue. */
+export function ebb(light: Col): string {
+  const [L, C, H] = lch(light), warm = smoothstep(20, 60, (H + 360) % 360) * (1 - smoothstep(110, 135, (H + 360) % 360)), cool = smoothstep(175, 195, (H + 360) % 360) * (1 - smoothstep(250, 270, (H + 360) % 360));
+  const k = smoothstep(0.03, 0.09, C) * smoothstep(0.35, 0.6, L);
+  return hex(fromLch([L * (1 - 0.16 * k * (warm + cool)), C * (1 + 0.3 * k * (warm + cool)), H + k * (cool * 26 - warm * 62)]));
 }
 /** Scale a colour's linear value (gain > 1 glows: the engine's bloom takes values above ~0.9-1.1, per act). */
 export function gain(c: Col, g: number): RGB {

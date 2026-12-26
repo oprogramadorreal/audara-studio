@@ -107,12 +107,14 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   to let the body take up the motion.
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
+  In profile the hand keeps ahead of its own shoulder on the way, whatever the offsets.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).
 - For a planted hand in `'front'` or `'away'`, ease `swivel` on `pin` from 0 towards .5 to turn
   the elbow towards the viewer. Continue to 1 to show the other side of the bend.
   The projected arm shortens as it turns. A close grip or planted palm limits the
-  turn to keep the wrist open. With `grasp`, `swivel` and `otherSwivel` control the
-  two elbows separately. Let the moving surface or handle guide the wrist throughout.
+  turn to keep the wrist open. The hand takes the same way to its mark whatever the turn. With
+  `grasp`, `swivel` and `otherSwivel` control the two elbows separately. Let the moving surface
+  or handle guide the wrist throughout.
 - An even speed along a line can still whip the elbow around. For a move that starts
   and stops at rest, prepare `handTime = N.paceReaches(jointsAt, [[a,b],[c,d]])`
   once. Give it the original joints at each time in seconds, as in the `post`
@@ -263,7 +265,8 @@ Place the actor's origin on the cushion top. Finish the pose and breathing, then
 `actor.onSeat(N.alive({...N.POSE.sit, lean}, t, 28))` before a `pin` or a `grasp`.
 Keep it on for the whole lean. The hip rolls a little, the torso bends, and the paws
 can follow a target while the feet stay put. This replaces the step, jump and slope
-offsets. Use the ordinary seated pose for a chair painted around its hip pivot.
+offsets. Use the ordinary seated pose for a chair painted around its hip pivot. Its base stays
+level 14 units under that pivot however far it leans, and its feet rest at the same height.
 
 In a moving vehicle, add the cushion, control and fixed-facing cutout mesh to the same
 group. Move the group. Give `grasp` the lever's axle in drawing coordinates and specify
@@ -277,15 +280,18 @@ guide and test it against the elbow, face and knees, leaving the intended grip f
 Anchor the Art at its first handle. `N.grasp(actor, origin, pose, art, at, opts, options)`
 returns `{pose, opts, prop}`. Draw with **both** returned pose and options even during release.
 The handle stays put while fingers close around it. Set `weight` from 0 to 1 to close and reverse
-to let go. Move the handle only after contact. Give `other:[dx,dy]` in the prop's own drawing
-for a second hand, `lead` to stagger the approach and `otherVia` for a different arc.
-`angle` turns clockwise in the picture. `socket` places a different point, such as the base,
-at the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)`
-to guide another touch. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top
-is 68 units above the handle. Keep the base on its support while it rests there.
-Call `watch` before `grasp` so the chin check includes the nod. Recheck on the final
-pose with `actor.faceGap(...origin, pose, prop.edge([0,-68]), opts)`. Compare it with the
-requested gap times the actor scale. The `gestures` example does this on a turning tablet.
+to let go. Move the handle only after contact. From the front the weight goes with a long reach. Give
+`sway: false` when the pose already leans to it or a tight prop has no room for a body that comes closer. Give
+`other:[dx,dy]` in the prop's own drawing for a second hand, `lead` to stagger the approach and `otherVia` for a
+different arc. `angle` turns clockwise in the picture. `socket` places a different point, such as the base, at
+the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)` to guide another
+touch. For a load in both arms, still or on a walk, [`carry`](README.md#paws-on-things) does all of this. With `grasp`
+alone, something carried on a walk goes with the shoulders: add most of the way
+`actor.joints(...origin, pose, opts).neck` moves, up, down and side to side, to its mark, or the chin comes down
+on the paws. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top is 68 units above the handle.
+Keep the base on its support while it rests there. Call `watch` before `grasp` so the chin check includes the
+nod. Recheck on the final pose with `actor.faceGap(...origin, pose, prop.edge([0,-68]), opts)`. Compare it with
+the requested gap times the actor scale. The `gestures` example does this on a turning tablet.
 
 In space, bring a free `st.place` drawing and the cutout into the same plane at pickup.
 `st.take(piece, card)` returns an Attachment to use as `at`. It checks alignment and supplies

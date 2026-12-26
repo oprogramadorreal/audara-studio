@@ -84,16 +84,16 @@ export default class Orbit extends Scene {
       light: [-0.45, -0.49, 0.51],
       soft: 0.139,
       surface: {
+        map: 'earth',
         ...space.surface,
         glint: 0.126,
         clouds: 0.78,
         cities: 1.93,
         hot: mark,
         spin: time * 0.32,
+        drift: time * 0.06,
         tilt: 0.15,
         roll: 0.13,
-        scale: 0.92,
-        level: 0.022,
       },
     });
     st.planet(moon.x, moon.y, moon.r, {

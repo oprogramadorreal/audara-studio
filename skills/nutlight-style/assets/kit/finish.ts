@@ -1,11 +1,12 @@
 // Paint shared by the halls, instruments and outdoor structures.
 // All geometry lives in the caller's coordinate system, including the light.
-import { css, mixs } from './color';
+import { css, ebb, litBy, mixs } from './color';
+import { sheetOver } from './nature';
 import { ell, lgrad, rgrad } from './props';
-import { rr } from './art';
+import { rr, smooth, type Pt } from './art';
 import type { Rig } from './light';
 import type { Path } from './motion';
-import { fbm1, mulberry32 } from '../engine/util';
+import { clamp, fbm1, mulberry32 } from '../engine/util';
 
 export type C2 = CanvasRenderingContext2D;
 type Fill = string | CanvasGradient;
@@ -34,25 +35,55 @@ export function reflectedBars(
   c.restore();
 }
 
-/** Pool of light or shadow with a soft edge. */
+/** Pool of light or shadow with a soft edge. A lamp's yellow sinks through amber and rose as it thins, a cyan to blue. */
 export function pool(c: C2, x: number, y: number, rx: number, ry: number, color: string, a: number) {
   if (!(rx > 0 && ry > 0 && a > 0)) return;
+  const far = ebb(color);
   c.save(); c.translate(x, y); c.scale(rx, ry);
-  c.fillStyle = rgrad(c, 0, 0, 1, [[0,css(color,a)], [.36,css(color,.57*a)], [1,css(color,0)]]);
+  c.fillStyle = rgrad(c, 0, 0, 1, [[0,css(color,a)], [.36,css(mixs(color,far,.5),.57*a)], [.7,css(far,.17*a)], [1,css(far,0)]]);
   c.fillRect(-1, -1, 2, 2); c.restore();
+}
+
+/** Light round a flat lamp: full across the box (x, y, w, h), then falling away over `r`, as far past an end as past a
+ * side and round each corner. A pool stretched over a long bar lights its middle and leaves the ends dark. */
+export function halo(c: C2, x: number, y: number, w: number, h: number, r: number, color: string, a: number) {
+  if (!(w > 0 && h > 0 && r > 0 && a > 0)) return;
+  // One bell along each axis. Their product is the same bell on every side.
+  const bell = (u: number) => (Math.exp(-4.2 * u * u) - 0.015) / 0.985;
+  // Three widths over each other: bright against the lamp, then a long dim skirt. One bell alone has a shelf round it.
+  const far = ebb(color);
+  for (const [reach, tone, k] of [[r, far, 0.22], [r * 0.54, mixs(color, far, 0.4), 0.3], [r * 0.28, color, 0.5]] as const)
+    sheetOver(c, x - reach, y - reach, w + 2 * reach, h + 2 * reach, (g) => {
+      const across = (long: number, x1: number, y1: number) => {
+        const s = g.createLinearGradient(x - reach, y - reach, x1, y1);
+        for (let i = 0; i <= 6; i++) {
+          const at = (i / 6) * (reach / long), v = css('#000', bell(1 - i / 6));
+          s.addColorStop(at, v); s.addColorStop(1 - at, v);
+        }
+        return s;
+      };
+      const fill = () => g.fillRect(x - reach, y - reach, w + 2 * reach, h + 2 * reach);
+      g.fillStyle = across(w + 2 * reach, x + w + reach, y - reach); fill();
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = across(h + 2 * reach, x - reach, y + h + reach); fill();
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = css(tone, k * a); fill();
+    });
 }
 
 /** A strip light sunk into a surface, in the surface's own perspective. */
 export function strip(c: C2, x: number, y: number, w: number, h: number, color: string, shine: string, a = 1) {
   if (!(w > 0 && h > 0 && a > 0)) return;
   c.save(); c.globalAlpha *= a;
-  const path = rr(x, y, w, h, Math.min(w,h) * .38);
-  // Each end fades over the same distance as the sides. A glow
-  // proportional to the length can reach well past the texture.
-  const r = Math.min(w,h) * 3.32;
-  pool(c, x + w/2, y + h/2, .5*w + r, .5*h + r, color, .49);
-  c.fillStyle = color; c.fill(path);
-  c.fillStyle = css(shine, .52); c.fill(rr(x + .05*w, y + .09*h, .9*w, .52*h, Math.min(w,h)*.23));
+  const t = Math.min(w, h), tall = h > w;
+  // The glow starts from the middle of each rounded corner, so it comes round it too. (A wide panel glows no further
+  // than a lamp half its width.)
+  const q = t * .38;
+  halo(c, x + q, y + q, w - 2 * q, h - 2 * q, q + 3.32 * (t < 12 ? t : Math.sqrt(12 * t)), color, 1);
+  c.fillStyle = color; c.fill(rr(x, y, w, h, q));
+  // The hot core runs the length of the tube, whichever way it lies.
+  c.fillStyle = css(shine, .52);
+  c.fill(tall ? rr(x + .24*w, y + .05*h, .52*w, .9*h, t*.23) : rr(x + .05*w, y + .09*h, .9*w, .52*h, t*.23));
   c.restore();
 }
 
@@ -125,7 +156,7 @@ export interface ReliefOptions {
 export function relief(c:C2,R:Rig,path:Path2D,[x,y,w,h]:Box,color:string,o:ReliefOptions={}) {
   const {edge=Math.min(w,h)*.058,shade=.47,gloss=0,inset=false}=o;
   const [lx,ly]=R.L;
-  const lit=o.lit??mixs(color,R.hex.key,.46), dark=mixs(color,R.hex.shadow,shade);
+  const lit=o.lit??litBy(color,R.hex.key,.46), dark=mixs(color,R.hex.shadow,shade);
   const cx=x+w*.5,cy=y+h*.5, r=(Math.abs(lx)*w+Math.abs(ly)*h)*.5;
   const dx=lx*r,dy=ly*r;
   c.save();
@@ -172,10 +203,10 @@ export function paving(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
   c.fillStyle=mixs(color,R.hex.shadow,.65);c.fillRect(x,y,w,h);
   for(let i=0;i<rows;i++)for(let j=-1;j<cols;j++){
     const value=rnd()-.49;
-    const tone=mixs(color,value>0?light:R.hex.shadow,Math.abs(value)*2*variation);
+    const tone=(value>0?litBy:mixs)(color,value>0?light:R.hex.shadow,Math.abs(value)*2*variation);
     const rect:Box=[x+dx*(j+(i%2)*stagger)+g*.5,y+i*dy+g*.5,dx-g,dy-g];
     const tile=rr(...rect,o.round??g);
-    relief(c,R,tile,rect,tone,{shade:.18,lit:mixs(tone,light,.46),gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
+    relief(c,R,tile,rect,tone,{shade:.18,lit:litBy(tone,light,.46),gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
   }
   c.restore();
 }
@@ -223,10 +254,11 @@ export function gleam(
   c.restore();
 }
 
-/** A painted bank following any path, for distance haze, steam,
- * suspended sediment or a band of stars. Bake once in a soft layer.
- * Width is the radius of the main mass. Leave another width free
- * at its edges. Dust is the number of small flecks near the light. */
+/** A painted bank of light or dust along any path: a nebula, distance haze, steam, sediment. It gathers in a few masses
+ * of unequal length. Each is heaped up like cloud on one side, its heads cut out clean and sinking into its own colour
+ * behind them, and trails off in a long slow line on the other. The brighter tones are smaller heaps inside. Bake it
+ * once in a soft layer. Width is the radius of the main mass. Leave another width free at its edges. `dust` is the
+ * number of small flecks near its light, `lean` the side that billows (1 or −1, across the path; default the upper). */
 export function paintMist(
   c: C2,
   R: Rig,
@@ -239,50 +271,87 @@ export function paintMist(
     seed?: number;
     dust?: number;
     alpha?: number;
+    lean?: 1 | -1;
   } = {}
 ) {
   if (!(width > 0 && path.len > 0)) return;
   const { base = R.c.cloud, lit = R.c.cloudLit, accent = R.c.paper, seed = 19, dust = 0, alpha = 1 } = o;
+  const lean = o.lean ?? (path.atU(1).x < path.atU(0).x ? 1 : -1);
   const rng = mulberry32(seed);
-  const rate = Math.min(36, Math.max(2, path.len / width));
+  const at = (u: number, d: number): Pt => {
+    const p = path.atU(u);
+    return [p.x - d * Math.sin(p.angle), p.y + d * Math.cos(p.angle)];
+  };
+  const span = path.len / width;
   c.save();
   c.globalAlpha *= alpha;
-  // Broad changes of value first. A narrower broken edge, displaced
-  // along the normal, leaves a darker lane between two lit banks.
-  for (let layer = 0; layer < 4; layer++) {
-    const count = Math.ceil(rate * (4 + layer * 7));
-    for (let i = 0; i < count; i++) {
-      const u = (i + 0.6 * rng()) / count;
-      const p = path.atU(u),
-        v = u * rate;
-      const amount = Math.sin(Math.PI * u);
-      const r = (width * (0.38 + 0.93 * rng()) * (0.28 + amount * 0.72)) / Math.pow(1.964, layer);
-      const q = fbm1(v * 0.64, 3, seed + 68);
-      const lane = fbm1(v * 1.264, 4, seed + 57);
-      const b = width * (0.42 * lane + (layer === 1 ? 0.22 : layer === 2 ? -0.196 : 0) + 0.21 * (rng() - 0.5));
-      const fill =
-        layer === 0 ? base : layer === 1 ? mixs(base, lit, 0.47 + 0.43 * q) : layer === 2 ? lit : mixs(lit, accent, 0.57);
-      c.save();
-      c.translate(p.x, p.y);
-      c.rotate(p.angle);
-      const power = amount * (0.64 + 0.48 * q);
-      pool(c, 0, b, r * 1.27, r * (0.47 + 0.41 * rng()), fill, power * (layer === 0 ? 0.48 : layer === 1 ? 0.36 : 0.215));
-      if (layer > 0) {
-        for (let j = 0; j < 7; j++) {
-          const f = r * (0.22 + 0.42 * rng());
-          pool(c, (rng() - 0.5) * r * 1.11, b + (rng() - 0.5) * r * 0.71, f, f * 0.57, fill, power * 0.103);
-        }
-      }
-      c.restore();
-    }
+  // The air around it, before any edge.
+  const halo = Math.min(60, Math.ceil(span * 5));
+  for (let i = 0; i < halo; i++) {
+    const u = (i + rng()) / halo,
+      [x, y] = at(u, width * 0.5 * (rng() - 0.5)),
+      r = width * (0.9 + 0.8 * rng());
+    pool(c, x, y, r * 1.3, r, base, 0.13 * Math.sin(Math.PI * u) ** 0.6);
   }
+  const line = (u: number) => width * 0.42 * fbm1(u * span * 0.5, 3, seed + 57) * lean;
+  // One long bank, and on it the masses where it thickens.
+  const masses: [from: number, long: number, size: number][] = [[0, span, 0.74]];
+  for (let v = 0.2 * rng(); v < span - 0.5; ) {
+    const long = Math.min(span - v, 1.2 + 2.4 * rng());
+    masses.push([v, long, 0.62 + 0.5 * rng()]);
+    v += long * (0.62 + 0.34 * rng());
+  }
+  const pts = Array.from({ length: 25 }, (_, i) => path.atU(i / 24)), pad = width * 2.2;
+  const x0 = Math.min(...pts.map((p) => p.x)) - pad, y0 = Math.min(...pts.map((p) => p.y)) - pad;
+  const bw = Math.max(...pts.map((p) => p.x)) + pad - x0, bh = Math.max(...pts.map((p) => p.y)) + pad - y0;
+  const tones = [base, mixs(base, lit, 0.4), mixs(base, lit, 0.8), mixs(lit, accent, 0.24), mixs(lit, accent, 0.62)];
+  tones.forEach((tone, n) => {
+    c.save();
+    c.globalAlpha *= [0.4, 0.5, 0.5, 0.42, 0.4][n]!;
+    sheetOver(c, x0, y0, bw, bh, (g) => {
+      for (const [from, long, size] of n ? masses.slice(1) : masses) {
+        const wide = width * size * [0.86, 0.66, 0.43, 0.24, 0.11][n]!, trim = long * [0, 0.05, 0.13, 0.22, 0.3][n]! * (0.6 + 0.8 * rng());
+        const a = from + trim * rng() * 1.6, len = long - trim * 1.7;
+        if (len < 0.3) continue;
+        const swell = (v: number) => Math.sin(Math.PI * clamp((v - a) / len)) ** 0.7;
+        const heads: { x: number; y: number; r: number; in: Pt }[] = [], crest: Pt[] = [], tail: Pt[] = [];
+        for (let v = a; v < a + len; ) {
+          const u = v / span, k = wide * swell(v), up = 0.2 + 0.42 * rng();
+          // never so big that its underside shows below the long edge
+          const r = Math.min(Math.max(k * (0.24 + 0.2 * n * rng() + 0.62 * rng() ** 2.4), width * 0.035 * swell(v)), k * (up + 0.36)) + 0.5, d = line(u) + lean * k * up, [x, y] = at(u, d);
+          heads.push({ x, y, r, in: at(u, d - lean * r * 0.5) });
+          crest.push([x, y]);
+          v += (r / width) * (0.7 + 1.05 * rng() ** 1.5) + 0.02;
+        }
+        for (let i = 0; i <= 16; i++) {
+          const v = a + (len * i) / 16, u = v / span;
+          tail.push(at(u, line(u) - lean * wide * swell(v) * (0.34 + 0.5 * fbm1(v * 0.7, 2, seed + 13 * n + 5))));
+        }
+        g.fillStyle = tone;
+        g.fill(smooth([...crest, ...tail.reverse()], true, 0.5));
+        for (const p of heads) g.fill(ell(p.x, p.y, p.r, p.r));
+        // Behind its bright brow each head sinks back into the mass.
+        g.save();
+        g.globalCompositeOperation = 'source-atop';
+        const deep = n ? mixs(tone, tones[n - 1]!, 0.8) : mixs(tone, R.hex.shadow, 0.3);
+        for (const p of heads) {
+          g.fillStyle = rgrad(g, ...p.in, p.r * 1.4, [[0, css(deep, 0.62)], [0.5, css(deep, 0.42)], [1, css(deep, 0)]]);
+          g.fill(ell(p.x, p.y, p.r, p.r));
+        }
+        g.restore();
+      }
+    });
+    c.restore();
+  });
   for (let i = 0; i < dust; i++) {
     const u = rng(),
-      p = path.atU(u);
-    const off = width * (rng() + rng() + rng() - 1.5) * 0.549;
-    const r = width * (0.00124 + 0.00442 * rng() ** 3);
-    c.fillStyle = css(i % 3 ? accent : lit, (0.11 + 0.66 * rng()) * Math.sin(Math.PI * u));
-    c.fill(ell(p.x - off * Math.sin(p.angle), p.y + off * Math.cos(p.angle), r, r));
+      off = width * ((rng() + rng() + rng() - 1.5) * 0.62 + 0.1 * lean),
+      [x, y] = at(u, off);
+    // Flecks gather into swarms rather than an even sprinkle.
+    if (fbm1(u * span * 1.7, 3, seed + 91) + 0.3 * rng() < 0.5) continue;
+    const r = width * (0.0012 + 0.0042 * rng() ** 4);
+    c.fillStyle = css(i % 3 ? accent : lit, (0.16 + 0.7 * rng()) * Math.sin(Math.PI * u));
+    c.fill(ell(x, y, r, r));
   }
   c.restore();
 }
@@ -329,7 +398,7 @@ export function moulding(
   if (!(width > 0)) return;
   const [x, y] = R.L;
   const color = o.color ?? R.c.metal,
-    shine = o.lit ?? mixs(color, R.hex.key, 0.76),
+    shine = o.lit ?? litBy(color, R.hex.key, 0.76),
     dark = o.dark ?? mixs(color, R.hex.shadow, 0.68);
   const ink = mixs(shine, R.c.paper, 0.75),
     gloss = o.gloss ?? 1;
@@ -444,9 +513,9 @@ export function enamel(
   c.restore();
 }
 
-/** A fan of light through a window, canopy, haze or water surface.
- * From and to are centres. The two widths set the beam's spread.
- * Paint in the appropriate layer so solids can pass in front. */
+/** A fan of light through a window, canopy, haze or water surface: a few broad shafts of unequal width that start clear of
+ * the opening, crisp there and softer the farther they reach. From and to are centres. The two widths set the beam's
+ * spread. Paint in the appropriate layer so solids can pass in front. */
 export function paintRays(
   c: C2,
   R: Rig,
@@ -455,45 +524,48 @@ export function paintRays(
   width: number,
   o: { endWidth?: number; color?: string; seed?: number; shafts?: number; dust?: number; alpha?: number } = {}
 ) {
-  const { color = R.c.paper, seed = 31, shafts = 7, dust = 0, alpha = 0.64, endWidth = width * 1.93 } = o;
+  const { color = mixs(R.c.paper, R.c.lampLight, 0.5), seed = 31, shafts = 5, dust = 0, alpha = 0.64, endWidth = width * 1.93 } = o;
   const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
   if (!(len > 0 && width > 0 && endWidth >= 0)) return;
   const rng = mulberry32(seed),
-    v = Math.atan2(to[1] - from[1], to[0] - from[0]);
+    v = Math.atan2(to[1] - from[1], to[0] - from[0]),
+    far = ebb(color);
   c.save();
   c.translate(...from);
   c.rotate(v - Math.PI / 2);
   c.globalAlpha *= alpha;
   c.fillStyle = lgrad(c, 0, 0, 0, len, [
-    [0, css(color, 0.77)],
-    [0.36, css(color, 0.32)],
-    [1, css(color, 0)],
+    [0, css(color, 0)],
+    [0.1, css(color, 0.5)],
+    [0.42, css(mixs(color, far, 0.4), 0.3)],
+    [1, css(far, 0)],
   ]);
+  const strength = c.globalAlpha,
+    steps = 6;
   const beam = (u: number, span: number, k: number) => {
-    const a = u - 0.5,
-      b = a + span;
-    const p = new Path2D();
-    p.moveTo(a * width, 0);
-    p.lineTo(b * width, 0);
-    p.lineTo(b * endWidth, len);
-    p.lineTo(a * endWidth, len);
-    p.closePath();
-    c.save();
-    c.globalAlpha *= k;
-    c.fill(p);
-    c.restore();
+    // Nested sheets. Their edges part company with distance, and that is the softness.
+    for (let i = 0; i < steps; i++) {
+      const q = (i + 0.5) / steps - 0.5,
+        near = span * 0.05 * q,
+        off = span * 0.62 * q,
+        a = u - 0.5,
+        b = a + span;
+      const p = new Path2D();
+      p.moveTo((a - near) * width, 0);
+      p.lineTo((b + near) * width, 0);
+      p.lineTo((b + off) * endWidth, len);
+      p.lineTo((a - off) * endWidth, len);
+      p.closePath();
+      c.globalAlpha = (strength * k) / steps;
+      c.fill(p);
+    }
   };
-  beam(0, 1, 0.118);
+  beam(0, 1, 0.3);
   for (let i = 0; i < shafts; i++) {
-    const a = (i + rng() * 0.38) / shafts,
-      b = (0.09 + 0.5 * rng()) / shafts;
-    const k = 0.3 + 0.67 * rng();
-    beam(a, b, k * 0.72);
-    beam(a - 0.14 * b, b * 1.28, k * 0.23);
-    beam(a + b * 1.13, b * 0.066, k * 0.715);
+    const b = (0.3 + 0.85 * rng() ** 1.4) / shafts;
+    beam(((i + rng() * 0.6) / shafts) * (1 - b), b, 0.4 + 0.6 * rng());
   }
   c.fillStyle = color;
-  const strength = c.globalAlpha;
   for (let i = 0; i < dust; i++) {
     const u = rng(),
       x = (rng() - 0.5) * (width + u * (endWidth - width));

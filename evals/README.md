@@ -675,11 +675,30 @@ light, and nearby lights sharing a reflection. A small recording stage checks dr
 pixel grid of held and moving parts, including the vest and backpack straps, without starting a browser.
 It also tests motion timing, sloping ground, hand sockets and clearance along the way.
 The comparison checks measure both speed peaks and the hold between them.
+A look moves the head with the eyes, a gesture starts in the hips at an even pace, and neither moves
+a hand that holds something or a head the pose has set. A second hand on its way, a second look or a blend
+between two poses may not throw the head or an elbow, at steps far finer than a frame. One hand goes from any act
+to any other (pressing, pointing, waving, holding, lifting, a palm on a desk, a finger on a wall) without falling to
+its rest on the way. `perform` has to give back a
+held pose exactly, trail a start, run past a stop and leave every hand and foot alone. It takes lists and records as
+they are, and says when an act reads something it doesn't set itself. A camera on `hover` stays within a
+few pixels of its frame.
 Pass the folder
 of an initialized code-video project with its dependencies installed as the first argument to include
 the perspective camera, moving supports, cutout intersections and fingertip against a moving solid.
-The tests use the project's copy of three.js. They check both arms through pose changes,
-including a folded elbow, a two-handed carry and a wrist turning through the camera.
+The tests use the project's copy of three.js. The wind has to be the same whichever order it is read in,
+a flexed painting keeps its roots still, and a view in layers has to measure like one painting, flat or
+wrapped round the camera. They check both arms through pose changes,
+including a folded elbow, a two-handed carry and a wrist turning through the camera. `carry` takes five sizes
+of load through a stand, a walk and a run in each view, level and tipped, on a small and a large actor. Both paws have
+to stay on it, clear of the head, and it may not twitch against the shoulders. Lifted off its place it may not jump,
+however finely the lift is cut, and from the front no paw may come through it. From the places the guide gives, level or
+tipped, it has to come up off its table and keep out of the face. The guide's example plays at 60 fps. The console has
+to name a load that stands too high, by how much it would sink, and look again when the actor sits down to it.
+On its way to a mark a hand may neither fail nor jump: in a grip turned beside a surface, over the lip of a table in
+profile, and as the far hand goes between pointing, pressing, gripping and holding. The longest steps are halved again
+and again, so that a fast move falls to nothing and a jump stays. A turned arm has to bring its hand the same way
+as one that isn't, and no nearer to a surface than it was told to.
 For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
 between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
 first using keys, then a mirrored blend with breathing. It reports the shortest projected
@@ -707,7 +726,8 @@ sleeve in both directions. It checks coverage inside the arm and compares its co
 edge pixels with the same arm drawn in two passes around an object. A bright card held in the
 hands and a folded wrist over the belly expose holes in the contour. A wave seen from behind checks for a hand or cuff
 showing through a folded sleeve. A second wave under a backlight catches a bright line
-at the shoulder or wrist and a missing light on the outside of the elbow. The same yaw
+at the shoulder or wrist and a missing light on the outside of the elbow. On a turned head
+the same light has to follow the brow and leave the far eye alone. The same yaw
 seen from each end checks the face cache. A diagnostic output in the installed engine's
 final shader checks that unit zoom leaves every sampling coordinate intact, including
 after a zoom and a camera shake. At a sharp edge, the last bit of a coordinate could
@@ -723,10 +743,24 @@ A suspended tread moves through a shadow. Only the named steps should darken, ev
 A long offset of the camera and set tests the edges of grouped drawings and the position
 of the tread against its solid and shadow far from the world origin.
 They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
-through a lean. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
+through a lean. A suited hand has to come out of one clean edge and be the bare hand past the wrist. Closed over a
+bright card from any side it may show none of it at the wrist. Arms that come round a load may not fade in over it, and
+nothing of them may come at once or count twice through a fade. The same goes for a hand on its way from one thing to
+the next: the palm that turns over, the fingers round a prop, the cloth behind a suited hand and the badge up its
+sleeve. All but a slice of a picture and then the slice have to be the whole picture, at any opacity. A picture in
+layers and a bent one have to be refused. Sleeves of a squirrel standing still are filled by the GPU canvas and by the
+CPU canvas, which have to agree. (On an integrated GPU, a sleeve with arcs in its outline fails this now and then.)
+The pale fur of a turning cheek may not open a notch or jump. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
+The whole cast turns, waves and blinks in each view while the test watches for a gradient painted
+under a fading `globalAlpha`, which stopped the preview on the first turn of a head.
+One windy instant is drawn over two different pictures, and after two different cameras. It has to
+match exactly, so nothing of the frame before can stay in it. A green plant lies beside a red panel in one atlas, and
+no wind may bring any red in. A layer that ends inside the frame shows the
+sky's colour whatever was there before, and the console names the side and the depth of the gap once.
 A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
-the chest keeps turning in the same direction. The painted edge is checked against the
+the chest keeps turning in the same direction. The haunch across the body goes behind the belly on the way,
+with no gap between the two at any lean and no frame in which it changes hands. The painted edge is checked against the
 body at fractions of a millionth of a turn from the endpoint. A sweep of discs checks the
 shadow along a tapered limb. The same cast in a single call and split at every point checks
 the light and bent texture across batch boundaries. A rotating glass panel checks for flashes
@@ -750,7 +784,7 @@ scales and checks the neighbouring scene still bakes at full resolution. It also
 smile across all 25 offsets within a five-unit block on the cast sheet. In a hop, two
 frames of one drawing share a time and height for the gaze as the sprite rises.
 
-With Beacons, Post, Tram, Chimes and Wind installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
+With Beacons, Post, Tram, Chimes, Wind, Gestures and Relay installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
 The history shot compares both heel positions with their projected marks at 240 Hz and
 checks that each foot stays in place during stance. Two markers painted in the actual
 cutouts track the grips through a change of depth order. Their centres are measured
@@ -762,7 +796,8 @@ grip, follows its axle and checks ink against the seat and platform. Both sample
 On Chimes the same sampling checks the soles, the painted feet and all the keys on
 both the climb and the descent. A plant has to stay in place on a tread as the body passes.
 At 1 ms intervals through the Wind overlap, the four blade tips and centre of the toy
-are compared with the same points projected through the mill's camera.
+are compared with the same points projected through the mill's camera. Every act given to `perform` is played from
+start to end like the preview does, and none may read what another has moved.
 
 For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated

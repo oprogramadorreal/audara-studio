@@ -11,6 +11,10 @@ export async function checkExamples() {
   const Chimes = (await import('/videos/nutlight-chimes/scenes/chimes.ts')).default;
   const Mills = (await import('/videos/nutlight-wind/scenes/mills.ts')).default;
   const { hub, spin, bridge, start } = await import('/videos/nutlight-wind/scenes/wheel.ts');
+  const Breeze = (await import('/videos/nutlight-wind/scenes/breeze.ts')).default;
+  const Gestures = (await import('/videos/nutlight-gestures/scenes/gestures.ts')).default;
+  const Plans = (await import('/videos/nutlight-relay/scenes/plans.ts')).default;
+  const Station = (await import('/videos/nutlight-relay/scenes/station.ts')).default;
   const renderer = new WebGLRenderer({ powerPreference: 'high-performance' });
   renderer.autoClear = false;
   const before = BUDGET.texels;
@@ -42,8 +46,31 @@ export async function checkExamples() {
     const hit = solid.ink(renderer, card);
     if (hit) throw Error(`${label} at ${t}s penetrates by ${hit.depth}`);
   }
+  // perform() remembers what an act did a moment ago. The tram's second actor looked through the camera that
+  // the first one's act moves, so it drew one frame when played and another after a seek. The kit says so on
+  // the console: play each act from start to end, as the preview does, and listen.
+  function play(label: string, act: (t: number) => unknown, seconds: number) {
+    const { warn } = console;
+    let said = '';
+    console.warn = (...a) => {
+      if (String(a[0]).startsWith('[act]')) said ||= a[0];
+      else warn(...a);
+    };
+    try {
+      for (let i = 0; i <= 60 * seconds; i++) act(i / 60);
+    } finally {
+      console.warn = warn;
+    }
+    if (said) throw Error(label + ': ' + said);
+    counts['played ' + label] = 60 * seconds + 1;
+  }
   try {
     if (SCALE !== 2) throw Error('Test the cutouts at the full render scale');
+    for (const [label, Performed, seconds] of [['gestures', Gestures, 6], ['plans', Plans, 7], ['station', Station, 9], ['breeze', Breeze, 5]] as const) {
+      const scene: any = new Performed(ctx);
+      play(label, scene.acts ?? scene.act, seconds);
+      scene.dispose();
+    }
     const rate = 240;
     // In the history shot a walking heel must hit the projection
     // of its world mark, even as the camera changes height.
@@ -109,6 +136,7 @@ export async function checkExamples() {
       if (behind && depth[0] < depth[1] - 0.25) ahead = true;
     }
     if (!ahead) throw Error('Messenger never drew ahead of keeper');
+    play('beacons', shot.acts, 10);
     marks.dispose();
     shot.dispose();
 
@@ -138,6 +166,7 @@ export async function checkExamples() {
         st.end();
       }
       if (!counts[label + ' press']) throw Error('Missed the ' + label + ' press');
+      play(label, scene.acts, 12);
       scene.dispose();
     }
     // Keep the closed grip but remove the handle's ink. Any coverage
@@ -172,6 +201,7 @@ export async function checkExamples() {
       }
       st.end();
     }
+    play('tram', tram.acts, 8);
     tram.dispose();
     // Check both directions in profile. Here the heel is inside
     // the leg. The sole follows the mark, with the contact shadow
@@ -216,6 +246,7 @@ export async function checkExamples() {
       }
       if (!(counts[label + ' ink'] > 6 * rate && counts[label + ' ink'] < counts[label + ' sole']))
         throw Error('Missing stair contact or lift on the way ' + label);
+      play(label, scene.act, 6);
       scene.dispose();
     }
     // Follow each of the four blade tips at 1 ms through the 2D to

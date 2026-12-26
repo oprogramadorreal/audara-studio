@@ -6,7 +6,7 @@ import { makeRadio, R } from './radio';
 
 export const desk: N.Pt = [986, 797];
 export const camera = (t: number) =>
-  N.cam(888 + 98 * N.smootherstep(0.24, 2.02, t), 580, 1.45 + 0.38 * N.smootherstep(0.23, 2.57, t));
+  N.hover(N.cam(888 + 98 * N.smootherstep(0.24, 2.02, t), 580, 1.45 + 0.38 * N.smootherstep(0.23, 2.57, t)), t);
 
 export default class OnAir extends Scene {
   st = new N.Stage(this.ctx, R);
@@ -39,7 +39,7 @@ export default class OnAir extends Scene {
   });
   lamp = N.bakeAt(510, 528, 301, 499, (c) => N.paintDeskLamp(c, R, 2.42));
   fern = N.bakeAt(322, 300, 161, 289, (c) => N.paintPottedPlant(c, R));
-  log = N.bakeAt(470, 250, 235, 172, (c) => N.paintNotebook(c, R, 312, { diagram: 'orbit' }));
+  log = N.bakeFit((c) => N.paintNotebook(c, R, 312, { diagram: 'orbit' }));
 
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st,

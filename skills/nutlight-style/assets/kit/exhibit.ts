@@ -61,7 +61,7 @@ const CUBES = [
   [0, 0, 95],
 ] as const;
 const boardRise = (i: number, spread: number) =>
-  i === 0 ? -165 - 26 * spread : i === 1 ? -85 - 17 * spread : 96 + 34 * spread;
+  i === 0 ? -167 - 16 * spread : i === 1 ? -84 - 8 * spread : 89 + 33 * spread;
 
 /** Lathed bearing with a recessed lamp and a double crown of contacts.
  * The open end is centred at the origin. */
@@ -347,18 +347,18 @@ export class Exhibit {
       // A board higher than the eye shows its underside. Keep room
       // between the pins even at the narrowest spacing.
       const specs = [
-        [262, -0.126, -131, -26],
-        [177, -0.067, -65, -10],
-        [282, -0.086, 10, 7],
-        [300, 0.119, 85, 28],
+        [262, -0.126, -146, -24],
+        [177, -0.067, -77, -8],
+        [282, -0.086, 6, 8],
+        [300, 0.119, 64, 24],
       ] as const;
       const sheets: Record<string, Illustration> = {};
       specs.forEach(([size, pitch], i) => {
         sheets[i] = [
           size * 1.47,
-          size * 0.36,
+          size * 0.42,
           (c) => paintChip(c, R, size, { pitch, light, yaw: 0.65, brass: true }),
-          { origin: [size * 0.735, size * (pitch < 0 ? 0.236 : 0.124)] },
+          { origin: [size * 0.735, size * (pitch < 0 ? 0.285 : 0.135)] },
         ];
       });
       const plates = pack(sheets, res * 1.17);
@@ -366,9 +366,9 @@ export class Exhibit {
     } else if (boards) {
       const face = (size: number, pitch: number): Illustration => [
         1.5 * size,
-        0.47 * size,
+        0.52 * size,
         (c) => paintChip(c, R, size, { pitch, light, yaw: 0.73 }),
-        { origin: [0.75 * size, (pitch < 0 ? 0.28 : 0.164) * size] },
+        { origin: [0.75 * size, (pitch < 0 ? 0.325 : 0.17) * size] },
       ];
       const chips = pack({ top: face(236, -0.228), middle: face(165, -0.154), bottom: face(213, 0.154) }, res * 1.28);
       this.boards.push(chips.top, chips.middle, chips.bottom);
