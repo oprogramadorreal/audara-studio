@@ -18,6 +18,8 @@ export const reachOf = (p: SqPose, arm: Arm) => clamp(arm === 'N' ? (p.reachN ? 
 export const marked = (p: SqPose, arm: Arm) => !!armOf(p, arm).own || !!reachOf(p, arm);
 /** Change an arm that may still be on a mark: the change is for what it does next. */
 export const dress = (a: ArmAngles, to: Partial<ArmAngles>): ArmAngles => (a.own ? { ...a, own: { ...a.own, ...to } } : { ...a, ...to });
+/** From the front, how far the far palm has turned over from the near one's mirror image: 0 … 1. */
+export const palmOf = (a: ArmAngles) => a.palm ?? (a.across ? 1 : 0);
 /** One hand off its mark, the arm as the pose had it. */
 export const release = (p: SqPose, arm: Arm): SqPose => arm === 'N'
   ? { ...p, armN: p.armN.own ?? p.armN, reachN: null, reachNw: undefined, touchN: undefined }
@@ -43,11 +45,11 @@ export function handOver(was: SqPose, p: SqPose, arm: Arm, w: number): SqPose {
   const k = w / all, a = closer(heldBy(was, near), all / had), b = heldBy(p, near), u = a.touch, v = b.touch;
   const hand: ArmAngles = { ...b.arm, over: { was: a, now: b, k } };
   if (a.arm.curl !== undefined || b.arm.curl !== undefined) hand.curl = lerp(a.arm.curl ?? 0, b.arm.curl ?? 0, k);
-  // What the drawing and the other hand read. (A palm that turns in on the far side is drawn mirrored.)
-  const side = near || !!a.arm.across === !!b.arm.across ? 1 : -1;
+  if (palmOf(a.arm) !== palmOf(b.arm)) hand.palm = lerp(palmOf(a.arm), palmOf(b.arm), k);
+  // What the drawing and the other hand read.
   const touch: Touch | undefined = u || v ? {
     angle: (v ?? u)!.angle, weight: lerp(u?.weight ?? 0, v?.weight ?? 0, k),
-    ...(u?.pad || v?.pad ? { pad: lerp(side * (u?.pad ?? 0), v?.pad ?? 0, k) } : {}),
+    ...(u?.pad || v?.pad ? { pad: lerp(u?.pad ?? 0, v?.pad ?? 0, k) } : {}),
   } : undefined;
   return near ? { ...p, armN: hand, reachN: b.reach ?? a.reach, reachNw: all, touchN: touch }
     : { ...p, armF: hand, reachF: b.reach ?? a.reach, reachFw: all, touchF: touch };

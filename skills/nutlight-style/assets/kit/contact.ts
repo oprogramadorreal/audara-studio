@@ -10,7 +10,7 @@ import type { Path } from './motion';
 import { detour } from './route';
 import { checkArms } from './limb';
 import { cross, inOutline, checkHands, type DrawingPlane } from './overlap';
-import { dress, handOver, marked, reachOf, release, type Arm } from './hands';
+import { dress, handOver, marked, palmOf, reachOf, release, type Arm } from './hands';
 import { endOn, POSE, type ArmAngles, type Joints, type SqDrawOpts, type SqPose, type Squirrel, type BodyPart, type Touch } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
@@ -620,6 +620,8 @@ function land(
   if (weight <= 0 && (!normal || via)) return p;
   weight = Math.max(0, Math.min(1, weight));
   hold = Math.max(weight, Math.min(1, hold));
+  const far = joint === 'tipF' || joint === 'gripF';
+  const face = o.face ?? 1;
   // Lead the wrist over the support, then bring the hand home.
   // The grip and every socket coincide exactly at full weight.
   let at = mark;
@@ -637,21 +639,27 @@ function land(
       const r = 1 - weight ** 4;
       at = [mark[0] + r * via[0], mark[1] + r * via[1]];
     }
+    // Keep a profile's hand ahead of its shoulder on the way: passing
+    // behind it would take the elbow right round in one frame.
+    if (!endOn(o.view)) {
+      const s = Math.abs(o.scale ?? 1), shoulder = actor.joints(...origin, p, o)[far ? 'shoulderF' : 'shoulderN'][0];
+      const short = Math.min(face * (mark[0] - shoulder), 70 * s) - face * (at[0] - shoulder);
+      at = [at[0] + face * soft(short, 10 * s), at[1]];
+    }
   }
-  const far = joint === 'tipF' || joint === 'gripF';
   const handle = joint === 'grip' || joint === 'gripF';
   const len = normal ? Math.hypot(...normal) : 1;
   if (!(len > 0)) throw Error('Give the direction away from the surface');
-  const face = o.face ?? 1;
   if (pad && (!normal || handle)) throw Error('A resting pad needs a fingertip and a surface normal');
   const side = pad === true ? (endOn(o.view) && !far ? -1 : 1) : pad || 0;
   const flat = side * hold * hold * (3 - 2 * hold);
   if (side && endOn(o.view)) {
     // On a desk the elbows open outward and the hands turn in.
     // Keep an explicitly authored bend, even for a crossed reach.
+    // A flat palm is drawn alike from both sides, so it stays as it was.
     const key = far ? 'armF' : 'armN';
     const arm = p[key];
-    if (arm.across === undefined) p = { ...p, [key]: { ...arm, across: far ? side > 0 : side < 0 } };
+    if (arm.across === undefined) p = { ...p, [key]: { ...arm, across: far ? side > 0 : side < 0, palm: palmOf(arm) } };
   }
   if (normal && !handle) {
     // At a wall the pad can pass through even when the nominal tip
@@ -685,8 +693,15 @@ function land(
   const key = far ? 'armF' : 'armN';
   const turn = hold && endOn(o.view) ? Math.max(0, Math.min(1, swivel)) : 0;
   const route = handle && endOn(o.view) && (hold < 1 || turn > 0);
-  if (h.upper !== undefined || turn || route || p[key].swivel || p[key].handle) {
-    const a = { ...p[key] };
+  // From the front a grip is lifted off a surface as it is drawn. Solving
+  // again from the lifted hand could reverse the elbow, and lost its turn.
+  const size = Math.abs(o.scale ?? 1), clear = normal && handle && endOn(o.view) && !via && weight < 1 ? {
+    nx: (face * normal[0]) / len, ny: normal[1] / len,
+    offset: ((at[0] - origin[0]) * normal[0] + (at[1] - origin[1]) * normal[1]) / (len * size),
+    room: (1 - weight) * (clearance === undefined ? 35 : clearance / size), k: 1,
+  } : undefined;
+  if (h.upper !== undefined || turn || route || clear || p[key].swivel || p[key].handle) {
+    const a = { ...p[key], clear };
     if (h.upper !== undefined) a.upper = h.upper;
     a.swivel = turn || undefined;
     a.handle = route ? actor.local(...origin, ...at, o) : undefined;
@@ -718,7 +733,7 @@ function land(
     palm.guard = { nx, ny, offset, along, tangent: side, clearance: clearance === undefined ? undefined : clearance / scale };
     return result;
   }
-  if (normal && !via && weight < 1) {
+  if (normal && !via && weight < 1 && !clear) {
     const nx = normal[0] / len,
       ny = normal[1] / len;
     const j = actor.joints(...origin, result, o);
@@ -736,17 +751,17 @@ function land(
       w = stop * 0.5;
     if (d > -w) {
       const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
+      // (On the way a hand can be past its reach. Only the mark is owed.)
       if (!flat)
         return land(actor, origin, p, [x + nx * lift, y + ny * lift], o, {
           joint,
-          tolerance,
+          tolerance: Infinity,
           toward: [x - wx, y - wy],
           brace: false,
         });
       const touch = { angle: Math.atan2(y - wy, face * (x - wx)), weight: 1, pad: flat };
       const base = far ? { ...p, touchF: touch } : { ...p, touchN: touch };
       const q = actor.reachTip(...origin, x + nx * lift, y + ny * lift, o, base, far ? 'F' : 'N');
-      if (q.short > tolerance) throw Error(joint + ' missed its mark by ' + q.short.toFixed(3));
       return far ? { ...base, reachF: q.pt, reachFw: 1 } : { ...base, reachN: q.pt, reachNw: 1 };
     }
   }
@@ -947,7 +962,10 @@ function seat(
   // never flips the hinges in the middle of a carry.
   if (other && endOn(o.view)) {
     const across = (other[0] - (handle?.[0] ?? 0)) * (o.face ?? 1) < 0;
-    const bent = (a: ArmAngles) => ((a.own ?? a).across === undefined ? dress(a, { across }) : a);
+    const bent = (a: ArmAngles) => {
+      const own = a.own ?? a, palm = palmOf(own);
+      return own.across === undefined ? dress(a, { across, palm: palm + (+across - palm) * k }) : a;
+    };
     pose = { ...pose, armN: bent(pose.armN), armF: bent(pose.armF) };
   }
   if (settle) {

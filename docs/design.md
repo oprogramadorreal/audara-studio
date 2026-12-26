@@ -1168,6 +1168,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   moved the head 30 units in one frame. One hand goes from mark to mark in the same way. A pose used to have room for
   one mark a hand, so the second wiped out the first, and a finger that had pointed at a button fell to the chest
   before it pressed it. The arm now knows both, and goes across (`hands.ts`).
+  A hand on its way may not change at once either. A grip beside a surface was solved again from where it had been
+  lifted to, and the elbow could come out on the other side, so now it is lifted as it is drawn. In profile the way
+  over the lip of a table could lead the hand behind its own shoulder, and the elbow went right round. It stays ahead
+  of the shoulder. The far paw became its mirror image on the first frame of a press or a two-handed hold. How far a
+  palm has turned over is a number now, and half way the paw is drawn the same on both sides.
   What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
   asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
   the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five

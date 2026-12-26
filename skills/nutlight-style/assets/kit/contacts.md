@@ -107,6 +107,7 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   to let the body take up the motion.
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
+  In profile the hand keeps ahead of its own shoulder on the way, whatever the offsets.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).
 - For a planted hand in `'front'` or `'away'`, ease `swivel` on `pin` from 0 towards .5 to turn
   the elbow towards the viewer. Continue to 1 to show the other side of the bend.

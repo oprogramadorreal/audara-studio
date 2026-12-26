@@ -3356,6 +3356,27 @@ try {
           for (let i = 0; i < was.length; i++) if (was[i] !== is[i] && Math.abs(num(was[i]) - num(is[i])) > 0.1) jump++;
           if (jump > 40) throw Error('arms jump round a load ' + [who === dressed, JSON.stringify(o), !!grips, at, jump]);
         }
+      // Nor does anything of a hand on its way from one thing to the next: the far palm as it turns over, the fingers
+      // round a prop, the cloth behind a suited one, and the badge up its sleeve as the elbow bends.
+      const flatOn = (x, y) => ({ point: [x, y], normal: [0, -1] }), speck = N.bakeAt(170, 124, 85, 62, (c) => c.fillRect(-85, -62, 2, 2));
+      const does = {
+        rest: (who, p, o) => ({ pose: p, opts: o }), point: (who, p, opts, weight) => ({ pose: N.pin(who, [0, 0], p, [-95, -175], opts, { joint: 'tipF', weight }), opts }),
+        press: (who, p, opts, weight) => ({ pose: N.pin(who, [0, 0], p, flatOn(-80, -150), opts, { joint: 'tipF', pad: true, weight }), opts }),
+        turn: (who, p, opts, weight) => ({ pose: N.pin(who, [0, 0], p, flatOn(-70, -150), opts, { joint: 'tipF', pad: -1, weight }), opts }),
+        hold: (who, p, o, weight) => N.grasp(who, [0, 0], p, speck, [0, -160], o, { handle: [80, 40], other: [-80, 40], weight }),
+      };
+      for (const who of [actor, dressed]) for (const [a, b, from, to] of [['point', 'press', 0, 1e-6], ['press', 'point', 0, 1e-6], ['hold', 'press', 0, 1e-6], ['press', 'hold', 1 - 1e-6, 1], ['rest', 'hold', 0, 1e-6], ['rest', 'turn', 0.85673, 0.85675]]) {
+        for (const [weight, into] of [[from, was], [to, is]]) {
+          const first = does[a](who, N.POSE.stand, { view: 'front' }, 1), { pose, opts } = weight ? does[b](who, first.pose, first.opts, weight) : first;
+          st.begin(out);
+          card.draw(st, who, pose, opts);
+          renderer.readRenderTargetPixels(card.image, SCALE * (486 - 230), card.image.height - SCALE * 596, bodyW, bodyH, into);
+          st.end();
+        }
+        let jump = 0;
+        for (let i = 0; i < was.length; i++) if (was[i] !== is[i] && Math.abs(num(was[i]) - num(is[i])) > 0.1) jump++;
+        if (jump > 40) throw Error('a hand jumps ' + [who === dressed, a, b, jump]);
+      }
       // The belly can mask the root of the far shoulder during a
       // turn. Sweep the folded wrist across that edge and check the
       // colour right through the join, including partial reaches.

@@ -695,6 +695,9 @@ to stay on it, clear of the head, and it may not twitch against the shoulders. L
 however finely the lift is cut, and from the front no paw may come through it. From the places the guide gives, level or
 tipped, it has to come up off its table and keep out of the face. The guide's example plays at 60 fps. The console has
 to name a load that stands too high, by how much it would sink, and look again when the actor sits down to it.
+On its way to a mark a hand may neither fail nor jump: in a grip turned beside a surface, over the lip of a table in
+profile, and as the far hand goes between pointing, pressing, gripping and holding. The longest steps are halved again
+and again, so that a fast move falls to nothing and a jump stays.
 For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
 between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
 first using keys, then a mirrored blend with breathing. It reports the shortest projected
@@ -741,9 +744,11 @@ of the tread against its solid and shadow far from the world origin.
 They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
 through a lean. A suited hand has to come out of one clean edge and be the bare hand past the wrist. Closed over a
 bright card from any side it may show none of it at the wrist. Arms that come round a load may not fade in over it, and
-nothing of them may come at once or count twice through a fade. All but a slice of a picture and then the slice have to be
-the whole picture, at any opacity. Sleeves of a squirrel standing still are filled by the GPU canvas and by the CPU canvas,
-which have to agree. (On an integrated GPU, a sleeve with arcs in its outline fails this now and then.)
+nothing of them may come at once or count twice through a fade. The same goes for a hand on its way from one thing to
+the next: the palm that turns over, the fingers round a prop, the cloth behind a suited hand and the badge up its
+sleeve. All but a slice of a picture and then the slice have to be the whole picture, at any opacity. Sleeves of a
+squirrel standing still are filled by the GPU canvas and by the CPU canvas, which have to agree. (On an integrated GPU,
+a sleeve with arcs in its outline fails this now and then.)
 The pale fur of a turning cheek may not open a notch or jump. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
 The whole cast turns, waves and blinks in each view while the test watches for a gradient painted

@@ -3155,6 +3155,11 @@ arms drawn twice as they come round a load. They doubled in a fade, and the fing
 last frame. The load is what is cut now, and none of 162 pickups and lifts jumps. The same search caught a corner of a
 sleeve outside the arm. It is the browser's: on the laptop's integrated GPU it filled 46 of 41,000 sleeves in profile
 wrong, and more with 0.30.0. Drawn in straight lines, none of 56,000. The RTX that renders got all of 37,000 right.
+The same search over 480 grips and touches, at random and in every view, found 94 with something that changes at once in
+0.30.0. Two are left, a faint edge in a fade and an elbow at a mark almost under its shoulder, which a rehearsal names.
+The elbow could go to its other side on the last frame of a grip or on the way over the lip of a table. The far paw
+turned into its mirror image, the fingers round a prop opened in one frame, and a badge stepped on its sleeve. Of 7,000
+touches solved without drawing them, 19% jumped in 0.30.0 and 1.4% do now.
 Playback keeps the old kit's rate on an RTX 5070 Laptop, about 180 frames a second in every example with none skipped.
 It opens a little later. In a new browser, rehearsal included, the examples took 2.3 to 4.5 seconds and take 2.7 to
 6.5. A reload took 0.4 to 2 seconds and takes 0.4 to 3.5, the difference being mostly the rehearsal of fuller acts.

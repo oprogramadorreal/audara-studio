@@ -2325,6 +2325,49 @@ if (project) {
       assert.ok(Math.abs(lift) > 1 && dist(who.joints(...at, desk(.9999), o).tip, who.joints(...at, desk(1), o).tip) < .2, view + ' typing starts with a jerk');
     }
   }
+  // On the way to a mark in reach a hand never fails, and none of it comes at once. The longest stretches are halved
+  // again and again: a fast move falls to nothing there, a jump stays as long as it was.
+  {
+    const who = new Squirrel(CAST.amber), at = [0, 0], flat = (x, y, normal = [0, -1]) => ({ point: [x, y], normal });
+    const seen = ([p, o]) => {
+      const { joints: j, parts } = who.guides(...at, p, o), hand = (id) => parts.filter(({ name }) => name === 'finger' + id || name === 'tip' + id).flatMap(({ outline }) => outline);
+      return { bones: [j.elbowN, j.wristN, j.elbowF, j.wristF, j.head], hands: [hand('N'), hand('F')] };
+    };
+    // (a palm that turns over is traced from its other side, so its nearest points count)
+    const apart = (a, b) => Math.max(...a.bones.map((p, i) => dist(p, b.bones[i])), ...a.hands.flatMap((h, i) => h.map((p) => Math.min(...b.hands[i].map((q) => dist(p, q))))));
+    const leap = (play) => {
+      const n = 40, all = Array.from({ length: n + 1 }, (_, i) => play(i / n)), long = all.slice(1).map((v, i) => [apart(all[i], v), i]).sort((a, b) => b[0] - a[0]);
+      let most = 0, when = 0;
+      for (const i of [long[0][1], long[1][1], long[2][1], 0, n - 1]) {
+        let a = i / n, b = (i + 1) / n, u = all[i], v = all[i + 1];
+        for (let s = 0; s < 24; s++) { const m = (a + b) / 2, w = play(m); if (apart(u, w) > apart(w, v)) { b = m; v = w; } else { a = m; u = w; } }
+        if (apart(u, v) > most) { most = apart(u, v); when = b; }
+      }
+      return [most, when];
+    };
+    const touch = (mark, how) => (p, weight, o) => [pin(who, at, p, mark, o, { ...how, weight }), o], ways = [];
+    // A grip beside a surface, turned about its handle.
+    for (const view of ['front', 'away']) for (const face of [1, -1]) {
+      for (const [x, y] of [[31, -158], [62, -140]]) for (const swivel of [.31, .6, .923]) ways.push([`${view}, a grip at ${x * face} turned ${swivel}`, { view, face }, touch(flat(x * face, y), { joint: 'grip', swivel })]);
+      ways.push([`${view}, a grip on a side`, { view, face }, touch(flat(43 * face, -158, [-face, 0]), { joint: 'grip', sway: false })]);
+    }
+    // Over the lip of a table in profile, by the way the guide gives.
+    for (const face of [1, -1]) for (const x of [104, 118, 131]) for (const y of [-104, -126]) for (const pad of [undefined, true])
+      ways.push([`over a lip at ${x * face}, ${y}${pad ? ', flat' : ''}`, { view: 'side', face }, touch(flat(x * face, y), { pad, via: { clear: [-90 * face, -65], over: [20 * face, -60] } })]);
+    // The far hand turns over between what it did and what it does next.
+    const lid = { ...who.toolbox, w: 160, h: 90, ax: .5, ay: .5 }, cross = { ...POSE.stand, armF: { ...POSE.stand.armF, across: true } };
+    const does = {
+      point: touch([-95, -175], { joint: 'tipF' }), press: touch(flat(-80, -150), { joint: 'tipF', pad: true }), grip: touch([-75, -150], { joint: 'gripF' }),
+      hold: (p, weight, o) => { const { pose, opts } = grasp(who, at, p, lid, [80, -140], o, { handle: [80, 20], other: [-80, 20], weight }); return [pose, opts]; },
+    };
+    for (const [a, first] of Object.entries(does)) for (const [b, next] of Object.entries(does)) if (a !== b) ways.push([a + ' then ' + b, { view: 'front' }, (p, w, o) => { const [q, r] = first(p, 1, o); return next(q, w, r); }]);
+    ways.push(['rest then hold', { view: 'front' }, (p, w, o) => (w ? does.hold(p, w, o) : [p, o])], ['rest then across', { view: 'front' }, (p, w, o) => [mixPose(p, cross, w), o]],
+      ['a mix into a half closed grip', { view: 'front' }, (p, w, o) => [mixPose(p, pin(who, at, p, flat(55, -150), o, { joint: 'grip', swivel: .4, weight: .6 }), w), o]]);
+    for (const [name, o, act] of ways) {
+      const [by, when] = leap((w) => seen(act(POSE.stand, w, o)));
+      assert.ok(by < .5, `${name}: a hand jumps ${by.toFixed(1)} at ${when.toFixed(4)}`);
+    }
+  }
   // A load in both arms from one call: any size, any view, still, on a walk and at a run. Both paws stay
   // on it, the load never jumps and never covers the face. At rest it lies exactly where the scene put it.
   for (const [view, turn] of [['side', 0], ['side', 1.2], ['front', 0], ['front', 1], ['away', .4], ['back', 0], ['back', 1]] as const)
