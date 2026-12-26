@@ -102,7 +102,7 @@ export default class Station extends Scene {
       });
     });
   }
-  acts = (t: number) => N.perform(t, (t) => this.action(t));
+  acts = N.perform((t: number) => this.action(t));
   action(t: number) {
     const p = this.signal.point(t);
     const alive = N.sweep((t - 0.647) / 0.881),

@@ -1159,7 +1159,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   a hand that already holds something keeps the body where it was, and a head or a nod the scene set stays set.
   What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
   asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
-  the same tail. The scenes rehearse the pose they draw, with the follow-through in it.
+  the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five
+  frames of sixty apart, so all but the newest were made for an earlier frame. `perform` is made once for a scene
+  and keeps them, and a frame asks for the act twice instead of seventeen times.
   Turned down: a wind-up before every gesture (mannered, as in 0.21.0), a simulation carried from frame to
   frame, and body movement added after the hands are solved (it pulls them off the thing they hold).
 - **A setting moves without being asked.** The references are stills, and a scene built to match one was a
@@ -1172,6 +1174,12 @@ the user's own library. They wanted it repeatable without a session reading the 
   behind ridges that stay. The sun's path slides on the water. `hover` lets a camera at rest float by a few
   pixels. It is an option because a held frame is sometimes the point and a join needs the exact one. Turned
   down: a camera that never stops as a rule.
+- **A richer picture still opens quickly.** The preview is reloaded all day. Halfway through 0.31.0 the relay took
+  16 seconds to open instead of 4.6, for things nobody would have missed. The planet's shader wrote out two dozen
+  noises one after another, which keeps the compiler busy for seconds. Now a rock, a living world and a chart are
+  shaders of their own, and each asks for its noises in a loop whose length the compiler can't see. The far hills
+  behind the city wore tens of thousands of trees a few pixels tall. Trees that small now stand looser. The rest was
+  the acts, asked for seventeen times at each of the rehearsal's 240 samples a second.
 - **Painted in the order the references are painted.** Enlarged, they put down a lit silhouette first and then
   the same lobes in the body tone, moved off the light. Light is left only on the sunny side, in two or three
   tones. The kit had painted the body first and lit each lobe on its own. Lobes of one size at even steps read

@@ -158,7 +158,7 @@ export default class Mail extends Scene {
     checkDelivery();
   }
   // The tail follows the courier through. perform() reads the present last, so the set is left as it is at t.
-  acts = (t: number) => N.perform(t, (t) => this.action(t));
+  acts = N.perform((t: number) => this.action(t));
   action(t: number, h = this.handTime(t)) {
     // Read the whole action from local seconds. The same pose drives
     // rehearsal, off-line samples and random seeks in the player.

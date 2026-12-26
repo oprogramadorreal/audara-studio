@@ -440,7 +440,7 @@ export default class Signal extends Scene {
   }
 
   // Tails and ears trail behind. The shot is read for t last, so the camera and the cards end where they are at t.
-  acts = (t: number) => N.perform(t, (t) => this.action(t));
+  acts = N.perform((t: number) => this.action(t));
   // Solve the shot independently of painting it. Seeking to the middle
   // of the ignition gives the same grip as playing from the entrance.
   action(t: number) {

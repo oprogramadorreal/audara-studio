@@ -42,7 +42,7 @@ export default class Breeze extends Scene {
     return N.grasp(this.actor, root, pose, this.stick, prop, o, { toward: [1, 0] });
   }
   // The tail settles behind the lean as the gust goes by.
-  act = (t: number) => N.perform(t, (t) => this.hold(t));
+  act = N.perform((t: number) => this.hold(t));
   override init() {
     if (!this.ctx.params.rehearse) return;
     // The handle passes through the curled grip. Check the rest of the shaft.

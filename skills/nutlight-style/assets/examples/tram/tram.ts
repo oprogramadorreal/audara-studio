@@ -132,8 +132,8 @@ export default class Tram extends Scene {
     }
   }
   // Both tails swing on after the car. perform() reads the present last, which leaves the camera and the car there.
-  ride = (t: number) => N.perform(t, (t) => this.action(t));
-  hail = (t: number) => N.perform(t, (t) => this.greeting(t));
+  ride = N.perform((t: number) => this.action(t));
+  hail = N.perform((t: number) => this.greeting(t));
   greeting(t: number) {
     // Finish with the waving paw up as the car settles.
     const b = ease(6.04, 6.69, t);

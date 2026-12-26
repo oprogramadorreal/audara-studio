@@ -10,7 +10,7 @@ import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
-import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
+import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, type PlanetKind, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
 import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIVE_PAD, type Art, type ArtOwner, type Layered } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
@@ -231,9 +231,9 @@ type Pools = {
   sprites: SpriteBatch[]; fewSprites: SpriteBatch[];
   marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[];
   ribs: RibbonBatch[]; fewRibs: RibbonBatch[];
-  sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
+  sky?: QuadPass; skyClip?: QuadPass; planets: { [K in PlanetKind]?: QuadPass }; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
 };
-const POOLS: Pools = { sprites: [], fewSprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [], fewRibs: [] };
+const POOLS: Pools = { sprites: [], fewSprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [], fewRibs: [], planets: {} };
 // Different players can use the same entry IDs. Only transitions
 // moving both pictures need a copy of the incoming frame.
 interface Player {
@@ -1336,7 +1336,8 @@ export class Stage implements ArtOwner {
   planet(x: number, y: number, r: number, o: PlanetOpts = {}) {
     if ((o.alpha ?? 1) <= 0) return;
     this.flush();
-    const p = POOLS.planet ?? (POOLS.planet = planetPass()), u = p.u, l = this.look;
+    const sf = o.surface, kind = !sf ? 'ROCK' : sf.grid ? 'CHART' : 'WORLD';
+    const p = POOLS.planets[kind] ??= planetPass(kind), u = p.u, l = this.look;
     const [px, py, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const R = r * s, atm = o.atm ?? 0.08, ext = R * Math.max(1 + atm * 5, o.ring ? o.ring.outer * 1.05 : 0);
     if (px + ext < 0 || px - ext > this.bounds[0] || py + ext < 0 || py - ext > this.bounds[1] || this.culledByClip(px, py, ext, o)) return;
@@ -1359,14 +1360,13 @@ export class Stage implements ArtOwner {
     set3('cDay', hzc(lin(o.day ?? l.ground))); set3('cDay2', hzc(lin(o.day2 ?? o.day ?? l.fill))); set3('cNight', hzc(lin(o.night ?? l.shadow)));
     set3('cAtm', lin(o.atmosphere ?? l.horizon)); set3('cWarm', lin(o.warm ?? l.keyc));
     u.alpha!.value = o.alpha ?? 1; u.rimK!.value = o.rimK ?? 1; u.glowK!.value = o.glowK ?? 1;
-    const sf = o.surface;
     u.meridians!.value = sf?.grid ? clamp(Math.round(sf.meridians ?? 20), 4, 96) : 0;
     if (sf?.grid) set3('gridInk', lin(sf.grid));
     if (sf) {
       const mt = l.mat, cs = sf.cityScale ?? 60;
       const drawn = sf.map === 'earth';
       u.mapK!.value = drawn ? 1 : 0; u.map!.value = drawn ? earthMap() : null;
-      u.surfK!.value = 1; u.landLevel!.value = sf.level ?? (drawn ? 0 : 0.05); u.surfScale!.value = sf.scale ?? 1.6;
+      u.landLevel!.value = sf.level ?? (drawn ? 0 : 0.05); u.surfScale!.value = sf.scale ?? 1.6;
       u.cloudK!.value = sf.clouds ?? 0.8; u.cloudScale!.value = sf.cloudScale ?? 2.2;
       u.cityK!.value = sf.cities ?? 0; u.cityScale!.value = cs; u.pxCell!.value = R / cs; // logical px per lattice cell
       // a world is lit by its own sun, not by the air of the setting it is seen from: these are daylight's
@@ -1386,7 +1386,7 @@ export class Stage implements ArtOwner {
       const hx = L3[0]! / m3, hy = L3[1]! / m3, hz2 = L3[2]! / m3 + 1, hm = Math.hypot(hx, hy, hz2) || 1;
       set3('glintH', [hx / hm, hy / hm, hz2 / hm]);
       planetFrame(sf.spin ?? 0, sf.tilt ?? 0.35, sf.roll ?? 0, u.rotM!.value as THREE.Matrix3);
-    } else u.surfK!.value = 0;
+    }
     if (o.ring) {
       u.ringIn!.value = o.ring.inner; u.ringOut!.value = o.ring.outer; u.ringInvTilt!.value = 1 / Math.max(0.02, o.ring.tilt); u.ringK!.value = o.ring.k ?? 0.8;
       const a = (o.ring.angle ?? 0) + this.cam.rot; (u.ringCS!.value as THREE.Vector2).set(Math.cos(a), Math.sin(a));

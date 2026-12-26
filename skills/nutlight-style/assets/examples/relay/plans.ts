@@ -195,7 +195,7 @@ export default class Plans extends Scene {
     });
   }
   // Tails and ears trail behind the acting. Rehearsal and render both draw this.
-  acts = (t: number) => N.perform(t, (t) => this.action(t));
+  acts = N.perform((t: number) => this.action(t));
   // Pose and contact are pure functions of scene time. Rehearsal runs the same code.
   action(t: number) {
     const point = N.sweep((t - 0.75) / 0.98, 0.398) * (1 - N.sweep((t - 3.27) / 0.886, 0.425));

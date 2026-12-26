@@ -3119,12 +3119,14 @@ subject. The same scenes rendered with both kits are in the pull request, one of
 more scenes, a harbour at dusk and a deep hall, were written from the guides alone and came out in the style on the
 first render. Playing the first turn of a head stopped the preview for 60 ms at one frame, as in 0.28.0. The white of
 the eye now fades in its colours like the iris, and so does every other gradient on the cast. The longest gap on a
-first play of the eleven examples is 18 ms. `verify` caught the frame before leaving a trace twice: the wind was laid
+first play of the examples is 24 ms. `verify` caught the frame before leaving a trace twice: the wind was laid
 out round the camera of the last frame, and the sky layer of a lake view ended in a half clear row at the horizon. The
 wind now waits for the shot's view and the sky goes on behind the shore. A render of every example with the cut sides
 of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
-Looking back over the act costs about a quarter of a millisecond per squirrel. In the busiest 2D shot, with three, the
-preview's work per frame on the CPU went from 2.4 to 5.1 ms. It still draws 160 frames a second on an RTX 5070 Laptop.
+Playback keeps the old kit's rate on an RTX 5070 Laptop: about 200 frames a second or more in every example, but for the
+sheet of six gestures (143, from 188). It opens a little later. The examples took 2.0 to 4.6 seconds to open, rehearsal
+included, and take 2.0 to 7.1. The relay had reached 16 before its three causes were found (design.md, "A richer
+picture still opens quickly").
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Other GPUs and systems.
 Turned down: a wind-up before each gesture, a simulation carried from frame to frame, and a camera that never rests as

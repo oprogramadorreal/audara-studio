@@ -275,7 +275,7 @@ export default class Chimes extends Scene {
     this.st.dispose();
   }
   // The tail and the ears settle after each landing.
-  act = (t: number) => N.perform(t, (t) => this.motion(t));
+  act = N.perform((t: number) => this.motion(t));
   motion(t: number) {
     const { x, y, pose } = N.climb(t, from, to, this.marks);
     this.card.mesh.position.set(x * h, -y * h, 0);

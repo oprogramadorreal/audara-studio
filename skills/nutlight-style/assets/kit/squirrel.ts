@@ -880,45 +880,59 @@ function loosen(p: SqPose, tail: number, bend: number, tip: number, ears: number
 }
 /**
  * A whole act with its follow-through. Give the act as a function of time, the pose with its looks, gestures and holds
- * all in it, and draw the pose this returns: the root of the tail, its plume and then its curl come along behind the
+ * all in it, and draw what comes back at each t: the root of the tail, its plume and then its curl come along behind the
  * body, and the ears behind the head. A start drags them, a stop lets them run on and settle, and a gesture put away is
  * not the gesture played backwards. It looks back over the last second and a half of the act, so it is still a function
  * of time. Only the tail and the ears change: every paw and foot stays where the act put it. `k` scales it.
  *
- *     const act = (t: number) => pip.indicate(x, y, ...mark(t), o, pip.watch(x, y, ...mark(t), o, N.alive(base, t, 3), look(t)), point(t));
- *     pip.draw(st, x, y, N.perform(t, act), o);
+ *     act = N.perform((t: number) => pip.indicate(x, y, ...mark(t), o, pip.watch(x, y, ...mark(t), o, N.alive(base, t, 3), look(t)), point(t)));
+ *     // in render
+ *     pip.draw(st, x, y, this.act(t), o);
+ *
+ * Make it once, a field of the scene: it remembers where the act was, and a frame then asks for the act twice instead of
+ * seventeen times. So the act takes all it depends on from its own t.
  *
  * An act can return everything the frame needs (`{ near, small, held, signal }`): each pose in it comes back with its
  * follow-through, and so does the pose inside a hold; the rest is returned as it is at t. The act is asked for t last,
  * so one that also moves a card, a lever or the camera leaves them where they are now.
  */
-export function perform<T extends object>(t: number, act: (t: number) => T, k = 1): T {
-  if (!(k > 0)) return act(t);
-  const past = lookBack(t, act) as any[], now = past[0];
-  if (isPose(now)) return trailing(past, k) as T;
-  const out = { ...now };
-  for (const [name, v] of Object.entries<any>(now)) {
-    if (isPose(v)) out[name] = trailing(past.map(p => p[name] ?? v), k);
-    else if (isPose(v?.pose)) out[name] = { ...v, pose: trailing(past.map(p => p[name]?.pose ?? v.pose), k) };
-  }
-  return out;
+export function perform<T extends object>(act: (t: number) => T, k = 1): (t: number) => T {
+  const looks = lookBack((t) => loadsOf(act(t)));
+  return (t) => {
+    if (!(k > 0)) return act(t);
+    const past = looks(t), now: any = act(t), behind = (p: SqPose, name: string) => trailing(p, past.map((q) => q[name]), k);
+    if (isPose(now)) return behind(now, '') as T;
+    const out = { ...now };
+    for (const [name, v] of Object.entries<any>(now)) if (isPose(v)) out[name] = behind(v, name); else if (isPose(v?.pose)) out[name] = { ...v, pose: behind(v.pose, name) };
+    return out;
+  };
 }
 const isPose = (p: any): p is SqPose => typeof p?.lean === 'number' && typeof p.sy === 'number';
-function trailing(past: SqPose[], k: number): SqPose {
-  const p = past[0]!;
-  const root = springPull(1.7, .55, ACT.lag), plume = springPull(1.6, .5, ACT.lag + ACT.flexLag);
-  const curl = springPull(1.45, .4, ACT.lag + 2.4 * ACT.flexLag), ear = springPull(2.1, .55, ACT.lag);
+/** What pulls the loose parts along: how far the body leans, how high it is, and how far down the face is turned. */
+type Load = { roll: number; lift: number; face: number };
+const loadOf = (q: SqPose): Load => ({
   // (a walk swings the tail itself, so its roll from foot to foot adds nothing here)
-  const roll = (q: SqPose) => q.lean + (q.tilt ?? 0) * (1 - clamp(q.gait ?? 0)) + .004 * q.dx;
-  const face = (q: SqPose) => q.head + .45 * (q.nod ?? 0) + .7 * (q.headTilt ?? 0) + .5 * (q.lean + (q.tilt ?? 0));
+  roll: q.lean + (q.tilt ?? 0) * (1 - clamp(q.gait ?? 0)) + .004 * q.dx,
+  lift: q.lift,
+  face: q.head + .45 * (q.nod ?? 0) + .7 * (q.headTilt ?? 0) + .5 * (q.lean + (q.tilt ?? 0)),
+});
+/** the load of every pose in what an act returned, by its name there */
+function loadsOf(acted: any): Record<string, Load> {
+  const out: Record<string, Load> = {};
+  for (const [name, v] of isPose(acted) ? [['', acted] as const] : Object.entries<any>(acted)) { const p = isPose(v) ? v : v?.pose; if (isPose(p)) out[name] = loadOf(p); }
+  return out;
+}
+function trailing(p: SqPose, past: (Load | undefined)[], k: number): SqPose {
+  const root = springPull(1.7, .55, ACT.lag), plume = springPull(1.6, .5, ACT.lag + ACT.flexLag);
+  const curl = springPull(1.45, .4, ACT.lag + 2.4 * ACT.flexLag), ear = springPull(2.1, .55, ACT.lag), here = loadOf(p);
   let tail = 0, bend = 0, tip = 0, ears = 0;
-  for (let i = 1; i < past.length; i++) {
-    const q = past[i]!, r = roll(q) - roll(p), up = q.lift - p.lift;
-    tail += root[i]! * r;
-    bend += plume[i]! * (r + .0025 * up);
-    tip += curl[i]! * (r + .003 * up);
-    ears += ear[i]! * (face(q) - face(p));
-  }
+  past.forEach((q = here, i) => {
+    const r = q.roll - here.roll, up = q.lift - here.lift;
+    tail += root[i + 1]! * r;
+    bend += plume[i + 1]! * (r + .0025 * up);
+    tip += curl[i + 1]! * (r + .003 * up);
+    ears += ear[i + 1]! * (q.face - here.face);
+  });
   const b = p.behind;
   const own = b ? { ...p, tail: p.tail - b[0], tailBend: (p.tailBend ?? 0) - b[1], tailTip: (p.tailTip ?? 0) - b[2], ears: p.ears - b[3] } : p;
   return loosen(own, -ACT.tail * k * tail, -ACT.tail * ACT.flex * k * bend, -ACT.tail * ACT.tip * k * tip, ACT.ears * k * ears);

@@ -101,15 +101,14 @@ export default class Gestures extends Scene {
   }
 
   // Tails and ears follow through. Rehearse what will be drawn.
-  acts = (t: number) =>
-    N.perform(t, (t) => ({
-      extend: this.extend(t),
-      wave: this.wave(t),
-      point: this.point(t),
-      press: this.press(t),
-      carry: this.carry(t),
-      fold: this.fold(t),
-    }));
+  acts = N.perform((t: number) => ({
+    extend: this.extend(t),
+    wave: this.wave(t),
+    point: this.point(t),
+    press: this.press(t),
+    carry: this.carry(t),
+    fold: this.fold(t),
+  }));
 
   support = new N.Solid([245, -332], [311, 0]);
 

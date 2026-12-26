@@ -1539,14 +1539,28 @@ for(const gear of [{}, {suit:true,hat:true},{backpack:true,vest:true,glasses:tru
   const lean = (t: number) => .2 * smootherstep(0, .4, t), act = (t: number) => ({ ...POSE.stand, lean: lean(t), reachN: [60, -120] as [number, number] });
   close(drag(9, lean), .2, 1e-12); close(drag(-3, lean), 0, 1e-12);
   assert.ok(drag(.2, lean) < lean(.2) - .04 && Math.max(...Array.from({ length: 90 }, (_, i) => drag(.4 + i / 60, lean))) > .206);
-  const rest = perform(9, act);
+  const acted = perform(act), rest = acted(9);
   for (const key of ['tail', 'ears'] as const) close(rest[key], POSE.stand[key], 1e-12);
-  const mid = perform(.24, act);
+  const mid = acted(.24);
   assert.ok(mid.tail > .03 && mid.tailBend! > mid.tail && mid.tailTip! > mid.tail && mid.ears < -.02);
   assert.deepEqual([mid.reachN, mid.lean, mid.armN], [act(.24).reachN, act(.24).lean, act(.24).armN]);
+  // It remembers the act. The same frame comes back after a seek, and playing on asks for it twice a frame.
+  {
+    let asked = 0;
+    const scene = () => perform((t: number) => (asked++, { near: act(t), held: { pose: act(t - .5), prop: 'card' }, light: t })), play = scene();
+    for (let i = 0; i <= 120; i++) play(i / 60);
+    asked = 0;
+    const on = Array.from({ length: 60 }, (_, i) => play((121 + i) / 60));
+    assert.equal(asked, 120);
+    assert.deepEqual(on[7], scene()(128 / 60));
+    const back = play(.75);
+    assert.deepEqual([back, back.near, back.held.prop, back.light], [scene()(.75), acted(.75), 'card', .75]);
+    close(back.held.pose.tail, acted(.25).tail, 1e-12);
+    assert.equal(perform(act, 0)(.24).tail, POSE.stand.tail);
+  }
   // poseKeys follows its own keys through. perform replaces that part.
   const keys = (t: number) => poseKeys(t, [[0, POSE.stand], [.8, withPose(POSE.stand, { lean: .2 })]], .5);
-  close(perform(.9, keys).tail, perform(.9, t => { const q = keys(t); return { ...q, tail: q.tail - (q.behind?.[0] ?? 0), behind: undefined }; }).tail, 1e-12);
+  close(perform(keys)(.9).tail, perform(t => { const q = keys(t); return { ...q, tail: q.tail - (q.behind?.[0] ?? 0), behind: undefined }; })(.9).tail, 1e-12);
   assert.equal(alive(POSE.stand, 2, 3, 0), POSE.stand);
 }
 console.log('Nutlight turn, reach, gait and light checks passed');

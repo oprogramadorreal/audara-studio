@@ -103,12 +103,26 @@ export function springPull(freq: number, damping: number, lag = 0): Float64Array
   }
   return w;
 }
-/** The last second and a half of a track, newest first, for springPull(). It asks for the present last: a track that
- * moves something as it is read leaves it where it is now. */
-export function lookBack<T>(t: number, at: (time: number) => T): T[] {
-  const past = new Array<T>(LOOKS);
-  for (let i = LOOKS; i--; ) past[i] = at(t - i * LOOK);
-  return past;
+/** Looks are kept by their time in 48,000ths of a second, which has a whole number for the frames of any usual rate. */
+const TICKS = 48000;
+/**
+ * The last second and a half of the track `at`, newest first and without the present, for springPull():
+ * `lookBack(at)(t)`. A look is five frames of sixty before the next, so all but the newest were already made for an
+ * earlier frame. It keeps them: `at` has to be a function of its time and nothing else.
+ */
+export function lookBack<T>(at: (time: number) => T): (t: number) => T[] {
+  const seen = new Map<number, T>(), step = LOOK * TICKS;
+  return (t) => {
+    const now = Math.round(t * TICKS), past: T[] = [];
+    for (let i = 1; i < LOOKS; i++) {
+      const tick = now - i * step;
+      let q = seen.get(tick);
+      if (q === undefined) seen.set(tick, (q = at(tick / TICKS)));
+      past.push(q);
+    }
+    if (seen.size > 4096) for (const tick of seen.keys()) if (tick > now || tick < now - LOOKS * step) seen.delete(tick);
+    return past;
+  };
 }
 /**
  * Where something loose has got to behind the thing that moves it: a damped spring pulled along by the smooth track

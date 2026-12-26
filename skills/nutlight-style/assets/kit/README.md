@@ -37,7 +37,9 @@ import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
 import * as N from '../../../src/nutlight';
 
-const R = N.rig('hub'), at: N.Pt = [294, 417];
+const R = N.rig('hub'), at: N.Pt = [294, 417], foot: N.Pt = [990, 941];
+const stance: N.SqDrawOpts = { view: 'front', face: -1, scale: 1.62 };
+const opening = (t: number) => N.smootherstep(1.1, 1.95, t);
 export default class Stack extends Scene {
   override handlesTransition = true;
   st = new N.Stage(this.ctx, R);              // first, so it owns the art below
@@ -55,11 +57,19 @@ export default class Stack extends Scene {
     N.paintNotebook(c, R, 465, { back: true, slant: -.31 });
     c.translate(56, 57); N.paintBooks(c, R, 234);
   });
+  // The act as a function of time. The tail and the ears follow it through.
+  act = N.perform((t: number) => {
+    const look = N.window01(t, .27, 3.37, .44, .57), point = N.window01(t, .65, 3, .53, .51);
+    const mark = this.tower.point(1, ...at, 1, opening(t));
+    const turn = { ...N.POSE.stand, turn: look, head: -.12 * look };
+    const p = N.alive(N.express(turn, 'eager', opening(t) * look), t, 3, 1, [.57, 3.13]);
+    return this.pip.indicate(...foot, ...mark, stance, this.pip.watch(...foot, ...mark, stance, p, look), point, { stretch: 1.32 });
+  });
 
   override dispose() { this.st.dispose(); }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st, t = f.lt;
-    const x = 990, y = 941, opening = (t: number) => N.smootherstep(1.1, 1.95, t), open = opening(t);
+    const [x, y] = foot, open = opening(t);
     st.cam = N.camKeys(t, [[0, N.cam()], [1.8, N.cam(838, 536, 1.13)], [4, N.cam(946, 543, 1.05)]]);
     st.begin(out);
     this.hall.draw(st, t);
@@ -68,16 +78,7 @@ export default class Stack extends Scene {
     st.glow(at[0], at[1] - 262, 387, R.c.warmLight, { alpha: .08 + .13 * open });
     st.sprite(this.dais, 998, y + 10);
     st.glow(774, y, 743, R.c.windowWarm, { ry: 149, alpha: .42 });
-    const opts: N.SqDrawOpts = { view: 'front', face: -1, scale: 1.62, sources: [light] };
-    // The act as a function of time. The tail and the ears follow it through.
-    const pose = N.perform(t, t => {
-      const look = N.window01(t, .27, 3.37, .44, .57), point = N.window01(t, .65, 3, .53, .51);
-      const mark = this.tower.point(1, ...at, 1, opening(t));
-      const turn = { ...N.POSE.stand, turn: look, head: -.12 * look };
-      const p = N.alive(N.express(turn, 'eager', opening(t) * look), t, 3, 1, [.57, 3.13]);
-      return this.pip.indicate(x, y, ...mark, opts, this.pip.watch(x, y, ...mark, opts, p, look), point, { stretch: 1.32 });
-    });
-    this.pip.draw(st, x, y, pose, opts);
+    this.pip.draw(st, x, y, this.act(t), { ...stance, sources: [light] });
     st.reflect(x, y, 799, 83, { blur: 2, alpha: .54 });
     st.sprite(this.desk, 116, 964, { depth: .8, blur: 1.1 });
     st.sprite(this.edge, 1814, 972, { depth: .77, blur: .9 });
@@ -282,27 +283,29 @@ c.restore()
 
 ### Follow-through
 
-Give an act as a function of time and draw what `perform` returns. The tail comes along behind the body,
-its root first, then the plume and the curl, and the ears come behind the head. A start drags them. A stop
-lets them run on and settle.
+Give `perform` an act as a function of time and draw what it returns for each frame. The tail comes along
+behind the body, its root first, then the plume and the curl, and the ears come behind the head. A start drags
+them. A stop lets them run on and settle.
 
 ```ts
-const act = (t: number) => {
+// a field of the scene
+act = N.perform((t: number) => {
   const p = N.alive(N.poseKeys(t, keys), t, 3)
   return pip.indicate(x, y, ...mark(t), o, pip.watch(x, y, ...mark(t), o, p, look(t)), point(t))
-}
-pip.draw(st, x, y, N.perform(t, act), o)
+})
+// in render
+pip.draw(st, x, y, this.act(t), o)
 ```
 
 - It reads the last second and a half of the act, so a seek gives the same frame. Only the tail and the
   ears change. Every paw and foot stays where the act put it.
-- Take all the pose depends on from the `t` the act receives: the mark, the weights, the walker's own `x`.
-  A value from outside is the same at every look back, so the tail can't answer it.
+- Make it once. It remembers where the act was, so a frame asks for the act twice, however far back it looks.
+  Take all the pose depends on from the `t` the act receives: the mark, the weights, the walker's own `x`.
+  With a value from outside the tail can't answer it, and a seek could bring back another frame.
 - An act can return everything a frame needs, such as `{ near, small, signal }` or what `grasp` returns. Each
   pose in it gets its follow-through and the rest comes back as it is at `t`. The act is asked for `t` last, so
   it may also move a card or a lever.
-- It costs about a quarter of a millisecond for one squirrel that looks and points. A third argument scales
-  the follow-through and 0 leaves the pose alone. Rehearse the same `perform` you draw.
+- A second argument scales the follow-through and 0 leaves the pose alone. Rehearse the same act you draw.
 - Anything else that hangs or trails takes `drag(t, at, { freq, damping, lag })`, where it has got to behind the
   smooth track `at`. `rot: k * (N.drag(t, at) - at(t))` swings a lamp, a strap or an antenna.
 

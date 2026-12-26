@@ -439,11 +439,13 @@ function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree:
   };
   const body = (v: number) => mixs(mixs(base, deep, 0.5 * (1 - v)), air, 0.5 * v * v), warm = (tone: string, lit: string, k: number) => vivid(mixs(tone, lit, k), 1 + 0.6 * k);
   type Growth = { x: number; y: number; v: number; fir: number; seed: number; rock?: Outcrop };
-  const seed = () => Math.floor(rnd() * 2 ** 31), all: Growth[] = [], cell = tree * 0.3;
-  // Row behind row, from the crest down to the foot. The first one stands low, under the firs.
+  const seed = () => Math.floor(rnd() * 2 ** 31), all: Growth[] = [];
+  // Row behind row, from the crest down to the foot. The first one stands low, under the firs. Trees of a few units are
+  // far ones: shoulder to shoulder they'd be tens of thousands, a second's painting for a texture, so they stand looser.
+  const loose = clamp(14 / tree, 1, 2.2), cell = tree * 0.3 * loose;
   const rows = Math.min(400, Math.ceil((h - Math.min(...path.map((p) => p[1]))) / cell) + 1);
   for (let j = 0; j < rows; j++)
-    for (let x = -tree * 0.3 * rnd(); x < w + tree * 0.2; x += tree * (0.18 + 0.32 * rnd())) {
+    for (let x = -tree * 0.3 * rnd(); x < w + tree * 0.2; x += tree * loose * (0.18 + 0.32 * rnd())) {
       const crest = top(x), y = crest + tree * 0.3 + j * cell + cell * 0.9 * rnd(), keep = rnd(), fir = j > 0 && rnd() < 0.06 ? tree * (0.5 + 0.6 * rnd()) : 0, own = seed();
       if (y > h + tree * 0.24 || crest > h - 1) continue;
       // Fewer on the dark side, where they would hardly show. Any that could reach the skyline, on a slope too, stay.
