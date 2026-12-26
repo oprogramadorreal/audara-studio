@@ -3106,6 +3106,7 @@ the loose parts follow", "A setting moves without being asked", "Painted in the 
   head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through,
   and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in three quarters
   and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view, still or walking.
+  Turned, the belly passes in front of the far haunch as in 02, at any lean.
 - The settings, redrawn from 03–08: open country in `nature.ts`, `peaks.ts` and `shrubs.ts`, city towers in
   `towers.ts` and the waterfront in `vista.ts`, the computing hall in `hall.ts`, the Moon base and its rover, planets
   with weather and a globe with the Earth's coastlines in `earth.ts`, nebulas and the data road. `paintTower` and

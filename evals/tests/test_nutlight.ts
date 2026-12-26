@@ -2906,7 +2906,7 @@ if (project) {
         assert.ok(leg?bottom<-.95:Math.abs(bottom)<1e-5,part.name+' on slope: '+bottom);
       }
     }
-    const wall=new Solid([face*115-3,-126],[face*115+3,-109]);
+    const wall=new Solid([face*110-3,-126],[face*110+3,-109]);
     assert.ok(wall.crossings(parts).includes('body'));
     // Move a partly extended arm over its reach limit at a constant
     // speed. A hard stop makes the elbow kick on the way back.

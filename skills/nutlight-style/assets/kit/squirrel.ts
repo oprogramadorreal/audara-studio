@@ -3176,7 +3176,9 @@ const FRONT_R: Pt[] = [[33, -244], [62, -224], [76, -196], [87, -170], [99, -146
 const BREAST_R: Pt[] = FRONT_R.map(([x,y]) => [x - 22 * smootherstep(-194,-138,y) * (1-smootherstep(-104,-20,y)),y]);
 /** The same breast at three-quarter (02, 07, 08), one x for each height in FRONT_R. The belly rounds forward. On our
  * side the back runs from the nape over the flank into the rump, one mass of fur with the haunch in front of it. */
-const TURN_FAR = [31, 55, 67, 75, 84, 95, 103, 107, 108, 103, 92, 77, 59, 41];
+const TURN_FAR = [31, 55, 67, 75, 84, 93, 98, 98, 94, 83, 67, 50, 36, 24];
+/** ...and on a step, when the far haunch swings clear and no longer closes the space beside it. */
+const STEP_FAR = [31, 55, 67, 75, 84, 95, 103, 107, 108, 103, 92, 77, 59, 41];
 const TURN_NEAR = [36, 69, 88, 101, 113, 124, 133, 139, 141, 137, 126, 106, 82, 55];
 function frontPoints(walk: number, tuck: number, turn = 0): Pt[] {
   // At rest the two haunches fill the pear. On a step they travel
@@ -3184,20 +3186,20 @@ function frontPoints(walk: number, tuck: number, turn = 0): Pt[] {
   const side = (to: number[]) => FRONT_R.map(([x, y], i): Pt => [
     lerp(lerp(x, BREAST_R[i]![0], tuck), to[i]!, turn) * (1 - .31 * walk * smootherstep(-159,-48,y)), y,
   ]);
-  const far = side(TURN_FAR), near = side(TURN_NEAR);
+  const far = side(TURN_FAR.map((x, i) => lerp(x, STEP_FAR[i]!, walk))), near = side(TURN_NEAR);
   return [[-3 * turn, -247], ...far, [0, 11 - 6 * walk], ...near.map(([x, y]) => [-x, y] as Pt).reverse()];
 }
 // The lower tangents of the two breast drawings blend linearly.
 const SEAT_FRONT = smoothOutline(frontPoints(0, 0)), SEAT_TUCK = smoothOutline(frontPoints(0, 1)),
   SEAT_TURN = smoothOutline(frontPoints(0, 0, 1));
-function frontShape(slim: number, walk = 0, tuck = 0, turn = 0): Path2D {
-  return smooth(slimX(frontPoints(walk, tuck, turn), slim));
+function frontShape(slim: number, walk = 0, tuck = 0, turn = 0, bend: Bend = still): Path2D {
+  return smooth(slimX(frontPoints(walk, tuck, turn), slim).map(bend));
 }
 const RUFF_NEAR = [35, 33.4, 32.6, 32.3, 32.2, 31.6, 31.4, 33, 37, 44, 53, 56, 49, 41, 36];
 /** The ruff's hair tips over each shoulder (reference 02): where each leaves the edge, its length down it, and how far
  * its point stands out and hangs. Uneven, the longest in the middle. */
 const RUFF_TIPS = { near: [[-209, 9, 4.2, 3], [-196, 13, 8.2, 5], [-178, 10, 5, 4]], far: [[-206, 11, 6.4, 4], [-190, 12, 8, 6], [-173, 8, 4, 3]] } as const;
-function frontCream(slim: number, quarter: number, vest = false) {
+function frontCream(slim: number, quarter: number, vest = false, bend: Bend = still) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
   const edge: Pt[] = [
@@ -3215,7 +3217,7 @@ function frontCream(slim: number, quarter: number, vest = false) {
     return [(x + q * quarter + top) * vested(y), y];
   });
   const near = edge.map(([x, y], i): Pt => [-lerp(x, RUFF_NEAR[i]! + 29, quarter) * vested(y), y]);
-  const cream = smooth(slimX([...far, ...[...near].reverse()], slim), true, .5);
+  const cream = smooth(slimX([...far, ...[...near].reverse()], slim).map(bend), true, .5);
   if (quarter < .05 || vest) return cream;
   // (each tip a leaf: over its back in one curve to the point, and hollow underneath; wound as the outline is)
   const at = (side: Pt[], y: number) => {
@@ -3225,10 +3227,11 @@ function frontCream(slim: number, quarter: number, vest = false) {
   for (const [side, tips, out] of [[far, RUFF_TIPS.far, 1], [near, RUFF_TIPS.near, -1]] as const)
     for (const [y, len, reach, hang] of tips) {
       const k = quarter * out * reach, x = at(side, y) - 3 * out, u = at(side, y + len) - 3 * out, px = at(side, y + len) + k, py = y + len + hang;
-      const over: Pt = [at(side, y + .5 * len) + .72 * k, y + .55 * len], under: Pt = [at(side, y + len) + .3 * k, y + .84 * len];
-      cream.moveTo(x, y);
-      if (out > 0) { cream.quadraticCurveTo(...over, px, py); cream.quadraticCurveTo(...under, u, y + len); }
-      else { cream.lineTo(u, y + len); cream.quadraticCurveTo(...under, px, py); cream.quadraticCurveTo(...over, x, y); }
+      const over = bend([at(side, y + .5 * len) + .72 * k, y + .55 * len]), under = bend([at(side, y + len) + .3 * k, y + .84 * len]);
+      const from = bend([x, y]), tip = bend([px, py]), foot = bend([u, y + len]);
+      cream.moveTo(...from);
+      if (out > 0) { cream.quadraticCurveTo(...over, ...tip); cream.quadraticCurveTo(...under, ...foot); }
+      else { cream.lineTo(...foot); cream.quadraticCurveTo(...under, ...tip); cream.quadraticCurveTo(...over, ...from); }
       cream.closePath();
     }
   return cream;
@@ -3239,7 +3242,10 @@ function frontCream(slim: number, quarter: number, vest = false) {
 const SLOPES = [3.73, 1.73, 1, .67, .414, .199, 0, -.199, -.414, -.67, -1, -1.73, -3.73];
 const NORMALS = SLOPES.map(x => Math.hypot(1, x));
 const ELBOW = new Float64Array(SLOPES.length);
-type Chest = { root: Pt; lean: number; sy: number; quarter: number };
+/** Where a point of the straight torso goes once the spine bends. */
+type Bend = (q: Pt) => Pt;
+const still: Bend = (q) => q;
+type Chest = { root: Pt; lean: number; sy: number; quarter: number; bend?: Bend };
 
 // Slide the edge of the cream or vest under the forearm, leaving
 // room for the palm over an object. In torso coordinates the bib is
@@ -3283,6 +3289,7 @@ function shoulderShift(
 // The bib overlaps the inside of a resting shoulder. A rectangular
 // cut at its foot left a step and a second line above the knuckles.
 // Use the same curve to cut the arm away and to finish its rim.
+const OVERLAP = 1.8;
 function revealChest(
   c: C2, f: FurPalette, slim: number, vest: boolean, R: Chest,
   A: ArmSolved, K: Knot[], joint: number, out: number
@@ -3298,11 +3305,15 @@ function revealChest(
   c.translate(...R.root);
   c.rotate(R.lean);
   c.scale(1, R.sy);
-  c.clip(frontShape(slim, 0, 0, vest ? 0 : R.quarter));
-  const centre = R.quarter * (vest ? 23 : 29) * slim;
-  c.translate(centre + out * shift, 0);
+  // The torso curves with the spine, and the cut follows it. Along the far contour the arm keeps a hair over the body.
+  // Two soft edges that only met there let the set through between them.
+  const body = frontShape(slim, 0, 0, vest ? 0 : R.quarter, R.bend);
+  c.clip(body); c.translate(-OVERLAP, 0); c.clip(body); c.translate(OVERLAP, 0);
+  const centre = R.quarter * (vest ? 23 : 29) * slim, dx = centre + out * shift;
+  c.translate(dx, 0);
   c.fillStyle = '#000';
-  const mask = vest ? vestPanels(slim) : frontCream(slim, R.quarter);
+  const curve: Bend | undefined = R.bend && ((q) => { const [x, y] = R.bend!([q[0] + dx, q[1]]); return [x - dx, y]; });
+  const mask = vest ? vestPanels(slim, curve) : frontCream(slim, R.quarter, false, curve);
   if (edge) {
     // The forearm reveals more of the shoulder as it lowers.
     const top = edge[edge.length >> 1]! / R.sy;
@@ -3805,8 +3816,15 @@ const THIGH_FRONT_HIP: Pt = [78, -46];
 const haunchX = (far: boolean, q: number) => far ? -(1.152 + q * .145) : 1.152 - .177 * q;
 const haunchShift = (far: boolean, q: number, slim: number) => (far ? 3.8 : 10) * slim * q;
 const FAR_TURN = .32;
+/** The haunch across the body goes behind the belly as the body turns (02), and where the two meet depends on the lean.
+ * So a copy eases in behind the belly while the one in front still hides it. At FAR_SET of the way round the one in
+ * front has its final form, the copy's: from there only its edge moves, out over the copy. */
+const FAR_SET = .6;
+const farSet = (turn: number) => Math.min(1, turn / FAR_SET);
+const farSlide = (turn: number) => 45 * (Math.max(0, turn - FAR_SET) / (1 - FAR_SET)) ** 1.5;
 const toeX = (far: boolean, q: number) => far ? -(1 - .025 * q) : 1 + .125 * q;
-function thighOutline(p: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, turn: number) {
+/** Its last two curves are the side toward the belly: `lap` carries them in behind it, `open` leaves them out. */
+function thighOutline(p: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, turn: number, lap = 0, open = false) {
   const away = Math.max(0, turn),
     roll = Math.max(0, -turn);
   const x = 85 + 1.5 * away + 2 * roll,
@@ -3814,35 +3832,47 @@ function thighOutline(p: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, turn: number)
   p.moveTo(x, y);
   p.bezierCurveTo(110 - 4 * roll - 2 * away, y, 130, -95, 130, -62);
   p.bezierCurveTo(130, -18, 108, 3, 84 - 55 * away, 3 - 5 * away);
+  if (open) return;
   // At the far heel the same line turns under the belly.
   // On our side the rounded knee rolls in front of it.
   p.bezierCurveTo(
     48 - 26 * away + 16 * roll,
     3 - 6 * away,
-    49 - 7 * away + 8 * roll,
+    49 - 7 * away + 8 * roll - 16 * lap,
     -14 - away,
-    53 + 3 * away - 2 * roll,
+    53 + 3 * away - 2 * roll - 22 * lap,
     -25
   );
-  p.bezierCurveTo(76 + 18 * away - 42 * roll, -61 + 5 * away - 3 * roll, 60 + 25 * away - 3 * roll, y, x, y);
+  p.bezierCurveTo(76 + 18 * away - 42 * roll - 58 * lap, -61 + 5 * away - 3 * roll, 60 + 25 * away - 3 * roll - 40 * lap, y, x, y);
+}
+/** What the haunch in front keeps once that side has moved out by `slide`. */
+function pastBelly(slide: number) {
+  const p = new Path2D(), s = slide;
+  p.moveTo(29 + s, -2);
+  p.bezierCurveTo(22 + s, -3, 42 + s, -15, 56 + s, -25);
+  p.bezierCurveTo(94 + s, -56, 85 + s, -110, 86.5 + s, -110);
+  p.lineTo(86.5 + s, -200); p.lineTo(400, -200); p.lineTo(400, 100); p.lineTo(29 + s, 100);
+  p.closePath();
+  return p;
 }
 
-function frontThigh(slim: number, c: C2, turn: number, paint: (shape: Path2D) => void) {
+function frontThigh(slim: number, c: C2, turn: number, paint: (shape: Path2D) => void, lap = 0) {
   c.save();
   c.translate(-THIGH_FRONT_HIP[0] * slim, -THIGH_FRONT_HIP[1]);
   c.scale(slim, 1);
   const p = new Path2D();
-  thighOutline(p, turn);
+  thighOutline(p, turn, lap);
   p.closePath();
   paint(p);
   c.restore();
 }
-function paintThighFront(c: C2, f: FurPalette, slim: number, turn = 0) {
+function paintThighFront(c: C2, f: FurPalette, slim: number, turn = 0, lap = 0, slide = 0) {
   const T = ramp(f),
     away = Math.max(0, turn),
     roll = Math.max(0, -turn);
   frontThigh(slim, c, turn, (shape) => {
     c.clip(shape);
+    if (slide) c.clip(pastBelly(slide));
     gradL(c, 83 - 18 * roll, -122, 94 + 12 * roll, -1, [
       [0, mixs(T.mid, T.lit, 0.12 + 0.44 * roll)],
       [0.28, mixs(T.mid, T.plane, 0.45 * (1 - roll))],
@@ -3904,14 +3934,18 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, turn = 0) {
       crescent(c, outside(shape), css(T.rim, 0.42 * roll), 1.4, 1.9);
     }
     const ink = digitTone(f);
-    const inner = c.createLinearGradient(0, -112, 0, -23);
-    inner.addColorStop(0, css(ink, .12 + .146 * roll));
-    inner.addColorStop(0.46, css(ink, 0.14 + 0.34 * away + 0.22 * roll));
-    inner.addColorStop(1, css(ink, 0.16 + 0.51 * away + 0.57 * roll));
-    c.strokeStyle = inner;
+    // The line on the belly's side goes as that side turns out of sight.
+    const line = (path: Path2D, k: number) => {
+      const g = c.createLinearGradient(0, -112, 0, -23);
+      g.addColorStop(0, css(ink, k * (.12 + .146 * roll)));
+      g.addColorStop(0.46, css(ink, k * (0.14 + 0.34 * away + 0.22 * roll)));
+      g.addColorStop(1, css(ink, k * (0.16 + 0.51 * away + 0.57 * roll)));
+      c.strokeStyle = g; c.stroke(path);
+    };
     c.lineWidth = 1.2 + .98 * Math.abs(turn);
-    c.stroke(shape);
-  });
+    if (away < 1) line(shape, 1 - away);
+    if (away) { const open = new Path2D(); thighOutline(open, turn, lap, true); line(open, away); }
+  }, lap);
 }
 /** The same haunch from behind: a round of the back's own fur, the light along its outside, a fold where it leaves the
  * rump and the shade where it sits on the heel. */
@@ -4500,12 +4534,12 @@ function paintVest(c: C2, slim: number, back: boolean) {
   if (back) { c.save(); c.translate(0, -175); c.rotate(0.6); c.fillRect(-120, -6, 240, 12); c.rotate(-1.2); c.fillRect(-120, -6, 240, 12); c.restore(); }
   c.restore();
 }
-function vestPanels(slim: number) {
+function vestPanels(slim: number, bend: Bend = still) {
   return smooth(slimX([
     [-59,-223], [-30,-228], [0,-166], [30,-228], [59,-223],
     [44,-206], [48,-177], [83,-143], [132,-66],
     [-139,-66], [-83,-143], [-48,-177], [-44,-206],
-  ], slim), true, .22);
+  ], slim).map(bend), true, .22);
 }
 /** The hi-vis vest from the front: two panels over the chest with a V between them, the reflective stripes. */
 function paintVestFront(c: C2, slim: number, turn = 0) {
@@ -4821,8 +4855,9 @@ function packRear(c: C2) {
 }
 
 /** The backpack from the front: each strap curves under its arm. */
-function paintStrapsFront(c: C2, slim: number, turn = 0) {
-  c.save(); c.clip(frontShape(slim));
+function paintStrapsFront(c: C2, slim: number, turn = 0, bare = false) {
+  // Over bare fur they end at its contour, over a jacket at the jacket's.
+  c.save(); c.clip(bare ? frontShape(slim, 0, 1 - turn, turn) : frontShape(slim));
   c.translate(19 * turn * slim, 0);
   c.scale(slim, 1);
   packStrap(c, new Path2D('M-61 -245 C-20 -220 -18 -122 -69 -106 Q-100 -95 -146 -98 M61 -245 C20 -220 18 -122 69 -106 Q100 -95 146 -98'));
@@ -5474,7 +5509,7 @@ export interface Reach {
 interface Parts {
   earN: Art; earF: Art; earShade?: Art; tuft?: Art; body: Art; back: Art; lap: Art; thigh: Art; foot: Art; ankle: Art;
   upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art;
-  front: Art; quarter: Art; thighFront: Art; footFront: Art;
+  front: Art; quarter: Art; thighFront: Art; thighFar: Art; footFront: Art;
   vest?: Art; vestBack?: Art; vestFront?: Art; backpack?: Art; straps?: Art;
   suit?: Art; suitBack?: Art; suitFront?: Art; suitThigh?: Art; suitThighFront?: Art;
 }
@@ -5695,6 +5730,7 @@ export class Squirrel {
       ['front', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 0, 0, g.vest), 0.45],
       ['thigh', TW, 156, TX, 78, (c) => paintThigh(c, f, slim)],
       ['thighFront', 2 * FXT, 153, FXT, 80, (c) => paintThighFront(c, f, slim)],
+      ['thighFar', Math.ceil(103 * slim) + 4, 114, Math.ceil(51 * slim) + 2, 66, (c) => paintThighFront(c, f, slim, 1, 1)],
       ['earN', 90, 136, 45, 126, (c) => paintEar(c, f, false), 0.55],
       ['earShade', 60, 113, 35, 100, (c) => paintEarShade(c, f), 0],
       ['earF', 90, 136, 45, 126, (c) => paintEar(c, f, true), 0.3],
@@ -5716,7 +5752,7 @@ export class Squirrel {
     ];
     if (spec.tuft) L.push(['tuft', 48, 66, 24, 58, (c) => paintTuft(c, f), 0.4]);
     if (g.vest) { L.push(['vest', BW, 262, BX, 250, (c) => paintVest(c, slim, false)], ['vestBack', KW, 280, KX, 262, (c) => paintVest(c, slim, true)], ['vestFront', FW, 262, FX, 250, (c) => paintVestFront(c, slim)]); }
-    if (g.backpack) L.push(['backpack', 110, 170, 140, 222, (c) => paintBackpack(c), 0.3], ['straps', FW, 262, FX, 250, (c) => paintStrapsFront(c, slim)]);
+    if (g.backpack) L.push(['backpack', 110, 170, 140, 222, (c) => paintBackpack(c), 0.3], ['straps', FW, 262, FX, 250, (c) => paintStrapsFront(c, slim, 0, !g.vest && !g.suit)]);
     if (g.suit) {
       L.push(
         ['suit', BW, 262, BX, 250, (c) => paintSuitBody(c, slim, false), 0.45],
@@ -5743,7 +5779,7 @@ export class Squirrel {
     // Sample a held pose and its first movement at the same texel centres.
     // A shelf can start a fraction of a pixel away from the origin of redraw()
     // and has a different mip chain. Bake those endpoints on their own.
-    const separate = new Set(['tail', 'front', 'quarter', 'vestFront', 'suitFront', 'straps', 'footFront', 'paw', 'pawPoint']);
+    const separate = new Set(['tail', 'front', 'quarter', 'vestFront', 'suitFront', 'straps', 'thighFar', 'footFront', 'paw', 'pawPoint']);
     const shelves = L.filter(([name]) => !separate.has(name));
     // A high row containing only the tail wastes space beside it.
     // Measure the short list of parts at setup, before allocating any
@@ -5765,7 +5801,8 @@ export class Squirrel {
       if (separate.has(key)) {
         const make = () => bake(w, h, draw, { anchor, res: this.res, rim, live: true });
         // A tail in motion is painted live. Only one held quite still needs this copy.
-        if (key === 'tail' || (key === 'quarter' && (g.vest || g.suit)) || (key === 'front' && g.suit)) hidden[key] = make;
+        // The haunch that goes behind the belly waits for a body that turns.
+        if (key === 'tail' || key === 'thighFar' || (key === 'quarter' && (g.vest || g.suit)) || (key === 'front' && g.suit)) hidden[key] = make;
         else arts[key] = make();
       } else arts[key] = A.add(w, h, draw, { anchor, pad: PAD, rim });
     }
@@ -5774,7 +5811,7 @@ export class Squirrel {
       earN: arts.earN!, earF: arts.earF!, earShade: opt('earShade'), tuft: opt('tuft'),
       body: arts.body!, back: arts.back!, lap: arts.lap!, thigh: arts.thigh!, foot: arts.foot!, ankle: arts.ankle!,
       upper: arts.upper!, fore: arts.fore!, paw: arts.paw!, pawPoint: arts.pawPoint!, tail: arts.tail!,
-      front: arts.front!, quarter: arts.quarter!, thighFront: arts.thighFront!, footFront: arts.footFront!,
+      front: arts.front!, quarter: arts.quarter!, thighFront: arts.thighFront!, thighFar: arts.thighFar!, footFront: arts.footFront!,
       vest: opt('vest'), vestBack: opt('vestBack'), vestFront: opt('vestFront'),
       backpack: opt('backpack'), straps: opt('straps'),
       suit: opt('suit'), suitBack: opt('suitBack'), suitFront: opt('suitFront'),
@@ -5841,6 +5878,11 @@ export class Squirrel {
       const a = onBody([0, -210]), b = onBody([0, -160]);
       chest.lean = Math.atan2(a[0] - b[0], b[1] - a[1]);
       chest.root = addP(a, rotP([0, 210 * sy], chest.lean));
+      const c = Math.cos(chest.lean), s = Math.sin(chest.lean), ox = rootT[0] - chest.root[0], oy = rootT[1] - chest.root[1];
+      chest.bend = (q) => {
+        const r = spine.point(q), dx = r[0] + ox, dy = r[1] + oy;
+        return [c * dx + s * dy, (c * dy - s * dx) / sy];
+      };
     }
     // (the hips and the tail's root: where they are at any length of the torso)
     const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : hipRoll));
@@ -6812,7 +6854,7 @@ export class Squirrel {
         const q = R.quarter, { pivot, sx, sy } = this.frontHaunch(leg, far, q, p);
         const turn = this.spec.gear?.suit ? 0 : (far ? -1 : 1) * q * (1 - .8 * gait);
         const thigh: Pt[] = [];
-        thighOutline(traceInto(thigh, 9), turn);
+        thighOutline(traceInto(thigh, 9), turn > 0 && view === 'front' ? farSet(turn) : turn);
         thigh.pop();
         guide('leg', thigh.map(([u,v])=>[(u-THIGH_FRONT_HIP[0])*this.slim,v-THIGH_FRONT_HIP[1]]), pivot, leg.footA, sx, sy);
         const show = Math.max(smoothstep(17,29,p.lift),p.frontSoles ? (p.frontSolesWeight ?? 1) : 0);
@@ -6967,13 +7009,14 @@ export class Squirrel {
     if (turn && !away) {
       add('suit', P.suitFront, c => paintSuitFront(c, this.slim, turn));
       add('vest', P.vestFront, c => paintVestFront(c, this.slim, turn));
-      add('straps', P.straps, c => paintStrapsFront(c, this.slim, turn));
+      add('straps', P.straps, c => paintStrapsFront(c, this.slim, turn, !g?.vest && !g?.suit));
     }
     if ((turn || away) && !noLegs) {
       if ((turn || away) && P.thighFront && P.footFront && !g?.suit) {
         const angle = turn * (1 - .8 * stride), thigh = away ? paintThighRear : paintThighFront;
         add('inner', P.thighFront, c => thigh(c, fur, this.slim, -angle));
-        add('outer', P.thighFront, c => thigh(c, fur, this.slim, angle), true);
+        add('outer', P.thighFront, c => away ? paintThighRear(c, fur, this.slim, angle)
+          : paintThighFront(c, fur, this.slim, farSet(angle), angle > FAR_SET ? 1 : 0, farSlide(angle)), true);
       }
       const heel = g?.suit ? 0 : turn * (1 - stride);
       add('far', P.footFront, c => paintFootFront(c, fur, -FAR_TURN * turn, g?.suit, 0, away));
@@ -7431,27 +7474,27 @@ export class Squirrel {
         }
       };
       if (away) arms();
+      const haunch = (L: typeof R.legN, thigh: Art | undefined, alpha = 1) => {
+        if (!thigh || !alpha) return;
+        const other = L === R.legF, { pivot, sx, sy } = this.frontHaunch(L, other, R.quarter, p);
+        put(thigh, pivot, L.footA, { sx, sy, alpha, srcRim: g.suit ? .28 : undefined });
+        for (const shade of [farCast, nearCast]) {
+          if (!shade) continue;
+          const skirt = other === (shade === farCast) ? shade.skirt : undefined;
+          castOn(thigh, pivot, L.footA, sx, sy, shade.circles, mul(g.suit ? ARM_CAST.gear : armCastTint(this.spec.fur).knee), shade.alpha * alpha, 0, 0, skirt);
+        }
+      };
+      const passing = away || g.suit || o.noLegs ? 0 : turn * (1 - .8 * stride);
+      if (P2.thighFront) haunch(R.legN, P2.thighFar, smoothstep(.2, .5, passing));
       const layers = [torso, vest, straps];
       for (const a of layers) put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
       armCast(layers, farCast);
       armCast(layers, nearCast);
       if (!o.noLegs) {
         const stock = g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront;
-        const inner = page?.inner ?? stock, outer = page?.outer ?? stock;
         const otherFoot = page?.far ?? P2.footFront, feet = page?.near ?? P2.footFront;
-        for (const L of [R.legF, R.legN]) {
-          const other = L === R.legF;
-          const { pivot, sx, sy } = this.frontHaunch(L, other, R.quarter, p);
-          const thigh = other ? inner : outer;
-          put(thigh, pivot, L.footA, { sx, sy, srcRim: g.suit ? .28 : undefined });
-          if (thigh) for (const shade of [farCast, nearCast]) {
-            if (!shade) continue;
-            const ci = shade.skirt;
-            const skirt = (other ? shade === farCast : shade === nearCast) ? ci : undefined;
-            castOn(thigh, pivot, L.footA, sx, sy, shade.circles, mul(g.suit ? ARM_CAST.gear : armCastTint(this.spec.fur).knee), shade.alpha, 0, 0, skirt);
-          }
-        }
-
+        haunch(R.legF, page?.inner ?? stock);
+        haunch(R.legN, page?.outer ?? stock, 1 - smoothstep(.85, 1, passing));
         put(otherFoot, R.legF.heel, R.legF.footA, { sx: toeX(true,turn), sy: 1 + .15 * turn });
         put(feet, R.legN.heel, R.legN.footA, { sx: toeX(false,turn), sy: 1 + .11 * turn });
       }

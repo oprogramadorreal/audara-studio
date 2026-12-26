@@ -739,7 +739,8 @@ One windy instant is drawn over two different pictures, and after two different 
 match exactly, so nothing of the frame before can stay in it. A layer that ends inside the frame shows the
 sky's colour whatever was there before, and the console names the side and the depth of the gap once.
 A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
-the chest keeps turning in the same direction. The painted edge is checked against the
+the chest keeps turning in the same direction. The haunch across the body goes behind the belly on the way,
+with no gap between the two at any lean and no frame in which it changes hands. The painted edge is checked against the
 body at fractions of a millionth of a turn from the endpoint. A sweep of discs checks the
 shadow along a tapered limb. The same cast in a single call and split at every point checks
 the light and bent texture across batch boundaries. A rotating glass panel checks for flashes

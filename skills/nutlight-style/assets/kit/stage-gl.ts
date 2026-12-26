@@ -277,8 +277,9 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
     if (L.w < 0.0) {
       // A low sun behind the subject. Its line is widest where the outline looks straight at the sun and is gone a
       // quarter turn away, and it takes the light's own gold over the fur's colour, so it never reads as a white edge.
+      // Ink keeps its dark: gold over the far eye on the edge of a turned face made it brown glass.
       float turned = smoothstep(0.32, 0.95, facing);
-      float Ar = sat(edge * LR.z * fall * fall * k) * turned * mix(0.4, 1.0, smoothstep(0.02, 0.12, lum));
+      float Ar = sat(edge * LR.z * fall * fall * k) * turned * mix(0.05, 1.0, smoothstep(0.008, 0.11, lum));
       vec3 gold = lc * lc * mix(vec3(1.0), vec3(1.0, 0.92, 0.74), 0.6);
       c = mix(c, max(c, mix(c, gold, 0.72) * 1.12), Ar);
     } else {

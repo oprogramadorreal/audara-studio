@@ -57,7 +57,7 @@ export default class Tram extends Scene {
   brake = this.st.lamp(k.warmLight, S * 319);
   driver = this.card.actor({ ...N.CAST.amber, creamCheeks: 0.52, tuft: true, darkTip: 'roll' });
   sky = this.st.panorama(
-    N.valley(2232, 1154, R, { sun: 0.661, radius: 72, seed: 9, horizon: 0.46, relief: 324, islands: 6, res: 1.01 }),
+    N.valley(2232, 1154, R, { sun: 0.661, radius: 72, seed: 9, horizon: 0.46, relief: 324, islands: 6, res: 0.84 }),
     105,
     { level: 0.46 }
   );

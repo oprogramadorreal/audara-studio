@@ -2648,7 +2648,7 @@ try {
           const s=new N.Squirrel({...N.CAST.amber,gear:{suit}});
           const a=s.parts;
           st.sprite=function (art,x,y,o) {
-            const thigh = art===a.thigh || art===a.suitThigh || (art.h===a.thighFront.h && art.w===a.thighFront.w);
+            const thigh = art===a.thigh || art===a.suitThigh || art===a.thighFar || (art.h===a.thighFront.h && art.w===a.thighFront.w);
             const foot = art===a.foot || (art.h===a.footFront.h && art.w===a.footFront.w);
             if (leg ? thigh || art===a.ankle : foot) put.call(this,art,x,y,o);
           };
@@ -3099,6 +3099,41 @@ try {
           last = row;
         }
         st.end();
+      }
+      // The haunch across a turned body comes out from behind the belly (02), whatever the lean. Cut along a
+      // line of its own, it let the set show between the two as the body leaned back.
+      const wide = 130 * SCALE, tall = 96 * SCALE, flank = new Uint16Array(wide * tall * 4);
+      const hips = (turn, lean, face) => {
+        st.begin(out);
+        card.draw(st, actor, { ...N.POSE.cheer, turn, lean }, { view: 'front', face, light: false });
+        renderer.readRenderTargetPixels(card.image, SCALE * (486 + (face > 0 ? 20 : -150)),
+          card.image.height - SCALE * (596 - 40), wide, tall, flank);
+        st.end();
+        return flank;
+      };
+      for (const face of [-1, 1]) for (const lean of [-.6, 0, .6]) for (const turn of [.6, .75, .9, 1]) {
+        const px = hips(turn, lean, face);
+        for (let v = 0; v < tall; v++) for (let i = 0, open = false; i < wide; i++) {
+          const ink = DataUtils.fromHalfFloat(px[4 * (v * wide + (face > 0 ? i : wide - 1 - i)) + 3]!);
+          if (ink < .1) open = true;
+          else if (open && ink > .5) throw Error('set between belly and haunch ' + [face, lean, turn, i, v]);
+        }
+      }
+      // It changes hands without a step: where the copy behind comes in, where the one in front has its final
+      // form and starts to slide, and where that one has gone.
+      const quarterAt = (q) => {
+        let a = 0, b = 1;
+        for (let i = 0; i < 40; i++) {
+          const turn = (a + b) / 2;
+          if (actor.solve({ ...N.POSE.cheer, turn }, 'front').quarter < q) a = turn; else b = turn;
+        }
+        return b;
+      };
+      for (const face of [-1, 1]) for (const lean of [-.3, .4]) for (const q of [.2, .5, .6, .85, 1]) {
+        const last = hips(quarterAt(q - 1e-4), lean, face).slice(), next = hips(q < 1 ? quarterAt(q + 1e-4) : 1, lean, face);
+        let moved = 0; // (a few soft pixels of an outline change with any step this small)
+        for (let i = 0; i < next.length; i += 4) moved += +[0, 1, 2, 3].some(j => Math.abs(DataUtils.fromHalfFloat(next[i + j]!) - DataUtils.fromHalfFloat(last[i + j]!)) > .06);
+        if (moved > 24) throw Error('haunch changes hands in one frame ' + [face, lean, q, moved]);
       }
       // A folded arm rolls out across the bib during a shrug.
       // Even on a slim build the returning forearm keeps its full
