@@ -2219,6 +2219,25 @@ function hullPts(ox: number, oy: number, lobes: Lobe[], k: number): Pt[] {
   }
   return RAYS.map(([x, y], i) => [ox + x * radius[i]!, oy + y * radius[i]!]);
 }
+/** One outline on its way to another: each point travels straight out from `at` and is on `whole` at g = 1, or as far
+ * as `most` lets it (units; `up`: how much its way points up, 1 straight up). */
+function reachOut(own: readonly Pt[], at: Pt, whole: readonly Pt[], g: number, most: (up: number) => number): Pt[] {
+  const [x, y] = at;
+  return own.map(([px, py]) => {
+    const r = Math.hypot(px - x, py - y), dx = (px - x) / r, dy = (py - y) / r;
+    let edge = Infinity, [ax, ay] = whole[whole.length - 1]!;
+    for (const [bx, by] of whole) {
+      const a = (ax - x) * dy - (ay - y) * dx, b = (bx - x) * dy - (by - y) * dx;
+      if (a < 0 !== b < 0) {
+        const k = a / (a - b), t = (lerp(ax, bx, k) - x) * dx + (lerp(ay, by, k) - y) * dy;
+        if (t > 0) edge = Math.min(edge, t);
+      }
+      [ax, ay] = [bx, by];
+    }
+    const out = r + g * Math.min(edge - r, most(-dy));
+    return [x + dx * out, y + dy * out];
+  });
+}
 
 // ------------------------------------------------------------------------------------------------------------
 // Painting the parts (Canvas2D, once). (references 01-08: the same squirrels rendered richer): large clean
@@ -2431,14 +2450,15 @@ function patchSpan(dy: number, rx: number, ry: number, ps: number, k = 1): [numb
   return [mid + w, w - mid];
 }
 /** The cream patch round an eye (reference 01, 02: a lobe taller above the eye than below, the eye low in it);
- * `inner`: which way the nose lies. The lids are laid over the eye in this cream, so it reaches past the eye all round. */
-function patchPath(e: EyeSpot, inner: 1 | -1, ps: number): Path2D {
+ * `inner`: which way the nose lies. The lids are laid over the eye in this cream, so it reaches past the eye all round.
+ * (Wound the way the lower face is: joined into one clip, two opposite outlines leave a hole where they overlap.) */
+function patchPts(e: EyeSpot, inner: 1 | -1, ps: number): Pt[] {
   const P = FM.patch, k = clamp(e.rx / FM.eye.rx, .13, 1), top = e.ry + P.up, bot = e.ry + P.down, pts: Pt[] = [];
   for (let i = 0; i < 48; i++) {
-    const a = (i / 48) * TAU, s = Math.sin(a), dy = (s < 0 ? top : bot) * s, [uIn, uOut] = patchSpan(dy, e.rx, e.ry, ps, k);
+    const a = -inner * (i / 48) * TAU, s = Math.sin(a), dy = (s < 0 ? top : bot) * s, [uIn, uOut] = patchSpan(dy, e.rx, e.ry, ps, k);
     pts.push([e.x + inner * (Math.cos(a) >= 0 ? uIn : -uOut), e.y + dy]);
   }
-  return smooth(pts, true, 0.5);
+  return pts;
 }
 /** The top of the cheek under an eye and outside it, in the fur's light tone: an oval that wraps the eye's lower outer
  * side (the cream is painted over its inner part). */
@@ -2462,71 +2482,59 @@ function nosePath(G: FaceGeo) {
 /** One contour from cheek to chin. The pad widens under the near eye
  * through a turn. Its far side wraps under the short, projecting snout.
  * A union of a chin and three separate ovals left little corners here. */
-const muzzleLeft = (G: FaceGeo, e: { x: number }) => lerp(-71, e.x - 16, smootherstep(.02, .78, G.ps));
 function lowerFace(G: FaceGeo) {
   const p = G.ps, e = G.eyes[0]!, turn = smootherstep(.02, .78, p);
-  const left = muzzleLeft(G, e), right = 71 + p * (46 + G.fwd);
+  const left = lerp(-71, e.x - 16, turn), right = 71 + p * (46 + G.fwd);
   const x = G.nose.x - 11 * p, y = G.nose.y - 9.5 + 7.4 * turn;
-  const path = new Path2D();
-  path.moveTo(x, y);
   // At the side the gaze moves past the jaw. Turn the cream back
   // under the cheek before the eye can drag it into a vertical seam.
   const side = smootherstep(.68, .995, p);
   const u = lerp(left, 14, side), v = -33 + 3 * turn + .51 * G.drop + 15 * side;
-  path.bezierCurveTo(
-    lerp(lerp(x, left, .27 + .31 * turn), x - 22, side), y - 9 + 11 * turn + 3 * side,
-    u + 16 * side, -56 + 4 * turn + .83 * G.drop + 22 * side, u, v);
-  path.bezierCurveTo(u - 16 * side, -12 + 12 * side,
-    lerp(lerp(left, 28 * p, .47), 3, side), 1.7, 28 * p, 1.7 + 1.5 * turn);
-  path.bezierCurveTo(right - 24, 1.7 + 1.5 * turn, right, -15, right, -33);
-  path.bezierCurveTo(right, -56 + 2 * turn + .68 * G.drop, lerp(x, right, .27 + .30 * turn), y - 9 + 6 * turn, x, y);
-  return path;
+  return profile([
+    [x, y],
+    [lerp(lerp(x, left, .27 + .31 * turn), x - 22, side), y - 9 + 11 * turn + 3 * side,
+      u + 16 * side, -56 + 4 * turn + .83 * G.drop + 22 * side, u, v],
+    [u - 16 * side, -12 + 12 * side, lerp(lerp(left, 28 * p, .47), 3, side), 1.7, 28 * p, 1.7 + 1.5 * turn],
+    [right - 24, 1.7 + 1.5 * turn, right, -15, right, -33],
+    [right, -56 + 2 * turn + .68 * G.drop, lerp(x, right, .27 + .30 * turn), y - 9 + 6 * turn, x, y],
+  ], 16);
 }
 /** The full front's thin shadow: how far it reaches in and up from under the cheeks as the head starts to turn. */
 const SHADE_BACK = 13, SHADE_NAPE = 8.8;
 /** The pale marking of a turned head (03, 04, 06, 07, 08): one shape. It arches over the near eye, dips where
  * the socket meets the cheek, rounds the cheek and runs under the chin to the muzzle. The fur comes down between the
  * eyes in a wedge that ends on the nose. */
-function facePale(G: FaceGeo, e: EyeSpot, L: ReturnType<typeof headLobes>, grow = 1) {
-  const N = G.nose, side = smootherstep(.7, 1, G.ps), ck = L.cheekN[0], d = G.drop, g = clamp(grow);
-  const w = lerp(.42 * e.rx, e.rx + lerp(12.5, 11, side), g), top = e.y - lerp(.6 * e.ry, e.ry + 18, g);
+function facePale(G: FaceGeo, e: EyeSpot, L: ReturnType<typeof headLobes>) {
+  const N = G.nose, side = smootherstep(.7, 1, G.ps), ck = L.cheekN[0];
+  const w = e.rx + lerp(12.5, 11, side), top = e.y - e.ry - 18;
   // Its widest point sits level with the mouth. A round arc above
-  // and below it, never a straight back edge. Growing, it starts inside
-  // the muzzle and the patch and opens the gap between them.
-  const out = e.x - w, r = lerp(17, 34, g), my = -45 + .4 * d, inner = lerp(-7, 5, g);
-  const back = lerp(muzzleLeft(G, e) + 9, lerp(ck - 23, ck - 27, side), g);
-  const lx = lerp(e.x + 7, out - 5, g), ly = lerp(e.y + .74 * e.ry, e.y + 22, g);
-  const p = new Path2D();
-  p.moveTo(N.x - 9, N.y - lerp(-3, 4, g));
-  p.bezierCurveTo(N.x - lerp(34, 27, side), N.y - lerp(-5, 1, g), e.x + w + inner, e.y + lerp(37, 28, g), e.x + w - 1, e.y - lerp(-9, 5, g));
-  p.bezierCurveTo(e.x + w - 5, e.y - 33 * g, e.x + 17 * g, top - 1, e.x - 2, top);
-  p.bezierCurveTo(e.x - 22 * g, top + 1, out, e.y - 27 * g, out, e.y + 1);
-  p.bezierCurveTo(out, e.y + 10, lx + 4, ly - 5, lx, ly);
-  p.bezierCurveTo(lerp(lx, back + r, g) - 6 * g, lerp(my - 12, my - r + .5, g), back, my - .62 * r, back, my);
-  p.bezierCurveTo(back, my + .5 * r, back + .4 * r, my + .92 * r, back + 1.45 * r, my + 1.2 * r);
-  p.quadraticCurveTo(back + 2 * r, my + 1.33 * r, back + 2.7 * r, lerp(-9, 12, g));
-  p.lineTo(N.x + 60 * g, lerp(-9, 24, g));
-  p.lineTo(N.x + 60 * g, N.y + 5 * (1 - g));
-  p.lineTo(N.x, N.y + 5 * (1 - g));
-  p.closePath();
-  return p;
+  // and below it, never a straight back edge.
+  const out = e.x - w, r = 34, my = -45 + .4 * G.drop, back = lerp(ck - 23, ck - 27, side);
+  return profile([
+    [N.x - 9, N.y - 4],
+    [N.x - lerp(34, 27, side), N.y - 1, e.x + w + 5, e.y + 28, e.x + w - 1, e.y - 5],
+    [e.x + w - 5, e.y - 33, e.x + 17, top - 1, e.x - 2, top],
+    [e.x - 22, top + 1, out, e.y - 27, out, e.y + 1],
+    [out, e.y + 10, out - 1, e.y + 17, out - 5, e.y + 22],
+    [Math.min(out - 5, back + r - 6), my - r + .5, back, my - .62 * r, back, my],
+    [back, my + .5 * r, back + .4 * r, my + .92 * r, back + 1.45 * r, my + 1.2 * r],
+    [back + 2 * r, my + 1.33 * r, back + 2.7 * r, 12],
+    [N.x + 60, 24], [N.x + 60, N.y], [N.x, N.y],
+  ]);
 }
 /** The same marking beyond the bridge: the far eye's patch runs down the contour into the muzzle. (Wound the same way
  * round as the near half: joined into one clip, two opposite outlines leave a hole where they overlap.) */
-function facePaleFar(G: FaceGeo, e: EyeSpot, grow = 1) {
-  const N = G.nose, g = clamp(grow), x = lerp(e.x - .4 * e.rx, e.x - e.rx, g), top = e.y - lerp(.6 * e.ry, e.ry + 18, g);
-  // the outside of the muzzle, and the same edge once the cheek has gone round
-  const rx = lerp(e.x + .3 * e.rx, e.x + 60, g), low = lerp(N.x + 34, N.x + 72, g);
-  const p = new Path2D();
-  p.moveTo(N.x - 2, N.y - lerp(-5, 3, g));
-  p.lineTo(N.x - 20 * g, lerp(-20, 10, g));
-  p.lineTo(low, lerp(-22, 10, g));
-  p.bezierCurveTo(low + 14 * g, -48, rx + 7 * g, lerp(N.y, -58, g), rx, e.y + lerp(.5, .8, g) * e.ry);
-  p.bezierCurveTo(rx + 9 * g, e.y + 3, rx, top + 2, e.x + 9 * g, top);
-  p.bezierCurveTo(e.x - g, top - g, x - 5 * g, e.y - lerp(.5 * e.ry, e.ry + 11, g), x - 7 * g, e.y - 13 * g);
-  p.bezierCurveTo(x - 9 * g, e.y + lerp(24, 7, g), lerp(N.x, x, .66) - 6 * g, N.y - lerp(-5, 17, g), N.x - 2, N.y - lerp(-5, 3, g));
-  p.closePath();
-  return p;
+function facePaleFar(G: FaceGeo, e: EyeSpot) {
+  const N = G.nose, x = e.x - e.rx, top = e.y - e.ry - 18;
+  // the outside of the muzzle, and the same edge once the cheek has gone round, both past the head's contour
+  const rx = e.x + 60, low = Math.max(N.x + 72, 127);
+  return profile([
+    [N.x - 2, N.y - 3], [N.x - 20, 10], [low, 10],
+    [low + 14, -48, rx + 7, -58, rx, e.y + .8 * e.ry],
+    [rx + 9, e.y + 3, rx, top + 2, e.x + 9, top],
+    [e.x - 1, top - 1, x - 5, e.y - e.ry - 11, x - 7, e.y - 13],
+    [x - 9, e.y + 7, lerp(N.x, x, .66) - 6, N.y - 17, N.x - 2, N.y - 3],
+  ]);
 }
 /**
  * The head at G's yaw, its origin the neck (reference 01 at the full front, 02 and 08 at three-quarter; the profile is
@@ -2693,13 +2701,13 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
       for (let y = -190; y <= 0; y += 10) beyond.lineTo(ridgeX(G, y), y);
       beyond.lineTo(400, 0); beyond.lineTo(400, -200); beyond.closePath();
       c.save(); c.clip(beyond); c.globalAlpha *= far.vis;
-      c.fillStyle = T.cream; c.fill(patchPath(far, -1, 0));
+      c.fillStyle = T.cream; c.fill(smooth(patchPts(far, -1, 0)));
       c.restore();
     }
     c.fillStyle = T.cream;
-    c.fill(patchPath(eyes[0]!, 1, ps));
+    c.fill(smooth(patchPts(eyes[0]!, 1, ps)));
     c.save();
-    const lower = lowerFace(G);
+    const lower = lowerFace(G).path();
     pad(lower);
     c.clip(lower);
     gradE(c, G.nose.x - 17 * ps, -44, 78, 47, [[0, css(T.creamLit, .19)], [1, css(T.creamLit, 0)]]);
@@ -2710,12 +2718,23 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   if (spread) {
     const e = eyes[0]!, far = eyes[1], N = G.nose, k = clamp(creamCheeks);
     c.save(); c.globalAlpha *= smootherstep(.08, .12, ps);
-    // The marking grows out of the front's own as the cheek comes
-    // round: one crisp edge travelling over the fur, never a fade.
-    const pale = facePale(G, e, L, spread), beyond = far && far.vis > .02 ? facePaleFar(G, far, spread) : undefined;
+    const near = facePale(G, e, L), over = far && far.vis > .02 ? facePaleFar(G, far) : undefined;
+    const pale = near.path(), beyond = over?.path();
+    // The front's own markings widen until they fill the turned head's:
+    // crisp edges travelling over the fur, never a fade. The patches
+    // open out from the eyes, the muzzle from its middle. Under the nose
+    // its top stays where it is.
+    if (over && spread < 1) {
+      const open = (own: Pt[], at: Pt, whole: Pt[], most: (up: number) => number) => smooth(reachOut(own, at, whole, spread, most));
+      const patch = () => 28, muzzle = (up: number) => 99 * (1 - smootherstep(.15, .92, up));
+      const lower = lowerFace(G).points, middle: Pt = [N.x - 5, -34];
+      c.clip(union(open(patchPts(e, 1, ps), [e.x, e.y], near.points, patch), open(patchPts(far!, -1, 0), [far!.x, far!.y], over.points, patch),
+        open(lower, middle, near.points, muzzle), open(lower, middle, over.points, muzzle)));
+    }
     if (beyond) {
       c.save(); c.globalAlpha *= far!.vis;
-      if (turned < 1) pad(beyond); else { c.fillStyle = T.cream; c.fill(beyond); }
+      c.fillStyle = T.cream; c.fill(beyond);
+      if (turned < 1) { c.globalAlpha *= 1 - turned; pad(beyond); }
       c.restore();
     }
     c.save(); c.clip(pale);
@@ -2733,7 +2752,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     cheek.moveTo(back - 20, e.y + 24);
     cheek.bezierCurveTo(e.x - e.rx - 14, e.y + 19, e.x - e.rx + 3, low + 3, e.x + 9, low + 6);
     cheek.bezierCurveTo(e.x + 30, low + 8, N.x - 34, N.y + 5, N.x, N.y - 3);
-    cheek.lineTo(N.x + 80, 30); cheek.lineTo(back - 20, 30); cheek.closePath();
+    cheek.lineTo(N.x + 80, N.y - 3); cheek.lineTo(N.x + 80, 30); cheek.lineTo(back - 20, 30); cheek.closePath();
     c.save(); c.clip(outside(cheek), 'evenodd');
     gradL(c, 0, e.y - 40, 0, low + 6, [[0, css(T.creamPlane, .1)], [.62, css(T.creamPlane, .16)], [1, css(T.creamPlane, .46)]]);
     c.restore();

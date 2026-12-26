@@ -2407,6 +2407,67 @@ try {
   });
   console.log({ jaws });
   assert.ok(jaws.min >= -0.5 && jaws.max < 8, 'face clearance disagrees with artwork');
+  // Between the front and three-quarter the pale marking joins up. It
+  // once grew from inside the front's patches, so a cheek had two lobes
+  // with a notch between them, and a straight cut on the far side. Below
+  // the mouth each side is one bulge, and no small step of the turn moves
+  // much more of it than the steps around it.
+  const cheeks = await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const S = 3, W = 1020, H = 720, X = 165, Y = 205;
+    const sheet = document.createElement('canvas');
+    sheet.width = W;
+    sheet.height = H;
+    const c = sheet.getContext('2d', { willReadFrequently: true })!;
+    const pale = ['cream', 'creamShade', 'muzzle', 'nose', 'eye', 'iris', 'irisRing', 'sclera', 'scleraShade', 'glint', 'blush', 'mouthIn'];
+    const fur = N.coat('#3a1408', Object.fromEntries(pale.map((k) => [k, '#ffffff'])));
+    let notch = 0, jump = 0;
+    for (const nod of [-.2, .1]) {
+      const moved: number[] = [];
+      let last: Uint8Array | undefined;
+      for (let i = 0; i <= 120; i++) {
+        const ink = N.faceInk(fur, { ...N.POSE.stand, turn: .08 + .004 * i, nod });
+        c.resetTransform();
+        c.clearRect(0, 0, W, H);
+        c.setTransform(S, 0, 0, S, X * S, Y * S);
+        ink.head(c, { forelock: false });
+        c.fillStyle = '#fff';
+        c.fill(ink.nose);
+        const im = c.getImageData(0, 0, W, H).data, now = new Uint8Array(W * H); // 0 outside, 1 fur, 2 the marking
+        let changed = 0;
+        for (let k = 0; k < now.length; k++) {
+          now[k] = im[4 * k + 3]! < 250 ? 0 : im[4 * k]! + im[4 * k + 1]! + im[4 * k + 2]! < 640 ? 1 : 2;
+          if (last && now[k] !== last[k]) changed++;
+        }
+        if (last) moved.push(changed);
+        last = now;
+        const x = Math.round((ink.lips[0] + X) * S), top = Math.round((ink.lips[1] - 8 + Y) * S);
+        for (const side of [-1, 1]) {
+          // How wide the marking is at each height. The lips' ink is thin.
+          const wide: number[] = [];
+          for (let y = top; y < (Y - 13) * S; y++) {
+            let u = 0, fur = 0;
+            while (fur < 3 * S) {
+              const q = now[y * W + x + side * u++];
+              if (!q) break;
+              fur = q === 2 ? 0 : fur + 1;
+            }
+            wide.push(fur < 3 * S ? -1 : u - fur);
+          }
+          for (let k = 1; k < wide.length - 1; k++)
+            if (wide[k]! >= 0) notch = Math.max(notch, (Math.min(Math.max(...wide.slice(0, k)), Math.max(...wide.slice(k + 1))) - wide[k]!) / S);
+        }
+      }
+      moved.forEach((m, i) => {
+        const near = moved.slice(Math.max(0, i - 4), i + 5).sort((a, b) => a - b);
+        jump = Math.max(jump, m / near[near.length >> 1]!);
+      });
+    }
+    return { notch, jump };
+  });
+  console.log({ cheeks });
+  assert.ok(cheeks.notch < .7, 'a notch in the cheek of a turning head: ' + cheeks.notch);
+  assert.ok(cheeks.jump < 1.8, 'the marking jumps in a turn: ' + cheeks.jump);
   // Now use the engine's actual alpha at the floor and contact.
   const probe = await page.evaluate(async () => {
     const { WebGLRenderer, DataUtils } = await import('/@id/three');
