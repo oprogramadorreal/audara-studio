@@ -738,7 +738,7 @@ A suspended tread moves through a shadow. Only the named steps should darken, ev
 A long offset of the camera and set tests the edges of grouped drawings and the position
 of the tread against its solid and shadow far from the world origin.
 They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
-through a lean. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
+through a lean. A suited hand has to come out of one clean edge and be the bare hand past the wrist. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
 The whole cast turns, waves and blinks in each view while the test watches for a gradient painted
 under a fading `globalAlpha`, which stopped the preview on the first turn of a head.

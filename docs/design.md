@@ -1091,7 +1091,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   shadows under the elbow. In 0.28.0 the wrist turns into the hand along the same contour.
   Shading follows that contour through the bend. Pressing a key from above used to leave a
   notch where the wrist met the hand. The back of the palm now follows the forearm's angle
-  and width while the finger stays on the surface. The cast shadow follows common tangents
+  and width while the finger stays on the surface. That join is for fur. On a suit it read as
+  a stain, so the sleeve ends in one clean edge with the paw inside it, as in 04. The edge
+  faces a third of the way from the hand to the forearm: square to the forearm, it cut a
+  hanging paw down to its fingers. The cast shadow follows common tangents
   along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
   projection and lighting of each receiving surface are computed once along this path.
   A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw

@@ -1295,7 +1295,7 @@ for (const suit of [false, true]) {
   const actor = new Squirrel({ ...CAST.amber, gear: { suit } });
   const chest = suit ? actor.parts.suitFront : actor.parts.front;
   assert.ok(chest.rim > 0);
-  const rims: number[] = [], sprites: { w: number; h: number }[] = [];
+  const rims: number[] = [], sprites: { w: number; h: number }[] = [], painted = new Map<object, readonly unknown[] | undefined>();
   const stage = {
     redrawRows(rows, res) {
       const result = {};
@@ -1303,8 +1303,11 @@ for (const suit of [false, true]) {
         result[key] = this.redraw(w, h, x, y, res, paint, rim);
       return result;
     },
-    redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
-      ({ w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 }),
+    redraw(w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number, inputs?: readonly unknown[]) {
+      const art = { w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 };
+      painted.set(art, inputs);
+      return art;
+    },
     sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number; backRim?: number }) {
       sprites.push(art);
       if (art === actor.parts.earN || art === actor.parts.earF || art === actor.parts.tail) {
@@ -1314,6 +1317,10 @@ for (const suit of [false, true]) {
       if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
     },
   };
+  // A suit paints each hand for its sleeve. Know that one by how far
+  // its finger is out.
+  const isPaw = (a: { w: number }, out: 0 | 1) =>
+    suit ? a.w === 84 && painted.get(a)?.[1] === out : a === (out ? actor.parts.pawPoint : actor.parts.paw);
   const turns = [0, .004, .5, .996, 1];
   for (const turn of turns)
     actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
@@ -1343,8 +1350,8 @@ for (const suit of [false, true]) {
     const q=actor.indicate(0,0,face*388,-699,o,p,w,{arm:'F'});
     sprites.length=0;
     actor.draw(stage,0,0,q,o);
-    const rest = sprites.indexOf(actor.parts.paw);
-    assert.ok(rest>=0 && sprites.indexOf(actor.parts.pawPoint)>rest, 'resting sleeve hid pointing paw');
+    const rest = sprites.findIndex(a => isPaw(a, 0));
+    assert.ok(rest>=0 && sprites.findIndex(a => isPaw(a, 1))>rest, 'resting sleeve hid pointing paw');
   }
 
   // Even a tiny movement revealed the change of pixel grid at close range.
@@ -1425,8 +1432,8 @@ for (const suit of [false, true]) {
     const handle = { ...actor.parts.paw };
     actor.draw(stage, 0, 0, POSE.tap, {view, hold: handle, light: false, screen: true, flat: 1});
     assert.ok(sprites.indexOf(handle) >= 0);
-    assert.ok(sprites.indexOf(handle) < sprites.indexOf(actor.parts.pawPoint));
-    assert.equal(sprites.filter(a => a === actor.parts.pawPoint).length, 1);
+    assert.ok(sprites.indexOf(handle) < sprites.findIndex(a => isPaw(a, 1)));
+    assert.equal(sprites.filter(a => isPaw(a, 1)).length, 1);
   }
   // Passing a single prop keeps its grip shape. No second copy, no
   // exposed knuckles and no duplicate fingers on either pass.
@@ -1449,8 +1456,8 @@ for (const suit of [false, true]) {
     for (const arm of [undefined, 'F', 'N']) {
       const pose = { ...POSE.cheer, pointN: 1, turn: .92 };
       const o = { view, light: false, screen: true, flat: 1, alpha: .46 };
-      const delayed = [arm !== 'N' && actor.parts.paw, arm !== 'F' && actor.parts.pawPoint].filter(Boolean);
-      const waiting = () => sprites.filter(a => delayed.includes(a));
+      const delayed = [0, 1].filter(out => arm !== (out ? 'F' : 'N'));
+      const waiting = () => sprites.flatMap(a => delayed.filter(out => isPaw(a, out)));
       sprites.length = 0;
       const inFront = actor.drawBehind(stage, 0, 0, pose, o, from, arm);
       assert.equal(waiting().length, 0);

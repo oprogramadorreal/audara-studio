@@ -2695,14 +2695,14 @@ try {
         // The tip alone can be on its mark while a curled finger
         // enters the solid. Isolate each hand, including the turned
         // far palm and its partial pass over the chin.
-        function drawHand(p,opts,id) {
-          const [u,v]=actor.joints(0,0,p,opts)['wrist'+id];
+        function drawHand(p,opts,id,who=actor) {
+          const [u,v]=who.joints(0,0,p,opts)['wrist'+id];
           st.sprite=function (a,x,y,o) {
             if ((a.h===48||a.h===88) && Math.abs(x-board.x-u)<.01 && Math.abs(y-board.y-v)<.01)
               put.call(this,a,x,y,o);
           };
           st.begin(out);
-          board.draw(st,actor,p,opts);
+          board.draw(st,who,p,opts);
           return [u,v];
         }
         for (const view of ['side','front']) for (const face of [1,-1]) for (const id of ['N','F']) {
@@ -2740,6 +2740,27 @@ try {
               throw Error('pressed hand left the wrist or surface');
             if (angle===1.16 && start-top<4) throw Error('palm did not follow the forearm');
           }
+        }
+        // A bare hand fades into its forearm. A suit's comes out of one
+        // clean edge. Past the wrist they are the same hand, up to the
+        // fingertip on its mark. (In profile the two wrists coincide.)
+        const suited=new N.Squirrel({...N.CAST.amber,gear:{suit:true}});
+        for (const view of ['side','front']) for (const id of ['N','F']) for (const pad of [0,1,-1]) for (const bend of [-.7,.7]) {
+          const arm={sh:.62,el:.7,curl:pad?.4:0}, touch={angle:(pad?pad*Math.PI/4:.27)+bend,weight:1,...(pad?{pad}:{follow:true})};
+          const p={...N.POSE.stand,turn:1,armN:arm,armF:arm,touchN:touch,touchF:touch}, opts={view,light:false};
+          const [bare,cloth]=[actor,suited].map(who=>{
+            const [u,v]=drawHand(p,opts,id,who);
+            return [.1,.5,.9].map(level=>{
+              const ink=new Map<string,boolean>();
+              board.inspect(renderer,[u-80,v-80],[u+80,v+80],(x,y)=>ink.set(x+','+y,Math.hypot(x-u,y-v)<32),level);
+              return ink;
+            });
+          });
+          const count=(ink,wrist)=>[...ink.values()].filter(at=>at===wrist).length/(SCALE*board.res)**2;
+          const soft=count(cloth[0],true)-count(cloth[2],true), heel=count(cloth[1],true)/count(bare[1],true);
+          if (soft>170 || heel<.5 || heel>.85) throw Error('sleeve without a clean edge '+[view,id,pad,bend,soft,heel]);
+          const off=[[bare,cloth],[cloth,bare]].reduce((n,[a,b])=>n+[...a[1]].filter(([k,wrist])=>!wrist&&!b[1].has(k)).length,0);
+          if (view==='side' && off>60) throw Error('hand of a suit off its mark '+[id,pad,bend,off]);
         }
         // The hip can be a long way from the thigh in a stride.
         // Check the actual leg, ankle and both feet separately.
