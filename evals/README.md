@@ -690,10 +690,11 @@ The tests use the project's copy of three.js. The wind has to be the same whiche
 a flexed painting keeps its roots still, and a view in layers has to measure like one painting, flat or
 wrapped round the camera. They check both arms through pose changes,
 including a folded elbow, a two-handed carry and a wrist turning through the camera. `carry` takes five sizes
-of load through a stand, a walk and a run in each view, level and tipped. Both paws have to stay on it, clear of the
-head, and it may not twitch against the shoulders. Lifted off its place it may not jump, however finely the lift is cut,
-and from the front no paw may come through it. The example in the kit's guide plays at 60 fps: its crate has to rise and
-keep out of the face, and one that stands too high has to be named in the console.
+of load through a stand, a walk and a run in each view, level and tipped, on a small and a large actor. Both paws have
+to stay on it, clear of the head, and it may not twitch against the shoulders. Lifted off its place it may not jump,
+however finely the lift is cut, and from the front no paw may come through it. From the places the guide gives, level or
+tipped, it has to come up off its table and keep out of the face. The guide's example plays at 60 fps. The console has
+to name a load that stands too high, by how much it would sink, and look again when the actor sits down to it.
 For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
 between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
 first using keys, then a mirrored blend with breathing. It reports the shortest projected
@@ -738,7 +739,9 @@ A suspended tread moves through a shadow. Only the named steps should darken, ev
 A long offset of the camera and set tests the edges of grouped drawings and the position
 of the tread against its solid and shadow far from the world origin.
 They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
-through a lean. A suited hand has to come out of one clean edge and be the bare hand past the wrist. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
+through a lean. A suited hand has to come out of one clean edge and be the bare hand past the wrist. Closed over a
+bright card from any side it may show none of it at the wrist, and arms that come round a load may not fade in over it.
+The pale fur of a turning cheek may not open a notch or jump. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
 The whole cast turns, waves and blinks in each view while the test watches for a gradient painted
 under a fading `globalAlpha`, which stopped the preview on the first turn of a head.

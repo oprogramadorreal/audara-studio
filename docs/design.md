@@ -1094,7 +1094,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   and width while the finger stays on the surface. That join is for fur. On a suit it read as
   a stain, so the sleeve ends in one clean edge with the paw inside it, as in 04. The edge
   faces a third of the way from the hand to the forearm: square to the forearm, it cut a
-  hanging paw down to its fingers. The cast shadow follows common tangents
+  hanging paw down to its fingers. Drawn over a prop, a suit's hand brings the last of its sleeve
+  along. Without it the prop showed through at the wrist, and with the paw's own heel laid over
+  the sleeve it looked like a mitten. The cast shadow follows common tangents
   along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
   projection and lighting of each receiving surface are computed once along this path.
   A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw
@@ -1211,16 +1213,23 @@ the user's own library. They wanted it repeatable without a session reading the 
   smooth curve. A first version corrected each frame after the fact, and the load twitched at a run. The next began to
   correct the moment the load left its table, which showed as a jump, and took the wrist to be freer than a closed grip
   is, so a paw could miss. The correction now grows from nothing as the load leaves, and is measured with the fingers
-  as they will hold. In profile the load is painted between the far arm and the body. Over the near sleeve the paws
-  floated on it, and under that sleeve the shoulder showed as a stump. From the front the open paws had lain on a box
-  like two loose hands. They are behind it now, swing out past its sides and close over it there.
+  as they will hold and the shoulder as far forward as it will come. Measured without that, the arms seemed too short
+  for a tipped load and pulled it up into the chin. In profile the load is painted between the far arm and the body.
+  Over the near sleeve the paws floated on it, and under that sleeve the shoulder showed as a stump. From the front the
+  open paws had lain on a box like two loose hands. They are behind it now with their arms, swing out past its sides and
+  come round it from there. An edge that travels in from each side uncovers them. Faded in, they looked like arms seen
+  through the load. A prop held in the hands keeps its arms behind it, since in front they hid the label of a mail tube
+  and the corner of a tablet.
   A load at rest stays exactly where the scene stands it, so nothing takes it out of the face when it stands too high.
-  The guide's own example did, and it took a look at every frame to see it. The guide now gives a height that works for
-  any size, and the console names a load that reaches the face.
+  The guide's own example did, and it took a look at every frame to see it. A low load placed by the height that fixed
+  this stood above where it is carried, and sank through its table on the way to the arms. The guide now gives one height
+  for the top and one for what the load stands on, which together work for any size. The console names a load that
+  reaches the face or would sink, and by how much.
 - **A face reads from any side.** The expressions had been drawn from the front and thinned out in the turn, so a
   frown in three quarters was a face at rest. A pressed brow now lies flat on its lid in every view and a firm mouth
   runs level to its corner. `tired` and `strained` joined the list, since most of what these squirrels act out is
-  work. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
+  work. The pale fur of the face goes straight out from its place at the front to its place in the turn. Grown from
+  inside the front's own patches, it left a notch in the cheek at a slight turn. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
   back and the tail stands in front of both. The light along a head's edge stops at the far eye, whose white it had
   turned pink.
 - **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from

@@ -3140,11 +3140,17 @@ drawing beside it in the atlas. All three have checks finer than a frame. A rend
 of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
 `carry` was swept the same way, with eight sizes of load from every height it can stand at. In about a third of the lifts
 something jumped as the load left its table, by up to 57 units. Nothing within reach jumps now, but for a tall box that
-stands before the face. The guide's own example had its crate there, which the console now reports.
+stands before the face. The guide's own example had its crate there, which the console now reports. The height that
+fixed it was wrong for a low load: a book stood above where it is carried and sank 23 units through its table. With a
+second height, for what the load stands on, every size, tilt and view passes on the whole cast (15,000 places), and the
+console names a load that would sink. The same sweep at other scales found `carry` stopping with an error on an actor
+drawn 1.3 times as large, since a closed grip could end half a unit off its mark. All of them now land on it.
 A last look at the finished clips found the low sun tinting the white of the tram driver's far eye, and the stones at
 the front of a meadow standing like headstones, one of them lit on the side away from the sun. They are low domes now,
 as in 07. A suit's hands faded into their sleeves, in 0.30.0 too, where 04 has the paw come out of one clean edge. They
-do now, and the fold of a suited arm lost the small steps its light had left there.
+do now, and the fold of a suited arm lost the small steps its light had left there. Over a card or a load they bring the
+end of the sleeve along, where the card had shown through at the wrist. A slight turn of the head had opened a notch in
+the pale fur of its cheek.
 Playback keeps the old kit's rate on an RTX 5070 Laptop, about 180 frames a second in every example with none skipped.
 It opens a little later. In a new browser, rehearsal included, the examples took 2.3 to 4.5 seconds and take 2.7 to
 6.5. A reload took 0.4 to 2 seconds and takes 0.4 to 3.5, the difference being mostly the rehearsal of fuller acts.
