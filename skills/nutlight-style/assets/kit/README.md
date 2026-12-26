@@ -157,7 +157,7 @@ export default class Stack extends Scene {
   catchlight moves with the iris and disappears under the lid. A local light leaves the ears, tail and fur on
   the limbs free of a rim. A window or low sun can reach the ears and tail from behind. Give that
   source `backlight: true` and a broad `near` such as `0.8`. The lit side of the fur brightens and
-  the pale markings keep their colour. A lamp behind someone at night (05) takes it too. `backRim` on a sprite
+  the pale markings and the eyes keep their colour. A lamp behind someone at night (05) takes it too. `backRim` on a sprite
   sets its response at the edge. The dark suit catches a little on its sleeve and thigh. A narrow `width` (3 px
   at scale 1) keeps that edge thin. A strong source takes over from the counter light. `SOURCE` holds the
   defaults for `wash`, `near`, `rim` and `width`. Silhouettes and `light: false` skip the effect. For a lamp

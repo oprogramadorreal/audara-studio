@@ -2414,6 +2414,12 @@ const eyeWidth = (p: SqPose, ex: Expr) => 1 + .1 * clamp(ex.wide) + .6 * Math.ma
 const eyeSpots = (G: FaceGeo, wide: number): EyeSpot[] => G.eyes.map(e => ({
   x: e.x, y: e.y, rx: FM.eye.rx * e.sx * wide, ry: FM.eye.ry * e.sy * wide, vis: e.vis,
 }));
+/** From an eye's lid to its lower edge, and out to the head's contour, as shares of the face's drawing. */
+function eyeBox(face: Art, e: EyeSpot): Part {
+  const w = face.w + 2 * face.pad, h = face.h + 2 * face.pad;
+  const x = face.ax * face.w + face.pad + e.x, y = face.ay * face.h + face.pad + e.y;
+  return [(x - 1.2 * e.rx) / w, (y - 1.2 * e.ry) / h, 1, (y + .9 * e.ry) / h];
+}
 /** An eye's patch at a height `dy` from the eye's centre: how far its two edges lie from that centre, [toward the
  * nose, away from it] (head units; an eye of half-size rx × ry on a head whose yaw's sine is `ps`; a narrow far eye's
  * margins scaled by `k`). The painter draws the patch from this and the rig asks it, so the lids stay on the cream. */
@@ -7205,18 +7211,23 @@ export class Squirrel {
       ? st.redraw(TAIL_W, TAIL_H, -TAIL_BOX.x0, -TAIL_BOX.y0, this.res, c => paintTail(c, this.spec.fur, this.spec.darkTip, tip),
         TAIL_RIM, [this, 'tail', tip], 'visible')
       : P2.tail;
-    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; crop?: readonly [number, number, number, number] } = {}) => {
+    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; unlit?: Part } = {}) => {
       if (!a) return;
-      const al = (o.alpha ?? 1) * (o2.alpha ?? 1);
+      // (a part drawn again without its edge light goes over a solid figure only: twice in a fade, it would show as a box,
+      // and a silhouette is all edge)
+      const again = !!o2.unlit;
+      if (again && sil) return;
+      const al = (again ? smootherstep(.9, 1, o.alpha ?? 1) : o.alpha ?? 1) * (o2.alpha ?? 1);
       if (al <= 0.002) return;
       const X = x + face * q[0] * s, Y = y + q[1] * s;
       const geo = { rot: face * rot, sx: face * (o2.sx ?? 1) * s * (o2.scale ?? 1), sy: (o2.sy ?? 1) * s * (o2.scale ?? 1), anchor: o2.anchor, bend: o2.bend ? face * o2.bend : undefined };
       st.sprite(a, X, Y, {
         ...base, ...geo,
-        tint: o2.tint ?? tint, alpha: al, rim: rimK * (a.rim ?? 0) * (sil ? 3 : 1), rimColor: o2.rimColor ?? (sil ? sil.rim : undefined) ?? o.rimColor,
-        sourceRim: o2.srcRim ?? a.rim ?? 0, crop: o2.crop,
+        tint: o2.tint ?? tint, alpha: al, rim: again ? 0 : rimK * (a.rim ?? 0) * (sil ? 3 : 1), rimColor: o2.rimColor ?? (sil ? sil.rim : undefined) ?? o.rimColor,
+        sourceRim: again ? 0 : o2.srcRim ?? a.rim ?? 0, crop: o2.unlit,
         backRim: a === tailArt ? 1 : a === P2.earF || a === P2.earN ? .9 : undefined,
       });
+      if (again) return;
       const outer = o2.counter === 'outer'; // the tail: its rim is a silhouette edge, unclipped
       if (lt && kR > 0 && (a.rim ?? 0) > 0 && o2.counter !== false && (outer || !sceneClip)) {
         const clip = outer || o.screen ? o.clip : plumeClip();
@@ -7683,6 +7694,10 @@ export class Squirrel {
       paintFace(c, f, G, p, ex, !this.spec.tuft, this.spec.creamCheeks, g.glasses, catchlight, cell);
     }, .45, catchlight ? undefined : [this, cell, G.yaw, G.drop, G.away, p.eye, p.mouth, ...EXPR_KEYS.map(key => ex[key])], 'visible');
     put(face, R.neck, R.headA, { scale: hk });
+    // The light along the head's edge is for the fur. As a turn brings the far eye up to that edge its white took the
+    // light's colour and looked sore. The same drawing goes over the eye once more there, without the light.
+    const far = eyeSpots(G, eyeWidth(p, ex))[1]!, k = far.vis * smootherstep(24, 40, G.yaw);
+    if (k > .002) put(face, R.neck, R.headA, { scale: hk, alpha: k, unlit: eyeBox(face, far) });
     if (P2.tuft && !g.hat && !g.cap) put(P2.tuft, R.onHead(G.tuft), R.headA - 0.12 * G.ps, { scale: hk });
     if (g.hat || g.cap) {
       const hat = st.redraw(314, 152, 140, 248, this.res, c => g.hat ? paintHatT(c, G) : paintCapT(c, G), 0.4, [this, G.yaw, G.away, g.hat], 'visible');
@@ -7690,7 +7705,9 @@ export class Squirrel {
     }
   }
 }
-type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; crop?: readonly [number, number, number, number] }) => void;
+type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; unlit?: Part }) => void;
+/** a part of a drawing, as shares of it: left, top, right, bottom */
+type Part = readonly [number, number, number, number];
 type EyeLight = (c: C2, iris: Pt, dx: number, dy: number) => void;
 const BLACK: RGB = [0, 0, 0];
 /** a colour (hex or linear) times a linear multiply */

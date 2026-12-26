@@ -719,7 +719,8 @@ sleeve in both directions. It checks coverage inside the arm and compares its co
 edge pixels with the same arm drawn in two passes around an object. A bright card held in the
 hands and a folded wrist over the belly expose holes in the contour. A wave seen from behind checks for a hand or cuff
 showing through a folded sleeve. A second wave under a backlight catches a bright line
-at the shoulder or wrist and a missing light on the outside of the elbow. The same yaw
+at the shoulder or wrist and a missing light on the outside of the elbow. On a turned head
+the same light has to follow the brow and leave the far eye alone. The same yaw
 seen from each end checks the face cache. A diagnostic output in the installed engine's
 final shader checks that unit zoom leaves every sampling coordinate intact, including
 after a zoom and a camera shake. At a sharp edge, the last bit of a coordinate could

@@ -2215,6 +2215,57 @@ try {
   assert.deepEqual(bled.map((n) => n.red), bled.map(() => 0), 'the wind brought in the drawing next door');
   assert.ok(bled.every((n) => n.green > 0.9 * bled[0]!.green), 'the wind lost some of the plant');
   assert.ok(Math.abs(bled[1]!.side / bled[1]!.green - bled[5]!.side / bled[5]!.green) > 2, 'the plants stood still');
+  // A light from behind runs along the edge of the head. As a turn
+  // brings the far eye up to that edge it tinted the white of it, and
+  // the eye looked sore. The fur over the brow does take the light.
+  const edges = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 640, h = 640, out = new T.WebGLRenderTarget(w, h);
+    const [lit, plain] = [0, 1].map(() => new Uint8Array(w * h * 4));
+    const st = new N.Stage({ renderer, params: {}, W: w, H: h, id: 'edges' }, N.rig('hub'));
+    const actor = new N.Squirrel(N.CAST.amber, { height: 640 }), rows: Record<string, number>[] = [];
+    try {
+      for (const face of [1, -1]) for (const yaw of [42, 49, 56]) {
+        const p = { ...N.POSE.stand, yaw: (yaw * Math.PI) / 180, turn: 0 }, x = 320 - 60 * face, y = 700;
+        const o = { view: 'front', face, scale: 1.2 } as const;
+        for (const buffer of [plain, lit]) {
+          const sun = { x: x + face * 900, y: 100, r: 3400, near: .8, width: 8, wash: 0, rim: buffer === lit ? 3.6 : 0, backlight: true, color: '#52a8ff' };
+          st.begin(out);
+          st.clear('#203050');
+          actor.draw(st, x, y, p, { ...o, sources: [sun], light: { rim: Number(buffer === lit) } });
+          st.end();
+          renderer.readRenderTargetPixels(out, 0, 0, w, h, buffer);
+        }
+        // From the screen into the head's own units, by its neck and near eye.
+        const { neck, eye } = actor.joints(x, y, p, o), ink = N.faceInk(N.FUR.amber, p, 'front');
+        const [a, b] = [(eye[0] - neck[0]) * face, eye[1] - neck[1]], [u, v] = ink.near, d = u * u + v * v;
+        const c = (a * u + b * v) / d, s = (b * u - a * v) / d, k = c * c + s * s;
+        const seen = { face, yaw, eye: 0, fur: 0 };
+        for (let i = 0; i < w * h; i++) {
+          const px = ((i % w) + .5 - neck[0]) * face, py = h - Math.floor(i / w) - .5 - neck[1];
+          const X = (c * px + s * py) / k - ink.far[0], Y = (c * py - s * px) / k - ink.far[1];
+          // (a pixel the contour half covers keeps up to half of the light)
+          if (X < -40 || X > 40 || Math.max(...[0, 1, 2].map((q) => Math.abs(lit[4 * i + q] - plain[4 * i + q]))) < 144) continue;
+          if (X > -8 && Y > -30 && Y < 22) seen.eye++;
+          if (Y > -66 && Y < -46) seen.fur++;
+        }
+        rows.push(seen);
+      }
+      return rows;
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log({ edges });
+  for (const { face, yaw, eye, fur } of edges) {
+    assert.ok(fur > 20, `no light along the brow at ${yaw}, facing ${face}`);
+    assert.equal(eye, 0, `the light on the head's edge reached the far eye at ${yaw}, facing ${face}`);
+  }
   // Two examples stood a laptop in a box worked out by hand, and it cut
   // the top off the lid. A fitted box holds all that a roomy one does,
   // with the origin in the same place, and nothing touches its sides.

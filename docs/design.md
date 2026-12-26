@@ -1212,7 +1212,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   frown in three quarters was a face at rest. A pressed brow now lies flat on its lid in every view and a firm mouth
   runs level to its corner. `tired` and `strained` joined the list, since most of what these squirrels act out is
   work. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
-  back and the tail stands in front of both.
+  back and the tail stands in front of both. The light along a head's edge stops at the far eye, whose white it had
+  turned pink.
 - **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from
   what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed
   through, so a second came out differently after a seek and nothing told the author why. A frame now starts from the
