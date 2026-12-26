@@ -3141,10 +3141,10 @@ of its paintings marked in magenta found two laptops without the top of their li
 A last look at the finished clips found the low sun tinting the white of the tram driver's far eye, and the stones at
 the front of a meadow standing like headstones, one of them lit on the side away from the sun. They are low domes now,
 as in 07.
-Playback keeps the old kit's rate on an RTX 5070 Laptop, 180 to 225 frames a second in every example on a 240 Hz
-screen. It opens a little later. The examples took 2.2 to 4.1 seconds to open, rehearsal included, and take 2.4 to 6.9.
-The relay had reached 16 before its three causes were found (design.md, "A richer
-picture still opens quickly").
+Playback keeps the old kit's rate on an RTX 5070 Laptop, about 180 frames a second in every example with none skipped.
+It opens a little later. In a new browser, rehearsal included, the examples took 2.3 to 4.5 seconds and take 2.7 to
+6.5. A reload took 0.4 to 2 seconds and takes 0.4 to 3.5, the difference being mostly the rehearsal of fuller acts.
+The relay had reached 16 before its three causes were found (design.md, "A richer picture still opens quickly").
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Other GPUs and systems.
 Turned down: a wind-up before each gesture, a simulation carried from frame to frame, and a camera that never rests as
