@@ -336,7 +336,8 @@ function room(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number, coo
     c.fillStyle = cool ? mixs(k.slot, k.paper, 0.6) : k.lampLight;
     c.fill(ell(at, y, 19, 3.4));
   }
-  const furs = ['amber', 'coral', 'tan', 'chestnut', 'golden'] as const,
+  // A pale coat would melt into a warm wall.
+  const furs = cool ? (['amber', 'coral', 'tan', 'chestnut', 'golden'] as const) : (['amber', 'coral', 'amber', 'chestnut', 'coral'] as const),
     who = () => furs[Math.floor(rnd() * furs.length)]!;
   // Someone is in for about half the desks.
   const folk = (x: number, y: number, o: FolkOptions, likely = 0.5) => {
