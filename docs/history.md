@@ -3099,11 +3099,13 @@ one held up better than what joined them. An arm lifted off a body that took no 
 moved unless an actor touched it. Trees, clouds and hedges were built from lobes of one size, each with its own light.
 
 **What changed.** All of it is in `skills/nutlight-style/assets/kit`. design.md has the reasons ("The body leads and
-the loose parts follow", "A setting moves without being asked", "Painted in the order the references are painted").
+the loose parts follow", "A setting moves without being asked", "Painted in the order the references are painted",
+"A load is one thing to ask for", "A face reads from any side", "What the kit can see, it says").
 - The squirrels (`squirrel.ts`). The head rounds over a pale mask and the body is one mass with the shade in its
   flank. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach and a walk seen
   head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through,
-  and `drag` does it for a lamp or a ribbon.
+  and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in three quarters
+  and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view, still or walking.
 - The settings, redrawn from 03–08: open country in `nature.ts`, `peaks.ts` and `shrubs.ts`, city towers in
   `towers.ts` and the waterfront in `vista.ts`, the computing hall in `hall.ts`, the Moon base and its rover, planets
   with weather and a globe with the Earth's coastlines in `earth.ts`, nebulas and the data road. `paintTower` and
@@ -3111,21 +3113,27 @@ the loose parts follow", "A setting moves without being asked", "Painted in the 
 - What moves by itself. `stir.ts` is one wind for both stages, and `valley` a lake view whose clouds and sun path
   move. `hover` floats a camera at rest, for a scene that asks for it.
 - Paint drawn far above its baked size is read smoothly (`stage-gl.ts`). `bakeFit` finds the box of a prop by itself.
+- What a first scene trips over. `Stage.begin` empties the frame to the sky colour, and the console names an edge no
+  layer covers or a bake that came out empty. A view with its own air takes no second haze. Meadows, hills and lakes
+  have colours of their own under `morning`, `dusk` and `ember`. The guide opens with "Ready-made".
 - The examples and the two starter scenes in the guides use all of this, so a session that copies one has it from
   the start.
 
 **Evidence.** Each painter was put beside its reference at the same scale and redrawn until the difference was one of
-subject. The same scenes rendered with both kits are in the pull request, one of them a new set built after 05. Two
-more scenes, a harbour at dusk and a deep hall, were written from the guides alone and came out in the style on the
-first render. Playing the first turn of a head stopped the preview for 60 ms at one frame, as in 0.28.0. The white of
+subject. The same scenes rendered with both kits are in the pull request, one of them a new set built after 05. A
+session with the skills and no sight of this work was asked in one sentence for a scene that shows what a cache is. In
+about twelve minutes it had eight seconds in the style, one squirrel acting the idea out, and `verify` passed. The
+frames held up where they used the kit's painters and looked thin where it had painted its own meadow, path and tree.
+Of the eight things it said had cost it time, six were changed in the kit and two in the guide.
+Playing the first turn of a head stopped the preview for 60 ms at one frame, as in 0.28.0. The white of
 the eye now fades in its colours like the iris, and so does every other gradient on the cast. The longest gap on a
 first play of the examples is 24 ms. `verify` caught the frame before leaving a trace twice: the wind was laid
 out round the camera of the last frame, and the sky layer of a lake view ended in a half clear row at the horizon. The
 wind now waits for the shot's view and the sky goes on behind the shore. A render of every example with the cut sides
 of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
-Playback keeps the old kit's rate on an RTX 5070 Laptop: about 200 frames a second or more in every example, but for the
-sheet of six gestures (143, from 188). It opens a little later. The examples took 2.0 to 4.6 seconds to open, rehearsal
-included, and take 2.0 to 7.1. The relay had reached 16 before its three causes were found (design.md, "A richer
+Playback keeps the old kit's rate on an RTX 5070 Laptop, 225 frames a second or more in every example on a 240 Hz
+screen. It opens a little later. The examples took 2.2 to 4.1 seconds to open, rehearsal included, and take 2.4 to 6.9.
+The relay had reached 16 before its three causes were found (design.md, "A richer
 picture still opens quickly").
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Other GPUs and systems.

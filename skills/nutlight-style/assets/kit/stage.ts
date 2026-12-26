@@ -10,7 +10,7 @@ import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
-import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, type PlanetKind, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
+import { edgePasses, hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, type PlanetKind, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
 import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIVE_PAD, type Art, type ArtOwner, type Layered } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
@@ -232,6 +232,7 @@ type Pools = {
   marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[];
   ribs: RibbonBatch[]; fewRibs: RibbonBatch[];
   sky?: QuadPass; skyClip?: QuadPass; planets: { [K in PlanetKind]?: QuadPass }; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
+  edge?: ReturnType<typeof edgePasses>;
 };
 const POOLS: Pools = { sprites: [], fewSprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [], fewRibs: [], planets: {} };
 // Different players can use the same entry IDs. Only transitions
@@ -328,6 +329,8 @@ export class Stage implements ArtOwner {
   private started = false;
   private building = false;
   private warned = false;
+  /** frames begun, whether this one is looked at for bare edges, and whether the scene has been told of one */
+  private frames = 0; private watched = false; private told = false;
   private readonly player: Player;
 
   constructor(protected ctx: SceneCtx, act: ActKey | Look) {
@@ -516,8 +519,9 @@ export class Stage implements ArtOwner {
   }
 
   // ---- frame ------------------------------------------------------------------------------------------------
-  /** Start a frame into `out`. Set `cam` (and `look`, if it changes) before or right after. */
-  begin(out: THREE.WebGLRenderTarget, l?: Look) {
+  /** Start a frame into `out`, emptied to the look's skyTop. Set `cam` (and `look`, if it changes) before or right
+   * after. `keep` leaves what is already there, for a backdrop of your own painted first. */
+  begin(out: THREE.WebGLRenderTarget, l?: Look, keep = false) {
     if (this.disposed) throw Error('Stage already released');
     if (!this.started && !this.building) {
       // A first player frame also retires a scene with no dispose hook.
@@ -542,11 +546,41 @@ export class Stage implements ArtOwner {
     for (const pool of this.drawings.values()) pool.next = 0;
     this.lit.length = 0;
     this.prepare();
+    // Old pixels in a gap would change with the way a frame was reached.
+    if (!keep) clearRT(this.renderer, out, lin(this.look.skyTop));
+    // With no alpha to start from, end() can tell what nothing covered: each frame of a render, which is read back
+    // anyway, and one in eight of the preview's.
+    this.watched = !keep && !this.told && (this.ctx.export || this.frames++ % 8 === 0);
+    if (this.watched) {
+      const { open } = POOLS.edge ??= edgePasses(), [w, h] = targetSize(out);
+      open.place(w / 2, h / 2, [w / 2, 0], [0, h / 2]);
+      open.render(this.renderer, out);
+    }
     return this;
+  }
+  /** Say so, once, when a layer stops short of the frame and the empty backdrop shows along an edge. */
+  private checkEdges() {
+    const { read, rt } = POOLS.edge!;
+    read.u.source!.value = this.frameOut!.texture;
+    try { read.render(this.renderer, rt); }
+    finally { read.u.source!.value = null; }
+    const px = new Uint8Array(16), { x, y, zoom } = this.cam, density = rtScale(this.frameOut);
+    const report = () => {
+      const gaps = ['left', 'right', 'top', 'bottom'].map((side, i) => ({ side, share: px[4 * i]! / 255, from: px[4 * i + 1]! / 255, deep: px[4 * i + 2]!, any: px[4 * i + 3]! }));
+      const gap = gaps.filter((g) => g.any).sort((a, b) => b.share - a.share)[0];
+      if (!gap || this.told) return;
+      this.told = true;
+      const at = gap.side === 'left' || gap.side === 'right' ? `y ${Math.round(gap.from * H)}` : `x ${Math.round(gap.from * W)}`;
+      console.warn(`[stage] scene '${this.ctx.id}': nothing is drawn along the ${gap.side} edge of the frame, ${gap.deep < 255 ? Math.ceil(gap.deep / density) : 'over 250'} px deep on ${Math.max(1, Math.round(100 * gap.share))}% of it from ${at}, with the camera at ${Math.round(x)}, ${Math.round(y)}, zoom ${zoom.toFixed(2)}. The empty backdrop shows there. Carry that layer past the frame, or call st.clear(colour) after begin if a flat backdrop is what you want`);
+    };
+    // The preview must not wait for the GPU.
+    if (this.ctx.export) { this.renderer.readRenderTargetPixels(rt, 0, 0, 4, 1, px); report(); }
+    else this.renderer.readRenderTargetPixelsAsync(rt, 0, 0, 4, 1, px).then(report, () => {});
   }
   /** Flush everything and return the post overrides for this frame: the act's, then `post`, then `extra`. */
   end(extra: Partial<PostParams> = {}): Partial<PostParams> {
     this.flush();
+    if (this.watched) { this.watched = false; this.checkEdges(); }
     return { ...(this.transitionPost ?? this.look.post), ...this.post, ...extra };
   }
   /** Draw into another target from here on (an offscreen pass); begin()'s target again with target(null). */
@@ -964,11 +998,15 @@ export class Stage implements ArtOwner {
   sprite(a: Art | Layered, x: number, y: number, o: SpriteOpts = {}): void {
     if ('layers' in a) {
       const at = o.anchor;
+      if (o.haze === undefined && a.data?.haze !== undefined) o = { ...o, haze: a.data.haze };
       for (const l of a.layers) this.sprite(l, x, y, at ? { ...o, anchor: [(at[0] * a.w + (l.ox ?? 0)) / l.w, (at[1] * a.h + (l.oy ?? 0)) / l.h] } : o);
       return;
     }
     const alpha = o.alpha ?? 1;
     if (alpha <= 0) return;
+    // A picture with a sky of its own has its air painted in (paintValley returns haze: 0). A second helping took the
+    // golden hour's lake to one flat peach.
+    if (o.haze === undefined && a.data?.haze !== undefined) o = { ...o, haze: a.data.haze };
     const d = o.depth ?? 1, sc = o.scale ?? 1, sx = (o.sx ?? 1) * sc, sy = (o.sy ?? 1) * sc;
     if (sx === 0 || sy === 0) return;
     const rot = o.rot ?? 0, [axn, ayn] = o.anchor ?? [a.ax, a.ay];

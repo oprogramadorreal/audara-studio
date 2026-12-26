@@ -20,6 +20,40 @@ to draw them. Derive every frame from time so the player can seek to any moment.
 - **Moving between shots.** See [camera and transitions](#camera-and-transitions-camerats-motionts)
   for timing, paths and matching an object across two sets.
 
+## Ready-made
+
+Look here before painting a place or a move. These already have the references' depth, light and motion, and a set
+painted from scratch looks thin beside them. Put your own hand into the thing the story is about.
+
+| For | Use | Rigs |
+|---|---|---|
+| A hillside over a lake (07) | [`Hillside`](#individual-parts). The view alone is `valley`, with strips of `paintMeadow` in front | `golden`, or any outdoor one |
+| A city on the water with its trains (08) | [`Vista`](#building-sets-from-drawings). Towers alone `paintSkyline`, a line of your own `Skyrail` | `blueHour`, `city`, `morning` |
+| A computing hall, a lab, offices, an archive (03, 06) | [`Gallery`](#building-sets-from-drawings). Behind things that hang, `paintDepths` | `hub`, `prize`, `atrium` |
+| A home or a workroom, cut open (05) | `paintInterior`, `paintWorktop`, the lamps, shelves and chairs | `city`, `cabin`, `office` |
+| A library in real depth | [The walking shot](depth.md#a-walking-shot) | `cabin` |
+| A Moon base or open ground (04) | `paintScree`, `paintPod`, `paintArray`, `paintRange` with `bare`, `st.planet` | `moonbase`, `space` |
+| The thing explained | `Exhibit` (layers that open), `Diorama` (a model on a stand), `Panel` and `paintReadout` (diagrams), `drawProjection` (an image in light) | any |
+| Something that travels | `Flight` with `drawSignal`, `drawTube` (a conduit and its packets), `Skyrail` | any |
+| Someone carrying something | [`carry`](#paws-on-things) | any |
+
+The skill's `assets/examples/` holds eleven whole videos built from these.
+
+What goes wrong most often in a new scene:
+
+- **A layer stops inside the frame.** Carry each one past all four edges for the whole camera move. A gap shows the
+  rig's sky colour, and the console names the side.
+- **The painter's origin.** `bakeFit(paint)` finds the box around whatever you paint and keeps your origin as the
+  anchor, so use it for props. `bakeAt(w, h, x, y, paint)` puts the origin at (x, y) in a box of that size and
+  `bake(w, h, paint)` at its top left. What falls outside those two is cut. The console says so when nothing is left.
+- **Haze twice.** `depth` puts a thing in the air. A picture that painted its own (`valley`) takes no more.
+- **Colours typed by hand.** Painters that take `R` find their own. The ones that take `base` and `lit` instead
+  (`paintBushes`, `paintPines`, `paintLeaf`) want a pair from `R.c`, e.g. `leafMid` and `plantLit`.
+  `light: [x, y]` points to where the light comes from. Up is negative.
+- **Feet that slide.** `walkTo` crosses the frame. Toward us or away, use DepthStage and
+  [`card.walk`](depth.md#acting-and-contact).
+- **A face alone.** Say it with the body too, and let `perform` bring the tail and ears along.
+
 ## A scene
 
 For a first 2D render put this in `videos/<id>/scenes/stack.ts` and give it 4 seconds in the timeline.
@@ -105,7 +139,8 @@ export default class Stack extends Scene {
   through the haze, so depth alone hazes a thing by `HAZE_FAR_SUN` at most (0.78, against `HAZE_FAR` 0.92 at night):
   a far tower keeps a lit side and its rows of windows. A pale thing that gives off no light (paper, a plate, a far
   character) says `matte: true` on its sprite, or `st.withMatte(() => …)` round several, and fades as a surface; the
-  squirrels draw matte. Added light (`glow`, `beam`, `rect` with `add`) takes `lands` (0..1): how much of it lies on
+  squirrels draw matte. A painting with its own sky and air has no use for a second haze: its painter returns
+  `{ haze: 0 }` among its data, as the valleys do, and `depth` then only moves it. Added light (`glow`, `beam`, `rect` with `add`) takes `lands` (0..1): how much of it lies on
   what is behind it instead of hanging in the air in front (a wash on a far wall: `lands: 1`).
 - Where paint meets light mix it with `litBy(base, light, k)`. The surface brightens in its own hue and turns to
   the light's near the end, through violet and rose. A straight mix of a navy wall and a lamp's yellow goes grey
@@ -222,7 +257,7 @@ c.restore()
   solve both bodies first. `watch` aims the irises in the turned, tilted face. For a moving
   target in space project its position into the actor's own drawing first.
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
-  `hop(p, t, t0)`, `typing(p, t, k)`. Each pose has its own line (a lean, a stretch or a squash, the head, the ears,
+  `hop(p, t, t0)`, `typing(p, t, k)`. `phase` counts strides of two steps: 1 for each 140 units × scale of ground. Each pose has its own line (a lean, a stretch or a squash, the head, the ears,
   the tail). A lean bends the spine: the rump stays over the feet and the shoulders lead. A standing pose's feet
   stay on the ground: its `lift`, `lean` and `sy` move the body over them; a `stepN` / `stepF` lifts a foot, and
   `dy` carries the whole figure.
@@ -275,8 +310,10 @@ c.restore()
   through the pose's `blinkIn` / `blinkAlso`, so the two never blink side by side; a scene that leaves `poseKeys` for
   another pose within a second of a turn passes both fields on (`withPose(next, { blinkIn: k.blinkIn, blinkAlso:
   k.blinkAlso })`).
-- `express(p, name, k)`, `exprKeys(t, [[t, name], …])`, `EXPR`: `neutral smile delighted surprised worried focused
-  skeptical thinking sad determined`. Most moments need 0.4-0.8 of one, held, changing on a beat of the story.
+- `express(p, name, k)`, `exprKeys(t, [[t, name], …])`, `EXPR`: `neutral smile delighted eager surprised worried focused
+  skeptical thinking sad determined tired strained`. Most moments need 0.4-0.8 of one, held, changing on a beat of the
+  story. Each reads from the front, in three quarters and in profile. The body carries it across a wide shot: for `sad`
+  or `tired` the head and the tail a little low and `sy` near .97, for `strained` a lean against the load.
   `aimed(p, k)` narrows the eyes a little on top of the expression a pose has and draws the body back over feet that
   stay where they stand (strike's `aim`): call it before `hop` and `alive`.
 - Background characters: `silhouette: { color, rim, tailRim, k }`. For a crowd too small to act see `paintFolk`.
@@ -388,6 +425,24 @@ pip.draw(st, x, y, this.act(t), o)
   it and `armN.upper` or `armF.upper` to specify the foreshortening yourself.
   A target high behind a shoulder can still force a fold. Check the arms and
   move the target or the seat if needed.
+- `carry(actor, origin, pose, art, o, {weight, rest})` puts a load in both arms, from a mug to a crate, standing, walking
+  or running, in any view. It finds where to hold it, moves it with the shoulders and keeps it off the face. Draw with
+  the returned `pose` and `opts`, which draw the load as well. To pick it up or set it down give `rest`, its place on
+  the table: close the paws with `weight` while `k` is 1, then bring `k` to 0. Reverse both to put it back.
+
+  ```ts
+  const crate = N.bakeFit(c => N.paintCrate(c, R, 170, 124))      // a field. Its origin is a lower corner
+  // in the act
+  const go = N.walkTo(t, 1.7, 4.6, 560, 1370, 1, 140, 'walk')
+  const early = t < 3, k = early ? 1 - N.smootherstep(1, 1.6, t) : N.smootherstep(4.8, 5.5, t)
+  const held = N.carry(pip, [go.x, 900], N.alive(go.pose, t, 4), crate, { face: go.face }, {
+    weight: N.window01(t, .35, 6.2, .6, .5), rest: { at: [early ? 622 : 1432, 770], k }
+  })
+  ```
+
+  In profile stand with the middle of the load 100 to 180 × scale ahead, on something about 130 high. The body leans in
+  to it. From the front keep it within 90 of the actor's own line. A place out of reach reports the miss.
+  `grips: [[-60,40], [60,40]]` names two points of the art to hold it by, `shift` moves the hold forward and down.
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
   The art's pivot is the first handle unless you give `handle`. Both `handle` and `other`
   (a second handle) are offsets from the pivot in the art.
@@ -618,8 +673,8 @@ keeps one sprite out of it.
   In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 narrows the light on the billows to a sliver. Below 0 it
   covers the heap, and at −1 only the foot is in shade: a cloud that faces the last light.
 - `paintBushes(c,w,h,top,{base,lit,r,seed})` fills a bank from the ground up to an uneven line near `top`. Heads of
-  the default size are the middle distance: a hedge, the planting under a deck. With `r` reaching 100 or more
-  they are the plants near the camera, broad leaves that arch over with sprigs standing out of them, and
+  the default size are the middle distance: a hedge, the planting under a deck. `r` is the largest radius, or
+  `[from,to]`. With `r` reaching 100 or more they are the plants near the camera, broad leaves that arch over with sprigs standing out of them, and
   `blades` (0–1) turns a share of them into long narrow ones. At night the near ones take `base: leafNear,
   lit: leafTealLit`. A cool `base` under a warm `lit` is a lamp on a hedge. Hold `seed` while `light` and
   `litK` change and every leaf keeps its place.
@@ -628,8 +683,8 @@ keeps one sprite out of it.
   `paintPottedPlant`, `paintSmallPlant` (for ivy use `paintSmallPlant(c,R,1,5,{count:3,length:190})` with length
   from the rim before scale), `paintCloudBank` (a bank standing behind a horizon), `paintCloud` (a cloud afloat:
   a high head off the middle, its shoulders, billows running out along a flat base that sinks into the sky;
-  `streak`: one of the thin level clouds near a low sun), `paintMeadow` (a strip of long grass in clumps with
-  small daisies, `wind` 1 right or −1 left independently of `light`, `body` sets the height of its solid part),
+  `streak`: one of the thin level clouds near a low sun), `paintMeadow` (`paintMeadow(c,w,h,R)`, a strip of long grass in clumps with
+  small daisies, for any outdoor rig, `wind` 1 right or −1 left independently of `light`, `body` sets the height of its solid part),
   `paintWipeTree` (a foreground tree that can carry a wipe), `drawMoonR3`, `drawGlints` (strokes of light coming
   and going on water; with a `color`, the upright streaks a polished floor mirrors of the lights above it:
   `streak: 0` for water in a colour of its own).
@@ -947,10 +1002,10 @@ It repeats on the GPU in one draw. The size and anchor cover the whole run, the 
 to zero and painter marks such as sockets belong to the top left tile. Add whole tile widths
 and heights to locate copies. If the pieces need to move separately, place them individually.
 
-`st.begin(out)` selects the target and leaves its pixels in place. Start a full frame with `st.sky(…)`
-or `st.clear(R.c.skyTop)`. Even a backdrop the size of the frame can let the last frame through at
-a soft edge, so the same time looks different after a seek. Extend a blurred backdrop a few pixels
-past the frame throughout the shot to hide the line where its edge lets the clear colour through.
+`st.begin(out)` clears the target to the rig's `skyTop`. Extend a backdrop past the frame throughout the shot, a blurred
+one by a few pixels more. Where it falls short the sky colour shows, and the Stage says so once in the console: which
+side, how much of it and where the camera was. For a flat backdrop follow with `st.clear(colour)` or `st.sky(…)`. To
+draw over what the target already holds, such as a backdrop from a pass of your own, use `st.begin(out, R, true)`.
 
 For the moving shadow of a sleeve or cable, draw the receiver again with a darker `tint` and
 `shadowPath: [a,b,c]`. Give each point a centre and radius `{ x, y, r }` in screen pixels. The cast

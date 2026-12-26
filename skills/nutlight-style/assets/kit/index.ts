@@ -27,7 +27,7 @@ export { sweep, travel, retime, cameraTrack, compareAt, type Comparison, Flight,
 export * from './camera';
 export { Cutout, DrawingBounds, type CutoutOptions } from './cutout';
 export { overlaps, checkHands, scatter, type DrawingPlane } from './overlap';
-export { Solid, sockets, offsetEdge, pin, grasp, rehearse, type CheckActor, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions } from './contact';
+export { Solid, sockets, offsetEdge, pin, grasp, carry, rehearse, type CheckActor, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions, type CarryOptions } from './contact';
 export type { Mirror, MirrorOptions } from './mirror';
 export type { Cord, CordOptions } from './cord';
 export type { Lamp, Face } from './lamp';

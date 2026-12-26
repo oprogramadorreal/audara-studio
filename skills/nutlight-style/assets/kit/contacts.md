@@ -283,7 +283,8 @@ to let go. Move the handle only after contact. From the front the weight goes wi
 `other:[dx,dy]` in the prop's own drawing for a second hand, `lead` to stagger the approach and `otherVia` for a
 different arc. `angle` turns clockwise in the picture. `socket` places a different point, such as the base, at
 the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)` to guide another
-touch. Something carried on a walk goes with the shoulders: add most of the way
+touch. For a load in both arms, still or on a walk, [`carry`](README.md#paws-on-things) does all of this. With `grasp`
+alone, something carried on a walk goes with the shoulders: add most of the way
 `actor.joints(...origin, pose, opts).neck` moves, up, down and side to side, to its mark, or the chin comes down
 on the paws. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top is 68 units above the handle.
 Keep the base on its support while it rests there. Call `watch` before `grasp` so the chin check includes the

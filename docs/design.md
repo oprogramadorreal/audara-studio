@@ -1193,6 +1193,28 @@ the user's own library. They wanted it repeatable without a session reading the 
   A prop's box is measured, not guessed. The boxes worked out by hand had cut the lid of the laptop in two shipped
   scenes, one of them the starter that sessions copy, and nobody had seen it. `bakeFit` paints the prop small once to
   find how far it reaches. A wall or a sky keeps the box its author gives, since there the cut is meant.
+- **A load is one thing to ask for.** Holding something in both arms took two marks, a clearance under the chin, a
+  lean and the sway of the walk, each solved by the scene. A session new to the kit found four helpers and none that
+  did all of it, and its load hung from one paw. `carry` takes the picture of the load and the pose, and finds a hold
+  that both paws reach with their elbows bent. It gives way to the chin and to an arm about to straighten along one
+  smooth curve. A first version corrected each frame after the fact, and the load twitched at a run. In profile the
+  load is painted between the far arm and the body. Over the near sleeve the paws floated on it, and under that
+  sleeve the shoulder showed as a stump.
+- **A face reads from any side.** The expressions had been drawn from the front and thinned out in the turn, so a
+  frown in three quarters was a face at rest. A pressed brow now lies flat on its lid in every view and a firm mouth
+  runs level to its corner. `tired` and `strained` joined the list, since most of what these squirrels act out is
+  work. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
+  back and the tail stands in front of both.
+- **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from
+  what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed
+  through, so a second came out differently after a seek and nothing told the author why. A frame now starts from the
+  rig's sky colour, and the first time an edge is left without paint the console names the scene, the side and the
+  camera. A painter that drew outside its box is named too. A lake view had its air painted in and the stage laid a
+  second haze over it, which took the golden hour to one flat peach. The picture now carries that fact with it. The
+  session had also painted a meadow and hills of its own in a few lobes, while a finished hillside stood far down the
+  guide. The guide now opens with what is ready to use and what most often goes wrong. Turned down: an error in place
+  of the notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in eight and
+  never waits for the GPU, and an export looks at them all).
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. One smooth ramp spread the movement

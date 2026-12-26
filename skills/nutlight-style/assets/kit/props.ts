@@ -194,11 +194,12 @@ interface ClumpTones { fill: string | CanvasGradient; base: string; deep: string
  * them stir (st.sprite's `bend`).
  */
 export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; flowers?: number; base?: string; lit?: string; petal?: string; heart?: string; light?: Pt; body?: number; wind?: 1 | -1 } = {}) {
-  const k = R.c, rnd = mulberry32(o.seed ?? 4), n = o.n ?? Math.round(w / 9);
+  const k = R.c, rnd = mulberry32(o.seed ?? 4), n = o.n ?? Math.round(w / 6.4), dark = airNight(R);
   // (a day palette that names no meadow of its own inherits the night's near-black one: there the plants' greens)
   const own = R.night > 0.5 || luma(k.meadow) > 0.3, base = o.base ?? (own ? k.meadow : mixs(k.plant, k.leafNear, 0.3)), lit = o.lit ?? (own ? k.meadowLit : k.plantLit);
   const [lx, ly] = skyLight(R, o.light), side = o.wind ?? 1, bodyK = clamp(o.body ?? 0.56, 0.1, 0.8);
-  const cool = mixs(base, mixs(k.plant, k.leafNear, .26), o.base ? .62 : .97);
+  // The shade under the blades. In the sun it keeps more of the grass's own gold or green.
+  const cool = mixs(base, mixs(k.plant, k.leafNear, .26), o.base ? .62 : lerp(.62, .97, dark));
   const deep = deepen(cool, 0.31), shade = mixs(base, lit, 0.13), dim = mixs(base, lit, 0.25), mid = mixs(base, lit, 0.4), tipC = mixs(base, lit, 0.74);
   // (a short clump needs a longer run down to the ground: over a tenth of its width the ends are two straight cuts)
   const run = Math.max(w * 0.11, Math.min(w * 0.27, h * 0.95)), ends = (x: number) => smootherstep(0, 1, clamp(Math.min(x, w - x) / run));
@@ -300,7 +301,16 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     for (const tf of tufts) {
       if (!stems && tf.depth > 0.3) { // the flowers' stems stand in the middle of the grass, behind its front tufts
         stems = true; c.fillStyle = dim;
-        for (const f of flowers) limb(c, f.x + f.sx, top(f.x) + h * 0.28, f.x + f.bx, (top(f.x) + h * 0.28 + f.y) / 2, f.x, f.y, 2.6, 1.4);
+        for (const f of flowers) {
+          const rx = f.x + f.sx, ry = top(f.x) + h * 0.28;
+          limb(c, rx, ry, f.x + f.bx, (ry + f.y) / 2, f.x, f.y, 2.6, 1.4);
+          // It grows out of a tuft. Bare, the longer ones were wires stuck in the slope.
+          for (let j = 0; j < 5; j++) {
+            const u = j / 2 - 1, len = h * (0.06 + 0.055 * frnd()) * (1.15 - 0.4 * Math.abs(u));
+            blade(rx + u * h * 0.028, ry + 3, len, len * (0.55 * u + 0.35 * side), 1.3 + len * 0.055, j % 2 ? dim : mid, j === 2 ? tipC : null, 0.5);
+          }
+          c.fillStyle = dim;
+        }
       }
       if (!footed && tf.depth > 0.5) { footed = true; fade(); }
       const cx = tf.x, t = top(cx), e = ends(cx), y0 = Math.min(foot(cx) - 3, t + tf.depth * (h - t) + (tf.depth ? 0 : 2));
@@ -345,7 +355,8 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
         blade(px, y + u * u * r * .06, len, dx, .072 * len + .5, hue, nearRow() < .18 ? mixs(cool, lit, .31) : null);
       }
     }
-    const nt = R.night, petal = mixs(mixs(o.petal ?? k.paper, R.hex.fill, 0.34 * nt), base, 0.2 * nt), pShade = mixs(petal, base, 0.34), heart = mixs(o.heart ?? k.led, base, 0.22 * nt);
+    // Petals take the key's light. Violet fill on white paper turned them to grey china in the golden hour (07 has cream).
+    const petal = mixs(mixs(o.petal ?? mixs(k.paper, R.hex.key, 0.3), R.hex.fill, 0.27 * dark), base, 0.07 * dark), pShade = mixs(petal, base, 0.34), heart = mixs(o.heart ?? k.led, base, 0.22 * dark);
     for (const [i, f] of flowers.entries()) {
       flowerHead(c, f.x, f.y, f.r, { start:f.a0,count:f.np,tilt:.79+.21*Math.cos(f.a0),lx,ly,petal,shade:pShade,heart,base });
       // One blade across the stem, leaving a clean flower silhouette.

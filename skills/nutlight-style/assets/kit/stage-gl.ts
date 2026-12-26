@@ -1077,6 +1077,33 @@ export function underPass() {
     }`, { under: { value: null }, m: { value: new THREE.Vector4() }, nrm: v2(), kind: f1(), inside: f1(), invW: f1(1 / W), invHh: f1(1 / H), feather: f1(1) });
 }
 
+/** For Stage.begin's look at the edges. `open` takes the alpha of an emptied frame to zero and leaves its colour.
+ * `read` then reads the outermost row or column of the drawn frame into one pixel for each side (left, right, top,
+ * bottom): the share of it nothing covered, where that starts from the left or the top, and how many pixels in it goes. */
+export function edgePasses() {
+  const open = new QuadPass('out vec4 fragColor; void main() { fragColor = vec4(0.0); }', {});
+  open.mat.blendSrc = THREE.ZeroFactor; open.mat.blendDst = THREE.OneFactor;
+  open.mat.blendSrcAlpha = THREE.ZeroFactor; open.mat.blendDstAlpha = THREE.ZeroFactor;
+  const read = new QuadPass(/* glsl */ `
+    uniform sampler2D source;
+    out vec4 fragColor;
+    bool bare(ivec2 p) { return texelFetch(source, p, 0).a < 0.8; }
+    void main() {
+      ivec2 size = textureSize(source, 0), far = size - 1;
+      int side = int(gl_FragCoord.x);
+      bool tall = side < 2;
+      ivec2 from = side == 0 || side == 2 ? ivec2(0, far.y) : side == 1 ? far : ivec2(0);
+      ivec2 along = tall ? ivec2(0, -1) : ivec2(1, 0);
+      ivec2 inward = side == 0 ? ivec2(1, 0) : side == 1 ? ivec2(-1, 0) : side == 2 ? ivec2(0, -1) : ivec2(0, 1);
+      int n = tall ? size.y : size.x, count = 0, first = 0, deep = 0;
+      for (int i = 0; i < n; i++) if (bare(from + along * i)) { if (count == 0) first = i; count++; }
+      if (count > 0) for (; deep < 255; deep++) if (!bare(from + along * first + inward * deep)) break;
+      fragColor = vec4(float(count) / float(n), float(first) / float(n), float(deep) / 255.0, count > 0 ? 1.0 : 0.0);
+    }`, { source: { value: null } }, true);
+  read.place(2, 0.5, [2, 0], [0, 0.5]);
+  return { open, read, rt: new THREE.WebGLRenderTarget(4, 1, { depthBuffer: false }) };
+}
+
 /** Copy only the reflected strip from the active frame before blending it back.
  * The two half axes follow the camera, so the mirror line rolls with the floor. */
 export function reflectionPasses() {

@@ -155,8 +155,9 @@ export interface BushOpts {
   /** Near the camera: the scene's warm light, on the margin of a few leaves. */
   edge?: string;
   seed?: number;
-  /** Heads or plants along the bank (default one per 60 px) and their radii (default 40 to 90 px). */
-  n?: number; r?: [number, number];
+  /** Heads or plants along the bank (default one per 60 px) and their radii, from and to (default 40 to 90 px). One
+   * number is the largest. */
+  n?: number; r?: number | readonly [number, number];
   light?: Pt;
   /** 0..1, how strong the light is (default 1). */
   litK?: number;
@@ -172,7 +173,7 @@ export interface BushOpts {
  * leaves that arch over, sprigs standing out of them. Hold `seed` and turn `light` or `litK`: every leaf stays put.
  */
 export function paintBushes(c0: C2, w: number, h: number, top: number, o: BushOpts) {
-  const rnd = mulberry32(o.seed ?? 1), [r0, r1] = o.r ?? [40, 90], m = o.light ?? [0.3, -1], near = r1 >= 100 && (o.leaves ?? true);
+  const rnd = mulberry32(o.seed ?? 1), [r0, r1] = typeof o.r === 'number' ? [o.r * 0.45, o.r] : o.r ?? [40, 90], m = o.light ?? [0.3, -1], near = r1 >= 100 && (o.leaves ?? true);
   const lm = Math.hypot(m[0], m[1]) || 1, L: Pt = [m[0] / lm, m[1] / lm], k = clamp(o.litK ?? 1), span = h - top, size = (r0 + r1) / 2;
   const n = o.n ?? Math.ceil(w / (size * (near ? 1.05 : 0.92))), all: { x: number; y: number; r: number }[] = [];
   // Rows from the uneven top line down to the ground, each a little wider than the one above it.

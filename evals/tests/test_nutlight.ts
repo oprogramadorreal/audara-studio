@@ -1634,7 +1634,7 @@ if (project) {
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
   const guides=path.join(dir,'kit/overlap.ts');
   await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
-  const { Solid, offsetEdge, pin, grasp, Attachment, rehearse } = await import(contacts);
+  const { Solid, offsetEdge, pin, grasp, carry, Attachment, rehearse } = await import(contacts);
   const { overlaps, checkHands, scatter } = await import(guides);
   // A head can clear a shelf while the cap still catches it.
   // At full front the pack is behind the body. It comes into view
@@ -2211,6 +2211,29 @@ if (project) {
       prev = j;
     }
   }
+  // A load in both arms from one call: any size, any view, still, on a walk and at a run. Both paws stay
+  // on it, the load never jumps and never covers the face. At rest it lies exactly where the scene put it.
+  for (const [view, turn] of [['side', 0], ['side', 1.2], ['front', 0], ['front', 1], ['away', .4]] as const)
+    for (const [w, h] of [[170, 148], [150, 66], [120, 210], [300, 60], [44, 48]])
+      for (const [face, scale, last] of [[1, 1.3, 3.1], [-1, .6, 1.6]]) {
+        const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, o = { view, face, scale };
+        let before: number[] | undefined, step: number[] | undefined;
+        for (let i = 0; i <= 240; i++) {
+          const t = i / 60, go = walkTo(t, .3, last, 400, 400 + face * 700 * scale, scale), at = [go.x, 800];
+          const p = alive({ ...go.pose, turn }, t, 5), { pose, opts, prop, grip, gripF } = carry(actor, at, p, box, o), where = w + '×' + h + ' ' + view + ' at ' + t;
+          const j = actor.joints(...at, pose, opts);
+          assert.ok(dist(j.grip, grip) < .6 * scale && dist(j.gripF, gripF) < .6 * scale, 'a paw off the load ' + where);
+          if (view === 'front') assert.ok(actor.faceGap(...at, pose, prop.edge([0, -h]), opts) > -1.5 * scale, 'the load in the face ' + where);
+          const s = actor.joints(...at, p, o), now = [0, 1].map(n => (prop.pivot[n] - (s.shoulderN[n] + s.shoulderF[n]) / 2) / scale), d = before && [now[0] - before[0], now[1] - before[1]];
+          if (d && step) assert.ok(Math.hypot(d[0] - step[0], d[1] - step[1]) < 1.2, 'the load twitched in the arms, ' + where);
+          before = now; step = d;
+        }
+        const rest = [400 + face * 90 * scale, 800 - 150 * scale], still = { ...POSE.stand, turn };
+        for (const weight of view === 'side' ? [0, .5, 1] : [0]) {
+          const down = carry(actor, [400, 800], still, box, o, { weight, rest: { at: rest, k: 1 } });
+          close(dist(down.prop.pivot, rest), 0);
+        }
+      }
   // Two hands, one rigid prop. The handle in the art is on the near
   // edge, the socket is a moving centre. Body, wrists and panel rotate.
   for(const face of [-1,1]) {

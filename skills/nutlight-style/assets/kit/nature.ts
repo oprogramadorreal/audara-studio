@@ -859,8 +859,9 @@ export function paintStone(c: C2, R: Rig, w: number, h: number, o: RockOptions &
 }
 /** A boulder in the grass or at the water's edge, worn round. Origin at bottom centre. */
 export function paintBoulder(c: C2, R: Rig, w: number, h: number, o: Omit<RockOptions, 'round'> = {}) {
-  const k = R.c;
-  paintRock(c, R, w, h, { seed: 17, base: mixs(k.leafMid, k.leafNear, 0.3), lit: mixs(k.leafMoon, k.leafWarm, 0.3), ...o, round: 0.8 });
+  // By day stone is grey. In a low light it takes the violet of the leaves' shade (07).
+  const k = R.c, day = clamp((0.6 - R.night) / 0.5);
+  paintRock(c, R, w, h, { seed: 17, base: mixs(mixs(k.leafMid, k.leafNear, 0.3), mixs(k.rock, k.hill, 0.45), day), lit: mixs(mixs(k.leafMoon, k.leafWarm, 0.3), mixs(k.regolith, k.hillLit, 0.4), day), ...o, round: 0.8 });
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -926,8 +927,8 @@ function spruce(c: C2, rnd: Rnd, x: number, foot: number, t: number, w: number, 
 }
 export interface PineOptions {
   base: string; lit: string; seed?: number;
-  /** How many, and the range of their heights. */
-  n?: number; hr?: [number, number];
+  /** How many, and their heights, from and to. One number is the tallest. */
+  n?: number; hr?: number | readonly [number, number];
   light?: Pt;
   /** 0..1, how strongly the sunny side of the boughs is picked out. */
   litK?: number;
@@ -940,7 +941,7 @@ export interface PineOptions {
  */
 export function paintPines(c: C2, w: number, h: number, o: PineOptions) {
   if (!(w > 0 && h > 0)) return;
-  const rnd = mulberry32(o.seed ?? 3), n = Math.max(1, Math.round(o.n ?? w / 46)), [h0, h1] = o.hr ?? [h * 0.42, h * 0.94];
+  const rnd = mulberry32(o.seed ?? 3), n = Math.max(1, Math.round(o.n ?? w / 46)), [h0, h1] = typeof o.hr === 'number' ? [o.hr * 0.45, o.hr] : o.hr ?? [h * 0.42, h * 0.94];
   const deep = mixs(o.base, '#000000', 0.34), side = (o.light?.[0] ?? 0.7) < 0 ? -1 : 1, litK = clamp(o.litK ?? 0.8), bank = h * (o.ground ?? 0.16);
   const trees: { x: number; t: number; w: number }[] = [];
   for (let i = 0; i < n;) {

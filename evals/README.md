@@ -685,7 +685,9 @@ the perspective camera, moving supports, cutout intersections and fingertip agai
 The tests use the project's copy of three.js. The wind has to be the same whichever order it is read in,
 a flexed painting keeps its roots still, and a view in layers has to measure like one painting, flat or
 wrapped round the camera. They check both arms through pose changes,
-including a folded elbow, a two-handed carry and a wrist turning through the camera.
+including a folded elbow, a two-handed carry and a wrist turning through the camera. `carry` takes five sizes
+of load through a stand, a walk and a run in each view. Both paws have to stay on it, clear of the face, and it
+may not twitch against the shoulders.
 For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
 between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
 first using keys, then a mirrored blend with breathing. It reports the shortest projected
@@ -734,7 +736,8 @@ It compares the same deck with and without the carriages and checks a short flar
 The whole cast turns, waves and blinks in each view while the test watches for a gradient painted
 under a fading `globalAlpha`, which stopped the preview on the first turn of a head.
 One windy instant is drawn over two different pictures, and after two different cameras. It has to
-match exactly, so nothing of the frame before can stay in it.
+match exactly, so nothing of the frame before can stay in it. A layer that ends inside the frame shows the
+sky's colour whatever was there before, and the console names the side and the depth of the gap once.
 A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
 the chest keeps turning in the same direction. The painted edge is checked against the
 body at fractions of a millionth of a turn from the endpoint. A sweep of discs checks the

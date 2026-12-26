@@ -991,7 +991,7 @@ export class DepthStage extends Stage {
    * Start from the sky colour. Keep only a base painted for this sample. */
   override begin(out: THREE.WebGLRenderTarget, look?: typeof this.look, keep = false) {
     for (const card of this.cards) card.rest();
-    super.begin(out, look);
+    super.begin(out, look, true); // open sky is a backdrop here, so no look at the edges
     if (!keep) this.clear(this.look.skyTop);
     return this;
   }

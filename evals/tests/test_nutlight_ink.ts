@@ -3920,6 +3920,63 @@ try {
       renderer.dispose();
     }
   });
+  // A layer that stopped short of the frame used to show what was drawn there before. The gap takes the
+  // sky's colour now, and the console names its side once for each scene. An empty bake is named too.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { W, H, makeRT, clearRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), R = N.rig('morning'), out = makeRT(), warn = console.warn, said = [];
+    renderer.autoClear = false;
+    const px = new Uint16Array(4), scale = out.width / W, stages = [];
+    const at = (x, y) => {
+      renderer.readRenderTargetPixels(out, Math.round(x * scale), out.height - 1 - Math.round(y * scale), 1, 1, px);
+      return px.slice(0, 3).join();
+    };
+    const stage = (id, more = {}) => {
+      const st = new N.Stage({ renderer, params: {}, W, H, id, export: true, ...more }, R);
+      stages.push(st);
+      return st;
+    };
+    // The card starts at the left edge of the picture and reaches down to `foot`.
+    const frame = (st, foot, before, keep = false) => {
+      clearRT(renderer, out, before);
+      st.begin(out, undefined, keep);
+      st.rect(1300, foot / 2, 2600, foot, '#224466');
+      st.end();
+      return at(700, 1040);
+    };
+    const expect = (n, ...words) => {
+      if (said.length !== n || words.some((w) => !said[n - 1].includes(w))) throw Error('Bare edge: ' + n + ' of ' + words + ', got ' + JSON.stringify(said));
+    };
+    console.warn = (...a) => said.push(a.join(' '));
+    try {
+      const short = stage('short'), a = frame(short, 1000, [1, 0, 0]), b = frame(short, 1000, [0, 0, 1]);
+      if (a !== b || a === at(700, 500)) throw Error('A gap kept the frame before: ' + [a, b]);
+      expect(1, "'short'", 'bottom edge', '80 px deep on 100%');
+      frame(stage('whole'), 1080, [1, 0, 0]);
+      expect(1);
+      const red = frame(stage('kept'), 1000, [1, 0, 0], true), one = T.DataUtils.toHalfFloat(1);
+      if (red !== [one, 0, 0].join()) throw Error('Lost a backdrop to keep: ' + red);
+      expect(1);
+      const aside = stage('aside');
+      aside.cam = N.cam(930, 540);
+      frame(aside, 1100, [0, 0, 0]);
+      expect(2, "'aside'", 'left edge', '30 px deep on 100%', 'camera at 930, 540');
+      frame(stage('live', { export: false }), 1000, [0, 0, 0]);
+      for (let i = 0; i < 200 && said.length < 3; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(3, "'live'", 'bottom edge');
+      N.bake(40, 32, (c) => c.fillRect(-60, 0, 40, 32));
+      expect(4, '40 × 32', 'came out empty');
+      N.bake(40, 32, (c) => c.fillRect(2, 2, 3, 3));
+      expect(4);
+    } finally {
+      console.warn = warn;
+      for (const st of stages) st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // A single sample can tip a palette vote and recolour a whole layer.
   // Draw at the same grid size in a preview and an export context.
   const grid = () =>

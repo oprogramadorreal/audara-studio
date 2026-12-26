@@ -176,6 +176,14 @@ function paintOrigin(c: CanvasRenderingContext2D, w: number, h: number, o: BakeO
   return { ox, oy, ax: o.anchor?.[0] ?? ox / w, ay: o.anchor?.[1] ?? oy / h };
 }
 
+/** Say so when a painter leaves its box empty, as one that drew beside it does. In backing pixels. Most paintings have
+ * something on the middle row or column, so the rest is seldom read. */
+function checkPainted(c: CanvasRenderingContext2D, x: number, y: number, pw: number, ph: number, size: string, draw: unknown) {
+  const any = (x: number, y: number, w: number, h: number) => c.getImageData(x, y, w, h).data.some((v) => v > 0);
+  if (any(x, y + (ph >> 1), pw, 1) || any(x + (pw >> 1), y, 1, ph) || any(x, y, pw, ph)) return;
+  console.warn(`[bake] a ${size} painting came out empty, so its painter drew beside the box. The origin is the top left corner in bake() and (x, y) in bakeAt(w, h, x, y, paint); bakeFit(paint) finds the box. The painter: ${String(draw).replace(/\s+/g, ' ').slice(0, 90)}`);
+}
+
 /** Paint one piece of art into its own texture. By default draw from the upper left. */
 export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T,
     o: BakeOpts & { defocus?: number } = {}): Art {
@@ -190,6 +198,7 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
   const pivot = paintOrigin(c, w, h, o);
   const data = draw(c);
   c.restore();
+  if (!o.live) checkPainted(c, 0, 0, cv.width, cv.height, `${w} × ${h}`, draw);
   if (blur > 0) {
     c.save();
     c.globalCompositeOperation = 'copy';
@@ -293,6 +302,7 @@ export class Atlas {
     const pivot = paintOrigin(c, w, h, o);
     const data = draw(c);
     c.restore();
+    checkPainted(c, ...[x0, y0, w + 2 * pad, h + 2 * pad].map((v) => Math.round(v * this.res)) as [number, number, number, number], `${w} × ${h}`, draw);
     this.tex.needsUpdate = true;
     // Ceil rounds the backing canvas up to a whole texel. Match the
     // painted transform even on the far shelf at fractional density.

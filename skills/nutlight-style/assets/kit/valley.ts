@@ -51,8 +51,8 @@ function layers(c: C2, w: number, h: number, R: Rig, o: ValleyOptions, parts: re
   c.clip();
   for (const part of parts) PAINT[part](c, w, h, R, plan, o.seed ?? 7, o);
   c.restore();
-  // The path is what sparkles (Stage.stir), as paintLake lays it.
-  return { x, y: sy, r, horizon: y, ...(sun ? { path: { x, y, r: r * 0.52, h: water * 0.9 } } : {}) };
+  // The path is what sparkles (Stage.stir), as paintLake lays it. The air is painted in, so a stage adds none.
+  return { x, y: sy, r, horizon: y, haze: 0, ...(sun ? { path: { x, y, r: r * 0.52, h: water * 0.9 } } : {}) };
 }
 type Layer = (c: C2, w: number, h: number, R: Rig, plan: ReturnType<typeof lakePlan>, seed: number, o: ValleyOptions) => void;
 // The sky goes on behind the shore and past the edges of its sheet. Where it ended at the horizon its last row of texels
@@ -242,7 +242,7 @@ export function valley(w: number, h: number, R: Rig, o: ValleyOptions & {
   // Nothing of the land stands above its highest peak.
   const t = Math.max(0, y - m * 1.06);
   parts.push(bakeAt(w, h - t, 0, -t, (c) => layers(c, w, h, R, o, ['land']), { res }));
-  return layered(w, h, parts, { x, y: sy, r, horizon: y });
+  return layered(w, h, parts, { x, y: sy, r, horizon: y, haze: 0 });
 }
 
 /** A leafy clump growing up from the origin. Unlike an edge-to-edge
@@ -353,7 +353,8 @@ export function paintBough(
     L = o.light ?? R.L,
     rnd = mulberry32(o.seed ?? 39);
   const green = o.foliage ?? mixs(k.leafTeal, k.water, 0.21);
-  const bark = o.bark ?? mixs(k.leafMid, k.leafNear, 0.72),
+  // By day a trunk is wood. Later its dark is the leaves' own.
+  const bark = o.bark ?? mixs(mixs(k.leafMid, k.leafNear, 0.72), k.woodDark, 0.72 * clamp((0.6 - R.night) / 0.5)),
     warm = mixs(k.wood, mixs(k.leafWarm, k.warmLight, 0.58), 0.61);
   const limb = new Path2D(
     'M-80 656 Q-25 386 78 218 Q85 148 112 -19 H227 Q208 90 179 162 Q262 112 363 -21 H484 Q434 54 386 109 Q601 74 706 -24 H779 Q603 129 374 134 Q166 331 78 496 Q25 591 -54 657 Z'
