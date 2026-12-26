@@ -857,11 +857,48 @@ export function paintStone(c: C2, R: Rig, w: number, h: number, o: RockOptions &
     c.fill(worn(drift, h * 0.05));
   }
 }
-/** A boulder in the grass or at the water's edge, worn round. Origin at bottom centre. */
+/**
+ * A boulder in the grass or at the water's edge, worn round (07): one low dome in a cool shade. The light starts thin on
+ * its crest, is broadest on the shoulder that faces it and slims down that flank, beside a plane in half light, and a
+ * paler plane or two turn toward the sky. Origin at bottom centre.
+ */
 export function paintBoulder(c: C2, R: Rig, w: number, h: number, o: Omit<RockOptions, 'round'> = {}) {
+  if (!(w > 0 && h > 0)) return;
   // By day stone is grey. In a low light it takes the violet of the leaves' shade (07).
-  const k = R.c, day = clamp((0.6 - R.night) / 0.5);
-  paintRock(c, R, w, h, { seed: 17, base: mixs(mixs(k.leafMid, k.leafNear, 0.3), mixs(k.rock, k.hill, 0.45), day), lit: mixs(mixs(k.leafMoon, k.leafWarm, 0.3), mixs(k.regolith, k.hillLit, 0.4), day), ...o, round: 0.8 });
+  const k = R.c, day = clamp((0.6 - R.night) / 0.5), rnd = mulberry32(o.seed ?? 17);
+  const base = o.base ?? mixs(mixs(k.leafMid, k.leafNear, 0.3), mixs(k.rock, k.hill, 0.45), day);
+  const lit = o.lit ?? mixs(mixs(k.leafTealLit, k.leafMoon, 0.35), mixs(k.regolith, k.hillLit, 0.4), day), half = mixs(base, lit, 0.36);
+  const side = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1, off = (v: number, by: number) => v * (1 + by * (rnd() - 0.5));
+  // Its outline from the shaded foot (u 0) over the crest to the bright one (u 1), and the same line drawn in by a share d
+  // toward the middle of its foot. It climbs gently out of the shade and drops steeply on the other side, a tall one steeply
+  // on both, and none is quite even.
+  const lean = off(0.12, 2.6), tall = clamp((h / w - 0.4) / 0.7), f1 = 6.28 * rnd(), f2 = 6.28 * rnd();
+  const at = (u: number, d = 0): Pt => {
+    const a = Math.PI * (1 - u), up = Math.max(0, Math.sin(a)), r = 1 + 0.03 * Math.sin(3 * a + f1) * up + 0.016 * Math.sin(5 * a + f2) * up;
+    return [side * (Math.cos(a) + lean * up) * r * (1 - d) * w * 0.48, -(up ** lerp(lerp(1.12, 0.62, u), 1, tall)) * r * (1 - d) * h * 0.96];
+  };
+  const dome = worn([...Array.from({ length: 27 }, (_, i) => at(i / 26)), at(1, 0.14), at(0, 0.14)], w * 0.05);
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, lit, 0.08)], [0.4, base], [1, mixs(base, k.leafNear, 0.35)]]);
+  c.fill(dome);
+  c.save(); onto(c, dome);
+  const plane = (col: string | CanvasGradient, pts: Pt[]) => { c.fillStyle = col; c.fill(polyPath(pts)); };
+  // Where the light begins, its broadest place, and the corner where it turns down the flank.
+  const from = off(0.28, 0.3), wide = off(0.65, 0.08), turn = wide + 0.08, along = (t: number) => lerp(from, wide, t);
+  if (w > 24) plane(half, [at(from, -0.1), at(from + 0.02, 0.04), at(along(0.2), off(0.13, 0.4)), at(along(0.45), off(0.25, 0.3)), at(along(0.6), off(0.2, 0.2)), at(along(0.76), off(0.27, 0.2)), at(wide + 0.02, 0.17), at(wide, -0.2)]);
+  if (w > 40) {
+    // The flank in half light. A dark cleft runs between it and the light.
+    plane(half, [at(wide - 0.01, 0.17), at(wide + 0.05, off(0.35, 0.12)), at(turn + 0.06, off(0.39, 0.12)), at(turn + 0.1, off(0.49, 0.1)), at(0.93, off(0.45, 0.12)), at(1, off(0.51, 0.1)), [side * w, 0], at(turn, -0.2)]);
+    if (w > 70) plane(mixs(base, half, 0.2), [at(wide - 0.03, 0.17), at(turn - 0.02, 0.2), at(turn + 0.08, off(0.23, 0.1)), at(0.9, off(0.29, 0.2)), at(turn + 0.07, off(0.34, 0.1)), at(turn, 0.3)]);
+  }
+  plane(lgrad(c, 0, -h, 0, 0, [[0, lit], [0.5, mixs(base, lit, 0.94)], [1, mixs(base, lit, 0.76)]]), [
+    at(from, -0.1), at(from, 0.012), at(along(0.3), off(0.035, 0.4)), at(along(0.56), off(0.075, 0.3)), at(along(0.68), off(0.06, 0.3)), at(wide - 0.03, off(0.17, 0.1)),
+    at(turn, off(0.22, 0.12)), at(lerp(turn, 1, 0.4), off(0.16, 0.2)), at(lerp(turn, 1, 0.55), off(0.19, 0.2)), at(1, off(0.15, 0.3)), [side * w, 0], at(0.86, -0.4), at(turn, -0.4), at(0.5, -0.3)]);
+  // On most, a long leaf of the light comes off the broad place, over the shade.
+  if (w > 70 && rnd() < 0.75) {
+    const tip = along(off(0.4, 0.8)), d = off(0.37, 0.24);
+    plane(mixs(base, lit, 0.74), [at(tip, d), at(lerp(tip, wide, 0.42), d - 0.09), at(wide - 0.05, 0.16), at(turn - 0.02, 0.21), at(wide - 0.02, d - 0.05), at(lerp(tip, wide, 0.5), d + 0.05)]);
+  }
+  c.restore();
 }
 
 // ------------------------------------------------------------------------------------------------------------

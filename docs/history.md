@@ -3138,7 +3138,9 @@ found a second reach that threw the head 30 units. Trying the acting calls in ev
 dropping the arm to its rest at once, by up to 347 units, as it did in 0.30.0. Full wind on a depth card showed the
 drawing beside it in the atlas. All three have checks finer than a frame. A render of every example with the cut sides
 of its paintings marked in magenta found two laptops without the top of their lids, both from before this change.
-A last look at the finished clips found the low sun tinting the white of the tram driver's far eye.
+A last look at the finished clips found the low sun tinting the white of the tram driver's far eye, and the stones at
+the front of a meadow standing like headstones, one of them lit on the side away from the sun. They are low domes now,
+as in 07.
 Playback keeps the old kit's rate on an RTX 5070 Laptop, 180 to 225 frames a second in every example on a 240 Hz
 screen. It opens a little later. The examples took 2.2 to 4.1 seconds to open, rehearsal included, and take 2.4 to 6.9.
 The relay had reached 16 before its three causes were found (design.md, "A richer

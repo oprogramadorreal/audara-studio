@@ -658,9 +658,10 @@ keeps one sprite out of it.
   `paintIsland` includes its reflection.
   Place the high shore with `crest:1` (right) or `-1` (left). Changing `light` keeps the same island.
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock(c,R,w,h,{seed,base,lit,light,round})`
-  stands on it, two or three blocks leaning together when it is wide. `paintDaisy` and `paintPetal`
+  stands on it, two or three blocks leaning together when it is wide. `paintBoulder` takes the same options but `round`:
+  one low dome worn smooth, for a meadow or a shore. Keep it wider than tall. `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.
-  `paintWildflowers(c,R,w,h,{n,seed,petal,heart,shade})`, `paintBoulder` and `paintSpray` grow
+  `paintWildflowers(c,R,w,h,{n,seed,petal,heart,shade})` and `paintSpray` grow
   from the bottom centre. Try `broad: true` for large leaves and `tip: .8` for rounder ends.
   The clump fits the width and
   height even for a tall planter. For a single leaf, `paintLeaf` accepts `fit: [left, top, w, h]`

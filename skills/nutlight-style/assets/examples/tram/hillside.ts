@@ -26,19 +26,6 @@ export function hillside(st: N.DepthStage) {
     [9.88, -0.84, 1.32, 2.54],
   ] as const)
     st.place(rush, w, [x, y, z], { facing: 'fixed', castShadow: false });
-  const rock = N.bakeAt(
-    946,
-    870,
-    473,
-    861,
-    (c) => {
-      N.paintBoulder(c, R, 946, 841, { base: k.structDeep, lit: k.hill, seed: 39 });
-      c.translate(-449, -626);
-      N.paintMeadow(c, 898, 245, R, { body: 0.58, n: 247, flowers: 45 });
-    },
-    { res: 0.61 }
-  );
-  for (const x of [9.85, 11.87]) st.place(rock, 3.89, [x, -3.68, 1.3], { facing: 'fixed', castShadow: false });
   const fence = N.bakeAt(
     866,
     112,

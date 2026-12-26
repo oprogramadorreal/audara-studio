@@ -507,6 +507,8 @@ export function paintBough(
 }
 
 
+/** Where a hillside's two stones stand across the frame. */
+const STONES = [374, 1172] as const;
 export interface HillsideOptions {
   /** Centre of the line the actors stand on, then its rise per unit to the right (positive downhill). */
   y?: number;
@@ -546,6 +548,7 @@ export class Hillside {
   readonly spray: Art;
   readonly leaves: Art;
   readonly stone?: Art;
+  readonly stoneLeft?: Art;
   private y: number;
   readonly slope: number;
   private side: number;
@@ -802,6 +805,8 @@ export class Hillside {
       },
       { origin: [w / 2 + 19, h + 20], rim: 0.078 },
     ];
+    // The two stones at the front have a drawing each, with the light on the side of the sun.
+    const stone = (x: number, w: number, h: number): Illustration => [w + 15, h + 42, (c) => paintBoulder(c, R, w, h, { seed: seed + x, light: [this.sun ? this.sun.x - x : R.L[0], R.L[1]] }), { origin: [w / 2 + 7.5, h + 30], rim: 0.21 }];
     const count = Math.min(62, Math.round(nf * 11));
     const plants = pack<string>(
       {
@@ -848,16 +853,7 @@ export class Hillside {
             }),
           { origin: [249.5, 311], rim: 0.1 },
         ],
-        ...(o.rocks !== false
-          ? {
-              stone: [
-                448,
-                260,
-                (c) => paintBoulder(c, R, 433, 218, { seed }),
-                { origin: [224, 248], rim: 0.21 },
-              ] as Illustration,
-            }
-          : {}),
+        ...(o.rocks !== false ? { stone: stone(STONES[1], 433, 226), stoneLeft: stone(STONES[0], 452, 250) } : {}),
         ...(count > 0
           ? { daisies: flowers(76, 2, 166, 145), bud: flowers(73, 1, 114, 136), sprig: flowers(121, 4, 186, 156) }
           : {}),
@@ -867,6 +863,7 @@ export class Hillside {
     this.spray = plants.spray!;
     this.leaves = plants.leaves!;
     this.stone = plants.stone;
+    this.stoneLeft = plants.stoneLeft;
     if (count > 0) {
       const random = mulberry32(seed + 21);
       const choices = [plants.daisies, plants.bud, plants.sprig];
@@ -1005,9 +1002,8 @@ export class Hillside {
       bend: 0.2 * this.wind(t - 0.06, xNear + 337 * this.side),
       rot: this.angle + 0.368 * this.side,
     });
-    if (this.stone)
-      for (const x of [374, 1172])
-        st.sprite(this.stone, x, this.floor(x) + 272, { depth: 0.85, sx: x > 960 ? 1 : -1, rot: this.angle });
+    for (const [j, art] of [this.stoneLeft, this.stone].entries())
+      if (art) st.sprite(art, STONES[j]!, this.floor(STONES[j]!) + 272, { depth: 0.85, rot: this.angle });
     for (const [j, b] of this.blades.entries())
       st.sprite(j % 4 ? this.leaves : this.spray, b.x, b.y, {
         scale: b.scale,

@@ -230,7 +230,8 @@ function beacon(c: N.C2, i: number) {
   for (let j = -3; j <= 3; j++) {
     c.save();
     c.translate(j * 48, 16 - rnd() * 17);
-    N.paintBoulder(c, R, 81 + rnd() * 52, 48 + 65 * rnd(), { seed: 71 + i * 7 + j, base: N.mixs(k.towerSide, k.hill, 0.34), lit: k.hillLit });
+    const wide = 94 + rnd() * 62;
+    N.paintBoulder(c, R, wide, wide * (0.44 + 0.2 * rnd()), { seed: 71 + i * 7 + j, base: N.mixs(k.towerSide, k.leafNear, 0.4), lit: N.mixs(k.towerSide, k.hillLit, 0.6) });
     if (j % 2) N.paintSpray(c, R, 108, 68, { seed: 43 + j, base: N.mixs(k.leafTeal, k.plant, 0.4), lit: k.plantLit, density: 12 });
     c.restore();
   }
