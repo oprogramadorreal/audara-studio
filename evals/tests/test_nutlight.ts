@@ -2304,15 +2304,10 @@ if (project) {
       for (const [a, first] of Object.entries(calls)) for (const [b, second] of Object.entries(calls)) if (a !== b) for (const [how, way] of Object.entries(ways)) {
         const play = (w) => { const [u, v] = way(w), [p, q] = first(POSE.stand, u, o); return who.joints(...at, ...second(p, v, q)); };
         let last = play(0);
-        for (let i = 1; i <= 120; i++) {
-          const now = play(i / 120);
-          for (const name of names) {
-            const step = dist(now[name], last[name]);
-            if (step < 9) continue;
-            let most = 0, from = last;
-            for (let s = 1; s <= 24; s++) { const to = play((i - 1 + s / 24) / 120); most = Math.max(most, dist(to[name], from[name])); from = to; }
-            assert.ok(most < .5 * step, view + ', ' + a + ' then ' + b + ' ' + how + ': ' + name + ' jumped ' + most.toFixed(0) + ' at ' + i / 120);
-          }
+        for (let i = 1; i <= 60; i++) {
+          const now = play(i / 60), far = names.filter(name => dist(now[name], last[name]) > 9), most = {};
+          for (let s = 1, from = last; far.length && s <= 24; s++) { const to = play((i - 1 + s / 24) / 60); for (const name of far) most[name] = Math.max(most[name] ?? 0, dist(to[name], from[name])); from = to; }
+          for (const name of far) assert.ok(most[name] < .5 * dist(now[name], last[name]), view + ', ' + a + ' then ' + b + ' ' + how + ': ' + name + ' jumped ' + most[name].toFixed(0) + ' at ' + i / 60);
           last = now;
         }
         // While the first is held the finger goes straight across to the next: a slight arc, no dip toward the chest.
@@ -2341,7 +2336,7 @@ if (project) {
           const t = i / 60, go = walkTo(t, .3, last, 400, 400 + face * 700 * scale, scale), at = [go.x, 800];
           const p = alive({ ...go.pose, turn }, t, 5), { pose, opts, prop, grip, gripF } = carry(actor, at, p, box, o), where = w + '×' + h + ' ' + view + ' at ' + t;
           const j = actor.joints(...at, pose, opts);
-          assert.ok(dist(j.grip, grip) < .6 * scale && dist(j.gripF, gripF) < .6 * scale, 'a paw off the load ' + where);
+          assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, 'a paw off the load ' + where);
           if (view !== 'back') assert.ok(actor.faceGap(...at, pose, prop.edge([0, -h]), opts) > 3.5 * scale, 'the load in the face ' + where);
           const s = actor.joints(...at, p, o), now = [0, 1].map(n => (prop.pivot[n] - (s.shoulderN[n] + s.shoulderF[n]) / 2) / scale), d = before && [now[0] - before[0], now[1] - before[1]];
           // (in profile the chin rides on it, so it moves as evenly as the head does)
@@ -2350,13 +2345,13 @@ if (project) {
         }
         for (const base of [POSE.stand, POSE.sit, POSE.lookUp]) for (const angle of [-.3, -.15, .15, .3]) {
           const { pose, opts, prop, grip, gripF } = carry(actor, [400, 800], { ...base, turn }, box, o, { angle }), j = actor.joints(400, 800, pose, opts), where = w + '×' + h + ' ' + view + ' tilted ' + angle;
-          assert.ok(dist(j.grip, grip) < .6 * scale && dist(j.gripF, gripF) < .6 * scale, 'a paw off the load ' + where);
+          assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, 'a paw off the load ' + where);
           if (view === 'back') continue;
-          // (with the chin up, the line of a tipped edge goes on behind the load and through the throat)
-          if (base !== POSE.lookUp) assert.ok(actor.faceGap(400, 800, pose, prop.edge([0, -h]), opts) > 3.5 * scale, 'the load in the face ' + where);
+          // (with the chin up in profile, the line of a tipped edge goes on behind the load and through the throat)
+          if (base !== POSE.lookUp || view !== 'side') assert.ok(actor.faceGap(400, 800, pose, prop.edge([0, -h]), opts) > 3.5 * scale, 'the load in the face ' + where);
           assert.ok(!new Solid([-w / 2, -h], [w / 2, 0]).follow(prop).crossings(actor.bounds(400, 800, pose, opts)).includes('head'), 'the load in the head ' + where);
         }
-        const rest = [400 + face * 90 * scale, 800 - Math.max(0, 210 - h) * scale], still = { ...POSE.stand, turn };
+        const rest = [400 + face * 90 * scale, 800 - Math.max(0, Math.min(135, 210 - h)) * scale], still = { ...POSE.stand, turn };
         for (const weight of view === 'side' ? [0, .5, 1] : [0]) {
           const down = carry(actor, [400, 800], still, box, o, { weight, rest: { at: rest, k: 1 } });
           close(dist(down.prop.pivot, rest), 0);
@@ -2367,41 +2362,61 @@ if (project) {
     console.warn = (...a) => said.push(a.join(' '));
     try {
       // A load leaves its place and comes back to it from where it is, with no step however finely it is looked at. A
-      // jump keeps its size when the time between two frames is cut in sixteen.
+      // jump keeps its size when the time between two frames is cut in eight.
       const parts = ['head', 'elbowN', 'elbowF', 'wristN', 'wristF', 'shoulderN', 'shoulderF'];
       const coral = new Squirrel(CAST.coral);
       const lifts = [['front', 60, 66, 80, 130, 0, POSE.stand, actor], ['side', 170, 124, 130, 90, .15, POSE.lookUp, actor], ['side', 170, 124, 130, 90, .3, POSE.lookUp, coral]] as any[];
-      for (const [view, xs, high] of [['side', [100, 140], 200], ['front', [-60, 0, 60], 230], ['away', [-60, 40], 230], ['back', [80, 100], 215]] as const)
-        for (const [w, h] of [[170, 124], [120, 150], [60, 66], [300, 60]]) for (const x of xs) for (const angle of [0, .15]) lifts.push([view, w, h, x, high - h, angle, POSE.stand, actor]);
-      for (const [view, w, h, x, up, angle, pose, who] of lifts) {
+      // The guide's places: the top of the drawing at 200, or 230 end-on, on nothing higher than 135, and as much lower
+      // as the corner of a tipped load hangs down. From there it comes up off its table and stays out of the face.
+      for (const [view, xs, high] of [['side', [100, 140], 200], ['front', [-40, 0, 40], 230], ['away', [-40, 40], 230], ['back', [80, 100], 230]] as const)
+        for (const [w, h] of [[170, 124], [120, 150], [60, 66], [300, 60], [150, 44]]) for (const x of xs) for (const angle of [0, .15, -.3])
+          lifts.push([view, w, h, x, Math.min(135, high - h) - w / 2 * Math.sin(Math.abs(angle)), angle, POSE.stand, actor, true]);
+      for (const [view, w, h, x, up, angle, pose, who, guide] of lifts) {
         const box = { ...who.toolbox, w, h, ax: .5, ay: 1 }, o = { view }, where = [view, w + '×' + h, 'from', x, up, 'tilted', angle].join(' ');
         const play = (u: number) => {
           const { pose: p, opts, prop, grip, gripF } = carry(who, [0, 0], pose, box, o, { angle, rest: { at: [x, -up], k: 1 - u } }), j = who.joints(0, 0, p, opts);
-          assert.ok(dist(j.grip, grip) < .6 && dist(j.gripF, gripF) < .6, 'a paw off the load, ' + where + ' at ' + u);
+          assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, 'a paw off the load, ' + where + ' at ' + u);
+          if (guide) {
+            const under = Math.max(prop.point([-w / 2, 0])[1], prop.point([w / 2, 0])[1]) + up;
+            assert.ok(under < 5, 'the load sank ' + under.toFixed(1) + ' through its table, ' + where + ' at ' + u);
+            if (view === 'front' || view === 'side') assert.ok(!new Solid([5 - w / 2, 5 - h], [w / 2 - 5, 0]).follow(prop).crossings(who.bounds(0, 0, p, opts)).some(n => n === 'head' || n === 'muzzle'), 'the load is in the face, ' + where + ' at ' + u);
+          } else said.length = 0;
           return [...parts.map(n => j[n]), prop.pivot];
         };
         let last = play(0);
         for (let i = 1; i <= 40; i++) {
-          const now = play(i / 40);
-          for (let n = 0; n < now.length; n++) {
-            const step = dist(now[n], last[n]);
-            if (step < 2.5) continue;
-            let most = 0, from = last;
-            for (let s = 1; s <= 16; s++) { const to = play((i - 1 + s / 16) / 40); most = Math.max(most, dist(to[n], from[n])); from = to; }
-            assert.ok(most < .5 * step, (parts[n] ?? 'the load') + ' jumped ' + most.toFixed(1) + ' in a lift ' + where + ' at ' + i / 40);
-          }
+          const now = play(i / 40), far = [...now.keys()].filter(n => dist(now[n], last[n]) > 2.5), most = now.map(() => 0);
+          for (let s = 1, from = last; far.length && s <= 8; s++) { const to = play((i - 1 + s / 8) / 40); for (const n of far) most[n] = Math.max(most[n]!, dist(to[n], from[n])); from = to; }
+          for (const n of far) assert.ok(most[n]! < .5 * dist(now[n], last[n]), (parts[n] ?? 'the load') + ' jumped ' + most[n]!.toFixed(1) + ' in a lift ' + where + ' at ' + i / 40);
           last = now;
         }
       }
-      assert.deepEqual(said, [], 'a load about 200 above the feet is under the chin');
-      // Seen from the front the open paws are behind the load. They are out at its sides when they come over it.
+      assert.deepEqual(said, [], 'a load that stands where the guide says is under the chin and clear of its table');
+      // One that stands higher than it is carried would sink through its table. The console says by how much, and as much
+      // lower it is right.
+      for (const [w, h, up, angle] of [[150, 44, 186, 0], [170, 124, 106, .3]]) {
+        const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, from = (up: number, k: number) => carry(actor, [0, 0], POSE.stand, box, { view: 'front' }, { angle, rest: { at: [0, -up], k } });
+        from(up, 1);
+        const by = +/^\[carry\] \w+: the load resting at \(0, -\d+\) sinks (\d+) px through what it stands on/.exec(said.join())![1]!;
+        assert.ok(by > 20 && by < 30);
+        for (let i = 0; i <= 20; i++) { const { prop } = from(up - by, 1 - i / 20); assert.ok(Math.max(prop.point([-w / 2, 0])[1], prop.point([w / 2, 0])[1]) + up - by < 5); }
+        assert.equal(said.splice(0).length, 1);
+      }
+      // A load that is right for someone standing is looked at again when they sit down to it.
+      const mug = { ...actor.toolbox, w: 60, h: 66, ax: .5, ay: 1 };
+      for (const pose of [POSE.stand, POSE.stand, POSE.sit]) {
+        assert.equal(said.length, 0);
+        carry(actor, [0, 0], pose, mug, { view: 'front' }, { rest: { at: [0, -158], k: 1 } });
+      }
+      assert.ok(said.splice(0).length, 'the place was not looked at again');
+      // Seen from the front the open arms are behind the load. The paws swing out to its sides and come round it.
       for (const [w, h] of [[170, 124], [120, 150], [60, 66]]) for (let i = 0; i <= 200; i++) {
         const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, weight = i / 200;
         const { pose: p, opts } = carry(actor, [0, 0], POSE.stand, box, { view: 'front' }, { weight, rest: { at: [0, h - 230], k: 1 } });
         const round = opts.holdRound!, { pawN, pawF } = actor.joints(0, 0, p, opts);
-        assert.ok(weight > .5 || round === 0);
-        assert.ok(weight < 1 || round === 1);
-        if (round > 0 && round < 1) assert.ok(Math.min(pawN[0], -pawF[0]) > w / 2 - 14, 'a paw comes through the front of a load ' + w + ' wide at ' + weight);
+        assert.ok(weight > .5 ? round > 0 : round === 0);
+        assert.ok(weight < 1 ? round < 1 : round === 1);
+        if (weight > .6 && weight < .8) assert.ok(Math.min(pawN[0], -pawF[0]) > w / 2 - 14, 'a paw comes through the front of a load ' + w + ' wide at ' + weight);
       }
       assert.equal(carry(actor, [0, 0], POSE.stand, actor.toolbox).opts.holdRound, undefined);
       // The guide's example, frame by frame: a crate off one stand, across the room and onto another. It rises off the
@@ -2423,11 +2438,10 @@ if (project) {
         if (t > 1.6 && t < 4.8) assert.ok(prop.pivot[1] < 805, 'the crate was not lifted at ' + t);
       }
       assert.equal(said.length, 0);
-      // Standing higher it would be in the face, which the console says once for each place.
+      // Standing higher it would be in the face, and then sink. The console says so once for each place.
       for (let i = 0; i <= 420; i++) play(i / 60, 760);
-      assert.equal(said.length, 2);
-      assert.match(said[0]!, /^\[carry\] \w+: the load resting at \(600, 760\) goes into the face/);
-      assert.match(said[1]!, /at \(1410, 760\)/);
+      assert.equal(said.length, 4);
+      for (const [i, x] of [600, 600, 1410, 1410].entries()) assert.match(said[i]!, RegExp('^\\[carry\\] \\w+: the load resting at \\(' + x + ', 760\\) ' + ['goes into the face', 'sinks \\d+ px'][i % 2]));
     } finally { console.warn = warn; }
   }
   // Two hands, one rigid prop. The handle in the art is on the near

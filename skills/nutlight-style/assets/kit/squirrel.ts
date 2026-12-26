@@ -6432,7 +6432,12 @@ export class Squirrel {
       // interval are different. Curl with the elbow through that
       // ambiguity, or a slight change of bearing flips the wrist.
       const inward = smootherstep(Math.max(1.82, half), Math.PI, Math.abs(turn));
-      const angle = middle + lerp(softLimit(turn, half, .87), -sign * half, inward);
+      const bearing = middle + lerp(softLimit(turn, half, .87), -sign * half, inward);
+      // The wrist is on the arm too, and that is never drawn quite
+      // straight. Turn the palm no further than leaves it there.
+      const line = Math.atan2(dy, dx), away = Math.max(.01, Math.hypot(dx, dy)), most = upper + fore - .5;
+      const free = Math.acos(clamp((away*away + len*len - most*most) / (2*away*len), -1, 1));
+      const angle = line + clamp(lerpAng(line, bearing, 1) - line, -free, free);
       touch = { ...touch, angle };
       p = near ? { ...p, touchN:touch } : { ...p, touchF:touch };
     }

@@ -445,10 +445,11 @@ pip.draw(st, x, y, this.act(t), o)
   ```
 
   At rest the top of the drawing belongs about 200 × scale above the feet, just under the chin (`900 - 200 + crate.oy`
-  above). A small load can stand lower and then rises further. Seen from the front or from behind, where the body
-  doesn't bend to it, make it 230. Higher it goes into the face, which the console reports. In profile its middle
-  belongs 100 to 140 × scale ahead, in the `'back'` view 80 to 100, and from the front or `'away'` within 40 of the
-  actor's own line, on the side they turn to. A place out of reach reports the miss.
+  above), or 230 seen from the front or from behind, where the body doesn't bend to it. What it stands on is never higher
+  than 135 × scale, below where the arms carry it, so that a low load like a book still comes up off its table. One carried
+  tipped stands lower by half its width × the angle. The console says when a load would go into the face or sink through
+  what it stands on. In profile its middle belongs 100 to 140 × scale ahead, in the `'back'` view 80 to 100, and from the
+  front or `'away'` within 40 of the actor's own line, on the side they turn to. A place out of reach reports the miss.
   `grips: [[-60,40], [60,40]]` names two points of the art to hold it by, `shift` moves the hold forward and down,
   `angle` tips it (up to .3 either way).
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.

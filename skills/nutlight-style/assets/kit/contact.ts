@@ -954,7 +954,10 @@ function seat(
     const { span, toward } = grips(), bare = release(release(pose, 'N'), 'F');
     const aimed = (d?: Pt): Touch | undefined => d && { angle: Math.atan2(d[1], (o.face ?? 1) * d[0]), weight: 1, follow: true };
     const free = { ...bare, touchN: aimed(toward), touchF: aimed(span && [-span[0], -span[1]]) };
-    settle(prop, bare, (arm, at) => actor.reachGrip(...origin, ...at, o, free, arm, wristLimit).short);
+    settle(prop, bare, (arm, at) => {
+      const led = endOn(o.view) ? actor.brace(...origin, ...at, o, free, arm, 1, true) : free;
+      return actor.reachGrip(...origin, ...at, o, led, arm, wristLimit).short;
+    });
   }
   const opts: SqDrawOpts = {
     ...o,
@@ -1018,21 +1021,25 @@ export interface CarryOptions extends Omit<GraspOptions, 'handle' | 'other' | 's
 /** How far to give way once a margin of `room` is entered by x: nothing at its edge, then smoothly all of it. */
 const soft = (x: number, room: number) => (x <= 0 ? 0 : x < 2 * room ? (x * x) / (4 * room) : x - room);
 
-/** Where each load has been looked at while it rests. */
-const PLACES = new WeakMap<Art, Pt[]>();
-/** Nothing here moves a load off its place, so one that stands too high goes through the face. Look once at each place. */
-function lookAtRest(actor: Squirrel, origin: Pt, art: Art, at: Pt, { pose, opts, prop }: { pose: SqPose; opts: SqDrawOpts; prop: Attachment }) {
-  const s = opts.scale ?? 1, [x, y] = at, seen = PLACES.get(art) ?? [];
-  if (seen.length > 7 || seen.some(([u, v]) => Math.hypot(u - x, v - y) < 20 * s)) return;
-  PLACES.set(art, [...seen, at]);
+/** Where each load has been looked at while it rests, and where the head was. */
+const PLACES = new WeakMap<Art, (readonly number[])[]>();
+/** Nothing here moves a load off its place. One that stands too high goes through the face, or sinks through what it
+ * stands on as the arms take it. Look once at each place, and again once the head has moved. */
+function lookAtRest(actor: Squirrel, origin: Pt, art: Art, [x, y]: Pt, { pose, opts, prop }: { pose: SqPose; opts: SqDrawOpts; prop: Attachment }, carried: () => Attachment) {
+  const s = opts.scale ?? 1, now = [x, y, ...actor.joints(...origin, pose, opts).head], seen = PLACES.get(art) ?? [];
+  if (seen.length > 7 || seen.some((then) => then.every((v, i) => Math.abs(v - now[i]) < 10 * s))) return;
+  PLACES.set(art, [...seen, now]);
   // The corner of a drawing is often empty.
   const { w, h } = art, left = -art.ax * w, top = -art.ay * h, m = Math.min((5 * s) / prop.scale, w / 4, h / 4);
-  const face = actor.bounds(...origin, pose, opts).filter(({ name }) => name === 'head' || name === 'muzzle');
-  if (!new Solid([left + m, top + m], [left + w - m, top + h]).follow(prop).crossings(face).length) return;
-  const high = origin[1] - Math.min(prop.point([left, top])[1], prop.point([left + w, top])[1]);
-  console.warn(
-    `[carry] ${actor.spec.name}: the load resting at (${Math.round(x)}, ${Math.round(y)}) goes into the face. Its top is ${Math.round(high)} px above the feet and belongs at about ${Math.round((endOn(opts.view) ? 230 : 200) * s)}: stand it lower`
-  );
+  const load = `[carry] ${actor.spec.name}: the load resting at (${Math.round(x)}, ${Math.round(y)})`;
+  const face = opts.view === 'back' || opts.view === 'away' ? [] : actor.bounds(...origin, pose, opts).filter(({ name }) => name === 'head' || name === 'muzzle');
+  if (new Solid([left + m, top + m], [left + w - m, top + h]).follow(prop).crossings(face).length) {
+    const high = origin[1] - Math.min(prop.point([left, top])[1], prop.point([left + w, top])[1]);
+    console.warn(`${load} goes into the face. Its top is ${Math.round(high)} px above the feet and belongs at about ${Math.round((endOn(opts.view) ? 230 : 200) * s)}: stand it lower`);
+  }
+  const lowest = (at: Attachment) => Math.max(...[top, top + h].flatMap((v) => [left + m, left + w - m].map((u) => at.point([u, v])[1])));
+  const sinks = lowest(carried()) - lowest(prop);
+  if (sinks > 4 * s) console.warn(`${load} sinks ${Math.round(sinks)} px through what it stands on, on the way to the arms: stand it that much lower`);
 }
 
 /** A load in both arms, standing or on a walk, in any view. It finds a hold that both paws reach with their elbows bent,
@@ -1046,7 +1053,8 @@ export function carry(
   o: SqDrawOpts = {},
   { grips, rest, shift = [0, 0], angle = 0, scale = 1, weight = 1, ...how }: CarryOptions = {}
 ) {
-  const s = o.scale ?? 1,
+  const start = pose,
+    s = o.scale ?? 1,
     face = o.face ?? 1,
     front = endOn(o.view),
     turn = pose.turn ?? 0,
@@ -1131,9 +1139,15 @@ export function carry(
     how = { ...how, via: swing(a, side), otherVia: how.otherVia ?? swing(b, -side) };
   }
   const held = seat(actor, origin, pose, art, prop, o, { ...how, weight, handle: a, other: b }, settle);
-  if (round) held.opts.holdRound = smootherstep(0.6, 0.8, weight);
+  if (round) held.opts.holdRound = Math.max(0, 2 * weight - 1);
   if (!front) held.opts.holdBetween = true;
-  if (rest && k > 0.98 && weight > 0.98 && o.view !== 'back' && o.view !== 'away') lookAtRest(actor, origin, art, rest.at, held);
+  if (rest && k > 0.98 && weight > 0.98) lookAtRest(actor, origin, art, rest.at, held, () => {
+    try {
+      return carry(actor, origin, start, art, o, { grips, shift, angle, scale, weight, ...how }).prop;
+    } catch {
+      return held.prop; // (out of reach there, which the lift will say)
+    }
+  });
   return held;
 }
 
