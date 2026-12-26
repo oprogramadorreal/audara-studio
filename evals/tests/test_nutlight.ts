@@ -2369,7 +2369,7 @@ if (project) {
       // The guide's places: the top of the drawing at 200, or 230 end-on, on nothing higher than 135, and as much lower
       // as the corner of a tipped load hangs down. From there it comes up off its table and stays out of the face.
       for (const [view, xs, high] of [['side', [100, 140], 200], ['front', [-40, 0, 40], 230], ['away', [-40, 40], 230], ['back', [80, 100], 230]] as const)
-        for (const [w, h] of [[170, 124], [120, 150], [60, 66], [300, 60], [150, 44]]) for (const x of xs) for (const angle of [0, .15, -.3])
+        for (const [w, h] of [[170, 124], [120, 150], [60, 66], [300, 60], [150, 44]]) for (const x of xs) for (const angle of [0, .1, -.2])
           lifts.push([view, w, h, x, Math.min(135, high - h) - w / 2 * Math.sin(Math.abs(angle)), angle, POSE.stand, actor, true]);
       for (const [view, w, h, x, up, angle, pose, who, guide] of lifts) {
         const box = { ...who.toolbox, w, h, ax: .5, ay: 1 }, o = { view }, where = [view, w + '×' + h, 'from', x, up, 'tilted', angle].join(' ');
@@ -2378,7 +2378,7 @@ if (project) {
           assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, 'a paw off the load, ' + where + ' at ' + u);
           if (guide) {
             const under = Math.max(prop.point([-w / 2, 0])[1], prop.point([w / 2, 0])[1]) + up;
-            assert.ok(under < 5, 'the load sank ' + under.toFixed(1) + ' through its table, ' + where + ' at ' + u);
+            assert.ok(under < .1, 'the load sank ' + under.toFixed(1) + ' through its table, ' + where + ' at ' + u);
             if (view === 'front' || view === 'side') assert.ok(!new Solid([5 - w / 2, 5 - h], [w / 2 - 5, 0]).follow(prop).crossings(who.bounds(0, 0, p, opts)).some(n => n === 'head' || n === 'muzzle'), 'the load is in the face, ' + where + ' at ' + u);
           } else said.length = 0;
           return [...parts.map(n => j[n]), prop.pivot];

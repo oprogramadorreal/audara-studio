@@ -451,7 +451,7 @@ pip.draw(st, x, y, this.act(t), o)
   what it stands on. In profile its middle belongs 100 to 140 × scale ahead, in the `'back'` view 80 to 100, and from the
   front or `'away'` within 40 of the actor's own line, on the side they turn to. A place out of reach reports the miss.
   `grips: [[-60,40], [60,40]]` names two points of the art to hold it by, `shift` moves the hold forward and down,
-  `angle` tips it (up to .3 either way).
+  `angle` tips it, up to .3 either way or .2 for one that comes off a table.
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
   The art's pivot is the first handle unless you give `handle`. Both `handle` and `other`
   (a second handle) are offsets from the pivot in the art.
