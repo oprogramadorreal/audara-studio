@@ -3749,7 +3749,7 @@ function pawGuides(id: 'N' | 'F', wrist: Pt, arm: ArmSolved, quarter: number, ne
   ];
 }
 
-function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap = 0, turn = 0, radius = 18, mouth?: number) {
+function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap = 0, turn = 0, radius = 18, mouth?: number, cuff = false) {
   const T = ramp(f), paw = new Path2D();
   const { d, k, v, flat, fade, alpha, heel } = mouth === undefined
     ? pawOutline(paw, point, curl, pad, wrap, turn, radius)
@@ -3854,13 +3854,21 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap =
   c.restore();
   if (mouth !== undefined) {
     // One clean edge, with the shade it casts on the hand (04).
-    const R = 40, x = 1.5 - R, edge = ell(x * Math.cos(mouth), x * Math.sin(mouth), R, R);
+    const R = 40, upTo = (x: number) => ell((x - R) * Math.cos(mouth), (x - R) * Math.sin(mouth), R, R), edge = upTo(1.5);
     c.save();
     c.globalCompositeOperation = 'source-atop';
     c.strokeStyle = css(T.crease, .5); c.lineWidth = 8; c.stroke(edge);
     c.strokeStyle = GEAR.suit; c.lineWidth = 2.4; c.stroke(edge);
     c.globalCompositeOperation = 'destination-out';
     c.fill(edge);
+    if (cuff) {
+      // Over a prop that hides the sleeve, its end comes with the hand.
+      const cloth = new Path2D();
+      pawOutline(cloth, point, curl, pad, wrap, -1);
+      c.globalCompositeOperation = 'destination-over';
+      c.fillStyle = mixs(GEAR.suitLit, GEAR.suit, .76);
+      c.clip(upTo(5)); c.fill(cloth);
+    }
     c.restore();
   }
 }
@@ -5586,7 +5594,7 @@ export interface SqDrawOpts extends DrawOpts {
   holdBetween?: boolean;
   /** Seal the palm over the prop as it closes. Set by grasp(). */
   holdWeight?: number;
-  /** From the front, how far the fingers have come round a load: at 0 the open paws are still behind it. Set by carry(). */
+  /** From the front, how far the arms have come round a load from its sides: at 0 they are still behind it. Set by carry(). */
   holdRound?: number;
   /** what to skip (a chair hides the legs) */
   noLegs?: boolean;
@@ -7265,6 +7273,7 @@ export class Squirrel {
       ? st.redraw(TAIL_W, TAIL_H, -TAIL_BOX.x0, -TAIL_BOX.y0, this.res, c => paintTail(c, this.spec.fur, this.spec.darkTip, tip),
         TAIL_RIM, [this, 'tail', tip], 'visible')
       : P2.tail;
+    let veil: Clip | undefined; // (over an arm that comes round a load)
     const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; unlit?: Part } = {}) => {
       if (!a) return;
       // (a part drawn again without its edge light goes over a solid figure only: twice in a fade, it would show as a box,
@@ -7276,7 +7285,7 @@ export class Squirrel {
       const X = x + face * q[0] * s, Y = y + q[1] * s;
       const geo = { rot: face * rot, sx: face * (o2.sx ?? 1) * s * (o2.scale ?? 1), sy: (o2.sy ?? 1) * s * (o2.scale ?? 1), anchor: o2.anchor, bend: o2.bend ? face * o2.bend : undefined };
       st.sprite(a, X, Y, {
-        ...base, ...geo,
+        ...base, ...geo, ...(veil && { clip: veil }),
         tint: o2.tint ?? tint, alpha: al, rim: again ? 0 : rimK * (a.rim ?? 0) * (sil ? 3 : 1), rimColor: o2.rimColor ?? (sil ? sil.rim : undefined) ?? o.rimColor,
         sourceRim: again ? 0 : o2.srcRim ?? a.rim ?? 0, crop: o2.unlit,
         backRim: a === tailArt ? 1 : a === P2.earF || a === P2.earN ? .9 : undefined,
@@ -7300,6 +7309,9 @@ export class Squirrel {
     // The drawing behind a shared prop retains the closed palm,
     // finger tone and wrist angle. Only the prop itself waits.
     const held = split ? null : o.hold;
+    // A prop in the hands is between them and their sleeves. From the
+    // front, the arms go right round a load.
+    const parted = !!held && !away && (front ? o.holdRound === undefined : !o.holdBetween);
     // Keep the illustration readable when the actor faces left.
     const placeHeld = (art: Art) =>
       put(art, o.holdAt ?? fromWrist(R.armN, GRIP), o.holdRot ?? 0, {
@@ -7555,17 +7567,18 @@ export class Squirrel {
       // to the forearm. Pressed flat, a hand leaves its wrist at 45°.
       const flip = near ? 1 : Math.sign(farPalm(front, p, R.quarter));
       const mouth = g.suit ? .4 * flip * Math.sin(arm.a2 - arm.aPaw) - .51 * clamp(pad, -1, 1) : undefined;
+      const cuff = !!g.suit && (split ? split.from === 'wrist' && split.arm !== (near ? 'F' : 'N') : parted && (near || !!o.holdBoth));
       if (pad) {
         const turn = padTurn(arm, (near ? p.touchN : p.touchF)?.pad);
         const radius = wristRadius(near ? rk : rkF, front);
         return st.redraw(92, 88, 24, 44, this.res, c =>
-          paintPaw(c, this.spec.fur, finger, curl, pad, 0, turn, radius, mouth), 0, [this, finger, curl, pad, turn, radius, mouth], 'visible');
+          paintPaw(c, this.spec.fur, finger, curl, pad, 0, turn, radius, mouth, cuff), 0, [this, finger, curl, pad, turn, radius, mouth, cuff], 'visible');
       }
       if (!hold && mouth === undefined) {
         if (!finger && !curl) return P2.paw;
         if (finger === 1) return P2.pawPoint;
       }
-      return st.redraw(84, 48, 24, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl, 0, hold, 0, 18, mouth), 0, [this, finger, curl, hold, mouth], 'visible');
+      return st.redraw(84, 48, 24, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl, 0, hold, 0, 18, mouth, cuff), 0, [this, finger, curl, hold, mouth, cuff], 'visible');
     };
     const pawN = hand(R.armN, pointN, p.armN.curl, p.touchN?.pad, wrapN);
     const padF = farPad(p, front);
@@ -7611,16 +7624,40 @@ export class Squirrel {
         // A far arm marked across reaches in front of the resting one.
         // Keep that order throughout the gesture, including below the
         // chin where the forearm no longer needs an extra pass.
-        if (away && held) placeHeld(held);
-        const over = !away && held, round = clamp(o.holdRound ?? 1), closed = over && round === 1;
-        if (across) tube(R.armN, rk, undefined, closed ? null : pawN, 1, ovN >= 1 ? 1 : 0);
-        tube(R.armF, rkF, undefined, closed && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
-        if (!across) tube(R.armN, rk, undefined, closed ? null : pawN, 1, ovN >= 1 ? 1 : 0);
-        if (over) {
-          placeHeld(over);
-          if (o.holdBoth) fingers(R.armF, pawF, undefined, round);
-          fingers(R.armN, pawN, undefined, round);
+        const both = (n: Art | null, f: Art | null, load?: Art) => {
+          const round = clamp(o.holdRound ?? 1), fade = load && sceneClip ? round : 1;
+          const one = (out: 1 | -1) => {
+            veil = load && round < 1 && !sceneClip ? comeRound(load, out, round) : undefined;
+            if (out > 0) tube(R.armN, rk, undefined, n, 1, ovN >= 1 ? 1 : 0, fade);
+            else tube(R.armF, rkF, undefined, f, -1, ovF >= 1 ? 1 : 0, fade);
+            veil = undefined;
+          };
+          if (across) one(1);
+          one(-1);
+          if (!across) one(1);
+        };
+        // Each arm comes round a load from its own side. A straight edge
+        // travels in to the middle. Outside of it the arm is in front.
+        const comeRound = (load: Art, out: 1 | -1, round: number): Clip => {
+          const at = o.holdAt ?? fromWrist(R.armN, GRIP), rot = face * (o.holdRot ?? 0), side = face * out;
+          const u = (+(side > 0) - (o.holdAnchor?.[0] ?? load.ax) - .5 * side * round) * load.w * (o.holdScale ?? 1);
+          const on = (d: number) => P(x + (face * at[0] + d * Math.cos(rot)) * s, y + (at[1] + d * Math.sin(rot)) * s, d1);
+          const a = on(u), b = on(u + side), r = 6e4, k = r / Math.max(1e-6, Math.hypot(b.x - a.x, b.y - a.y));
+          return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, r };
+        };
+        if (parted) {
+          both(null, o.holdBoth ? null : pawF);
+          placeHeld(held);
+          if (o.holdBoth) fingers(R.armF, pawF);
+          fingers(R.armN, pawN);
+          return;
         }
+        if (away && held) placeHeld(held);
+        const load = away ? undefined : held;
+        if (!load || o.holdRound! < 1) both(pawN, pawF);
+        if (!load) return;
+        placeHeld(load);
+        if (o.holdRound! > 0) both(pawN, pawF, load);
       };
       if (away) arms();
       const haunch = (L: typeof R.legN, thigh: Art | undefined, alpha = 1) => {
@@ -7673,7 +7710,7 @@ export class Squirrel {
       });
     };
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
-    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), held && o.holdBoth && !o.holdBetween ? null : pawF, -1);
+    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), parted && o.holdBoth ? null : pawF, -1);
     if (!back) {
       if (!o.noLegs) leg(R.legF, false);
       if (!farUp) farArm();
@@ -7698,7 +7735,7 @@ export class Squirrel {
     // a far paw raised up behind the crown (cheer) shows over the back of the head
     if (farUp) farArm();
     // 6 the near arm (in front of the body) and what it holds
-    if (held && !o.holdBetween) {
+    if (parted) {
       tube(R.armN, rk, undefined, null);
       placeHeld(held);
       if (o.holdBoth) fingers(R.armF, pawF, mul(FAR_TINT));

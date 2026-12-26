@@ -429,8 +429,9 @@ pip.draw(st, x, y, this.act(t), o)
   A target high behind a shoulder can still force a fold. Check the arms and
   move the target or the seat if needed.
 - `carry(actor, origin, pose, art, o, {weight, rest})` puts a load in both arms, from a mug to a crate, standing, walking
-  or running, in any view. It finds where to hold it, moves it with the shoulders and keeps it off the face. Draw with
-  the returned `pose` and `opts`, which draw the load as well. To pick it up or set it down give `rest`, its place on
+  or running, in any view. It finds where to hold it, moves it with the shoulders and keeps it off the face. From the
+  front both arms come round it from its sides as they close. Draw with the returned `pose` and `opts`, which draw the
+  load as well. To pick it up or set it down give `rest`, its place on
   the table: close the paws with `weight` while `k` is 1, then bring `k` to 0. Reverse both to put it back.
 
   ```ts
@@ -489,7 +490,8 @@ pip.draw(st, x, y, this.act(t), o)
   For [two actors sharing an object](contacts.md#pass-one-object-between-two-actors), use `'grip'`
   after `grasp`. It keeps the fingers closed around the handles while you draw the object once.
   On transparent glass, check both wrists. Bring forward only the hand whose wrist clears the glass
-  or the change of colour from forearm to paw can look like a gap.
+  or the change of colour from forearm to paw can look like a gap. A suit's hand brings the end of its sleeve along, so
+  that it isn't left cut off at the wrist.
   The kit's toolbox has its anchor on the handle, so `hold: sq.toolbox` seats it in the paw.
 - At a hard surface keep `reachNw: 1` through the last part of the approach, contact and lift. Move the
   target itself. For a button pressed to the right, aim at `buttonLeft - gap`, where `buttonLeft` follows

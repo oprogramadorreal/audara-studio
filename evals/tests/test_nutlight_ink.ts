@@ -3184,25 +3184,47 @@ try {
         );
         return Math.max(tile[2], tile[6], tile[10], tile[14]);
       };
+      // The same goes for a suit, and where only the hands come over it.
+      // With its sleeve hidden, a hand ending at the cuff looked cut off.
+      const dressed = card.actor({ ...N.CAST.amber, gear: { suit: true } });
+      // (one read around both hands instead of one for each point)
+      const pairW = 460 * SCALE, pairH = 270 * SCALE, pair = new Uint16Array(pairW * pairH * 4), pairX = SCALE * (486 - 230), pairY = card.image.height - SCALE * 596;
+      const probe = ([x, y]) => {
+        const u = Math.round(SCALE * (x + 486)) - 1 - pairX, v = card.image.height - Math.round(SCALE * (y + 596)) - 1 - pairY, at = 4 * (v * pairW + u) + 2;
+        if (u < 0 || v < 0 || u > pairW - 2 || v > pairH - 2) throw Error('a wrist outside the picture ' + [x, y]);
+        return Math.max(pair[at], pair[at + 4], pair[at + 4 * pairW], pair[at + 4 * pairW + 4]);
+      };
       let worst = 0;
-      for (const face of [-1, 1])
+      for (const [who, view, pass] of [
+        [actor, 'front', 'hold'], [actor, 'front', 'grip'], [actor, 'side', 'hold'],
+        [dressed, 'front', 'hold'], [dressed, 'front', 'grip'], [dressed, 'front', 'wrist'], [dressed, 'side', 'hold'],
+      ]) for (const face of [-1, 1])
         for (let i = 0; i <= 24; i++) {
-          const a = Math.sin(0.3 * i) * 0.41;
+          // (in profile the near hand takes the side by the body)
+          const side = view === 'side', a = Math.sin(0.3 * i) * (side ? .2 : .41), half = side ? -50 : 69;
           const p = { ...N.POSE.stand, reachK: 1.28, reachKF: 1.28 };
-          const prop = new N.Attachment([0, -145], a, 1, [-69 * face, 0]);
+          const prop = new N.Attachment(side ? [70 * face, -112] : [0, -145], a, 1, [-half * face, 0]);
           const grip = N.grasp(
-            actor,
+            who,
             [0, 0],
             p,
             sign,
             prop,
-            { view: 'front', face, holdAnchor: [0.5 + (69 * face) / 280, 0.5] },
-            { other: [-138 * face, 0], curl: i % 2 ? 0.8 : 0 }
+            // (and an option left from a load in profile changes nothing from the front)
+            { view, face, holdAnchor: [0.5 + (half * face) / 280, 0.5], ...(!side && i % 3 === 0 && { holdBetween: true }) },
+            { other: [-2 * half * face, 0], curl: i % 2 ? 0.8 : 0 }
           );
           st.begin(out);
-          card.draw(st, actor, grip.pose, grip.opts);
-          const j = actor.joints(0, 0, grip.pose, grip.opts);
-          if (DataUtils.fromHalfFloat(blue([0, -145])) < 0.375) throw Error('card missing');
+          card.draw(st, pass === 'hold' ? who : Object.assign(Object.create(who), {
+            draw(st, x, y, p, o) {
+              const hands = who.drawBehind(st, x, y, p, o, pass);
+              st.sprite(sign, x + prop.pivot[0], y + prop.pivot[1], { rot: a, anchor: o.holdAnchor });
+              hands();
+            },
+          }), grip.pose, grip.opts);
+          const j = who.joints(0, 0, grip.pose, grip.opts);
+          renderer.readRenderTargetPixels(card.image, pairX, pairY, pairW, pairH, pair);
+          if (DataUtils.fromHalfFloat(probe(prop.point([-half * face, 0]))) < 0.375) throw Error('card missing');
           for (const [w, g] of [
             [j.wristN, j.grip],
             [j.wristF, j.gripF],
@@ -3215,13 +3237,35 @@ try {
               [-1.36, 0], [-1, -.6], [-1, .6], [-.46, 0], [0, 0], [0, -1], [0, 1],
               [.5, 0], [.84, 0], [.84, .65], [.84, -.65],
             ]) {
-              worst = Math.max(worst, blue([w[0] + u * dx - v * dy, w[1] + u * dy + v * dx]));
+              if (pass === 'wrist' && u < -1) continue; // (an open hand's heel ends there)
+              worst = Math.max(worst, probe([w[0] + u * dx - v * dy, w[1] + u * dy + v * dx]));
             }
           }
           st.end();
           samples++;
         }
       if (DataUtils.fromHalfFloat(worst) > 0.157) throw Error('blue through wrist: ' + DataUtils.fromHalfFloat(worst));
+      // Both arms come round a load from its sides. At every moment each
+      // point of the card is either behind an arm or in front of it.
+      const across = 280 * SCALE, down = 126 * SCALE, front = new Uint16Array(across * down * 4);
+      for (const who of [actor, dressed]) for (const face of [-1, 1]) {
+        let last = 0;
+        for (let i = 9; i <= 20; i++) {
+          const at = [0, -167], { pose, opts } = N.carry(who, [0, 0], N.POSE.stand, sign, { view: 'front', face, light: false }, { weight: i / 20, rest: { at, k: 1 } });
+          st.begin(out);
+          card.draw(st, who, pose, opts);
+          renderer.readRenderTargetPixels(card.image, SCALE * (card.x - 140), card.image.height - SCALE * (card.y - 104), across, down, front);
+          st.end();
+          let half = 0, arms = 0;
+          for (let j = 2; j < front.length; j += 4) {
+            const b = DataUtils.fromHalfFloat(front[j]!);
+            arms += +(b < .25); half += +(b > .25 && b < .7);
+          }
+          if (half > 2600 || arms < last - 400) throw Error('arms fade over a load ' + [who === dressed, face, i, half, arms, last]);
+          last = arms;
+        }
+        if (last < 9000) throw Error('no arms over the load ' + [who === dressed, face, last]);
+      }
       // The belly can mask the root of the far shoulder during a
       // turn. Sweep the folded wrist across that edge and check the
       // colour right through the join, including partial reaches.
