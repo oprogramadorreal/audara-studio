@@ -1310,9 +1310,10 @@ for (const suit of [false, true]) {
     },
     sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number; backRim?: number }) {
       sprites.push(art);
-      if (art === actor.parts.earN || art === actor.parts.earF || art === actor.parts.tail) {
+      if (art === actor.parts.ear || art === actor.parts.earCup || art === actor.parts.tail) {
         assert.equal(o.sourceRim, 0, 'a local key traces the rear of the animal');
-        assert.ok((o.backRim ?? 0) > 0, 'sun misses the ears or tail');
+        if (art === actor.parts.earCup) assert.ok(!o.backRim, 'the sun outlines the inside of the ear');
+        else assert.ok((o.backRim ?? 0) > 0, 'sun misses the ears or tail');
       }
       if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
     },

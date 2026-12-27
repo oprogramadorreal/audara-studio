@@ -2717,13 +2717,12 @@ try {
             }
           }
         }
-        // Follow the centre of the far ear through the change of
-        // markings. Render just the ears over transparency so a
+        // Follow the centre of the far ear while its cup narrows. Render just the ears over transparency so a
         // background showing through either pass can't go unnoticed.
         for (let angle = 8; angle <= 43; angle += 0.5) {
           let centre;
           st.sprite = function (art, x, y, o) {
-            if (art !== actor.parts.earF && art !== actor.parts.earN) return;
+            if (art !== actor.parts.ear && art !== actor.parts.earCup) return;
             centre ??= [x + 43 * o.sy * Math.sin(o.rot) - board.x, y - 43 * o.sy * Math.cos(o.rot) - board.y];
             put.call(this, art, x, y, o);
           };
