@@ -82,16 +82,20 @@ const gas = () => pass ??= new QuadPass(/* glsl */ `
 });
 
 const encode = (x: number) => x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
-/** (Stage.nebula) */
-export function paintNebula(renderer: THREE.WebGLRenderer, w: number, h: number, density: number, sun: readonly [number, number, number?], bands: readonly NebulaBand[]) {
-  const p = gas(), rt = makeRT(w, h, { pxScale: density, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+/** A sheet of gas, and the paint that goes on it when it is first shown: its shader compiles meanwhile. (Stage.nebula) */
+export function nebula(renderer: THREE.WebGLRenderer, w: number, h: number, density: number, sun: readonly [number, number, number?], bands: readonly NebulaBand[]) {
+  for (const b of bands) if (!(b.width > 0 && b.path.len > 0)) throw Error('Give a bank of gas a path and a width');
+  const rt = makeRT(w, h, { pxScale: density, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   rt.texture.anisotropy = 4;
-  const was = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), a = renderer.getClearAlpha();
+  gas().compile(renderer);
+  return { rt, paint: () => paint(renderer, rt, w, h, density, sun, bands) };
+}
+function paint(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget, w: number, h: number, density: number, sun: readonly [number, number, number?], bands: readonly NebulaBand[]) {
+  const p = gas(), was = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), a = renderer.getClearAlpha();
   renderer.setRenderTarget(rt);
   renderer.setClearColor(0, 0);
   renderer.clear();
   for (const b of bands) {
-    if (!(b.width > 0 && b.path.len > 0)) throw Error('Give a bank of gas a path and a width');
     const u = p.u, knots = u.knot!.value as THREE.Vector4[], tones = u.tone!.value as THREE.Vector3[];
     for (let i = 0; i < KNOTS; i++) {
       const t = i / (KNOTS - 1), q = b.path.atU(t);
@@ -107,5 +111,4 @@ export function paintNebula(renderer: THREE.WebGLRenderer, w: number, h: number,
   }
   renderer.setClearColor(color, a);
   renderer.setRenderTarget(was);
-  return rt;
 }

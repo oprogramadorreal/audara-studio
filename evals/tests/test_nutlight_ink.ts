@@ -4402,6 +4402,47 @@ try {
     }
     if (BUDGET.texels !== texels) throw Error('A nebula outlived its stage');
   });
+  // What nearly every picture is drawn with starts compiling as the page gets its first stage, while the scene paints its
+  // art, and the papers of a world start together. So an ordinary first frame asks for no program of its own.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { W, H, makeRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), gl = renderer.getContext(), link = gl.linkProgram, compile = renderer.compile, out = makeRT(64, 36);
+    renderer.autoClear = false;
+    let late = 0, early = false;
+    gl.linkProgram = function (p) { if (!early) late++; return link.call(this, p); };
+    renderer.compile = function (...a) { early = true; try { return compile.apply(this, a); } finally { early = false; } };
+    const stage = (S, id, rig) => new S({ renderer, params: {}, W, H, id }, N.rig(rig));
+    const st = stage(N.Stage, 'first', 'space'), world = stage(N.DepthStage, 'world', 'morning');
+    try {
+      if (renderer.info.memory.textures) throw Error('The drawing made for the brush was kept');
+      const nut = new N.Squirrel({ fur: N.FUR.amber }, { height: 400 });
+      const gas = st.nebula(800, 400, [{ path: N.Path.bezier({ x: -330, y: 0 }, { x: -110, y: -12 }, { x: 110, y: 12 }, { x: 330, y: 0 }), width: 80, base: '#321FC0', lit: '#A63CD6', accent: '#FF9CC4' }]);
+      st.begin(out);
+      st.sky();
+      st.sprite(gas, 960, 300, { depth: 4 });
+      st.planet(1300, 300, 200, { surface: { map: 'earth' } });
+      st.planet(500, 300, 90, { craters: 1 });
+      st.line([[200, 900], [1700, 900]], 6, '#FFFFFF');
+      st.glow(960, 800, 200, '#FFB73A');
+      nut.draw(st, 960, 940, N.POSE.stand, { view: 'front' });
+      st.reflect(960, 940, 600, 80);
+      st.end();
+      if (late) throw Error(`The first frame waited for ${late} programs`);
+      const card = (o) => N.bake(80, 120, (c) => { c.fillStyle = '#C87840'; c.fillRect(0, 0, 80, 120); }, o);
+      world.place(card(), 1, [-1, 0, 0], {});
+      world.place(card(), 1, [1, 0, -1], { soft: true, facing: true });
+      world.place(card({ flex: { root: [0, 120], tip: [0, 0] } }), 1, [0, 0, -2], { soft: true });
+      world.view([0, 2, 6], [0, 1, 0]);
+      world.begin(out);
+      world.show();
+      world.end();
+      if (late) throw Error(`The papers of a world compiled one after the other: ${late}`);
+    } finally {
+      st.dispose(); world.dispose(); out.dispose(); renderer.dispose();
+    }
+  });
   // A render rehearses before its first frame. The preview shows the picture first and rehearses in its idle moments,
   // sample after sample all the same, and what it finds comes up at that scene's next frame.
   await page.evaluate(async () => {

@@ -1276,6 +1276,7 @@ export class DepthStage extends Stage {
     }
   }
 
+  private shown = false;
   /** Draw over the sky. Pass frame seconds for rippling reflections. */
   show(time = 0) {
     this.flush();
@@ -1298,6 +1299,9 @@ export class DepthStage extends Stage {
       r.shadowMap.enabled = !!this.light;
       r.setRenderTarget(this.out);
       r.clearDepth();
+      // A world's papers are several programs. Started together they compile side by side.
+      if (!this.shown) r.compile(this.world, this.eye);
+      this.shown = true;
       r.render(this.world, this.eye);
     } finally {
       r.shadowMap.enabled = shadows;

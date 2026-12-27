@@ -103,6 +103,9 @@ export class FSPass {
     this.scene.add(this.mesh);
   }
   get u() { return this.mat.uniforms; }
+  /** Start compiling it, on the browser's own threads, and don't wait: a pass compiles at its first use otherwise,
+   * with the picture waiting. */
+  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
   render(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, clear = false) {
     renderer.setRenderTarget(target);
     if (clear) renderer.clear();

@@ -99,6 +99,8 @@ abstract class InstBatch {
   }
   /** Index of the next instance's first float. */
   next() { return this.count++ * this.stride; }
+  /** Start compiling what it draws with, and don't wait for it. */
+  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {
     if (this.count === 0) return;
     this.buf.clearUpdateRanges();
@@ -588,6 +590,7 @@ export class RibbonBatch {
     small.nv = 0; small.ni = 0;
   }
   room(nv: number) { return this.nv + nv <= this.capV && this.ni + (nv - 2) * 3 <= this.idx.length; }
+  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {
     if (this.ni === 0) { this.nv = 0; return; }
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.nv * RIB_STRIDE); this.buf.needsUpdate = true;
@@ -641,6 +644,7 @@ export class QuadPass {
     this.scene.add(mesh);
   }
   get u() { return this.mat.uniforms; }
+  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
   /** Place the quad: centre and half axes in screen px. */
   place(cx: number, cy: number, ax: [number, number], ay: [number, number]) {
     (this.u.uC!.value as THREE.Vector2).set(cx, cy);

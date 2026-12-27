@@ -131,12 +131,33 @@ function liveContext(cv: HTMLCanvasElement): CanvasRenderingContext2D {
   }
   return cv.getContext('2d', liveSettings)!;
 }
-function texOf(cv: HTMLCanvasElement) {
-  BUDGET.texels += cv.width * cv.height;
+/** The brush of a drawing that changes is the browser's own, and it compiles as well: a shader for each kind of stroke,
+ * the first time one is made. Make a drawing like the ones to come, early, and drop it. */
+export function warmBrush(renderer: THREE.WebGLRenderer, w: number, h: number, paint: (c: CanvasRenderingContext2D) => void) {
+  const cv = makeCanvas(w, h), c = liveContext(cv), tex = plainTexture(cv);
+  if (liveSettings === cpu) return;
+  // On a clear sheet, then on a part of one that keeps the rest: to the browser those are two brushes.
+  for (const part of [w, w - 1]) {
+    c.save();
+    c.beginPath(); if (part < w) { c.rect(0, 0, part, h); c.clip(); }
+    c.clearRect(0, 0, w, h);
+    c.beginPath(); paint(c);
+    c.restore();
+    tex.needsUpdate = true;
+    renderer.initTexture(tex);
+  }
+  tex.dispose();
+}
+function plainTexture(cv: HTMLCanvasElement) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.NoColorSpace; // sRGB bytes, decoded in the shader after un-premultiplying
   tex.premultiplyAlpha = true;
   tex.flipY = false;
+  return tex;
+}
+function texOf(cv: HTMLCanvasElement) {
+  BUDGET.texels += cv.width * cv.height;
+  const tex = plainTexture(cv);
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;

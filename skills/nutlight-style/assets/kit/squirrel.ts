@@ -47,9 +47,9 @@
 import type { Edge } from './contact';
 import { dress, handOver, heldBy, marked, nudge, palmOf, reachOf, release, type Held } from './hands';
 import { spriteSpace } from './bend';
-import { Atlas, bake, spare, smooth, type Art, type Pt } from './art';
+import { Atlas, bake, spare, smooth, warmBrush, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
-import { SOURCE, type Stage, type LiveCell, type DrawOpts, type Clip, type Source, type SpriteOpts } from './stage';
+import { SOURCE, early, type Stage, type LiveCell, type DrawOpts, type Clip, type Source, type SpriteOpts } from './stage';
 import { limbKnots, profile, smoothOutline, through, traceCubic, outlinePart, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
@@ -5708,6 +5708,18 @@ export function faceInk(f: FurPalette, p: SqPose, view: 'front' | 'side' = 'fron
     mouth(c: C2, link = false) { paintMouthAt(c, f, G, ex, p, link, cell); },
   };
 }
+
+// The parts painted anew as they move, once, for the browser's brush (stage.ts's early).
+early.push((renderer) => warmBrush(renderer, 860, 440, (c) => {
+  const f = FUR.amber, p = POSE.stand, at = (x: number, y: number, paint: () => void) => { c.save(); c.translate(x, y); paint(); c.restore(); };
+  at(150, 240, () => faceInk(f, p).head(c));
+  at(420, 300, () => paintFront(c, f, 1));
+  at(640, 120, () => paintPaw(c, f, 0));
+  // (on a page of parts each one's cell can end inside a pixel, and cut through it)
+  at(740, 120, () => { c.beginPath(); c.rect(-90.5, -90.5, 96, 200); c.clip(); paintFootFront(c, f); });
+  at(640, 280, () => paintSleeve(c, f, false, { sh: [0, 0], elbow: [18, 58], wrist: [66, 40], a2: -.36, hang: .6 }, limbKnots([0, 0], [18, 58], [66, 40], 24, 22, 17), true, 1, 0, 'front'));
+  at(760, 330, () => paintThighFront(c, f, 1));
+}));
 
 export class Squirrel {
   readonly atlas: Atlas;

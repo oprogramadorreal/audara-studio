@@ -15,7 +15,7 @@ import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIV
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 import { breeze, movesOf, setStir, type Wind } from './stir';
-import { paintNebula, type NebulaBand } from './nebula';
+import { nebula, type NebulaBand } from './nebula';
 
 /** A point: {x, y} or [x, y], with an optional own depth (d / third element) for lines that recede (each point
  * then fades into the haze by its own depth), and (objects only) a width multiplier w (a road narrowing with
@@ -304,6 +304,26 @@ function askIdle() {
   }, { timeout: 100 });
 }
 
+const planetOf = (parts: readonly PlanetPart[]) => POOLS.planets[parts.join()] ??= planetPass(parts);
+/** The planets a setting is likely to show: the Earth, the Moon, and a chart of one over a table. */
+const WORLDS: Record<string, readonly (readonly PlanetPart[])[] | undefined> = {
+  space: [['WORLD', 'MAP'], ['ROCK', 'CRATERS']],
+  moonbase: [['WORLD', 'MAP'], ['CHART', 'MAP']],
+};
+
+/** What nearly every picture is drawn with, asked for as soon as a page has a stage. The browser compiles on threads of
+ * its own, so it is ready by the time the scene has painted its art; asked for in the first frame, one after the
+ * other, it kept that frame waiting. A file with drawings that change adds one like them (squirrel.ts). */
+export const early: ((renderer: THREE.WebGLRenderer) => void)[] = [
+  (r) => {
+    const { grab, glaze } = POOLS.mirror ??= reflectionPasses(), { open, read } = POOLS.edge ??= edgePasses();
+    for (const p of [
+      POOLS.fewSprites[0] ??= new SpriteBatch(FEW_SPRITES), POOLS.few[0] ??= new MarkBatch(RUN_FEW), POOLS.fewRibs[0] ??= new RibbonBatch(FEW_RIBS),
+      POOLS.sky ??= skyPass(), POOLS.under ??= underPass(), open, read, grab, glaze,
+    ]) p.compile(r);
+  },
+];
+
 export class Stage implements ArtOwner {
   /** the camera (set it every frame: a pure function of t) */
   cam: Cam = mkCam();
@@ -360,9 +380,15 @@ export class Stage implements ArtOwner {
     this.renderer = ctx.renderer;
     this.look = typeof act === 'string' ? lookOf(act) : act;
     let player = players.get(this.renderer);
+    const first = !player;
     if (!player) {
       player = { live: new Map(), recent: [] };
       players.set(this.renderer, player);
+    }
+    if ('compile' in this.renderer) { // (a stand-in has nothing to compile)
+      if (first) for (const start of early) start(this.renderer);
+      for (const parts of WORLDS[this.look.name] ?? []) planetOf(parts).compile(this.renderer);
+      this.renderer.getContext().flush(); // else they stand in line until the first frame
     }
     this.player = player;
     setArtOwner(this); // this scene's fields and synchronous init()
@@ -512,10 +538,14 @@ export class Stage implements ArtOwner {
   /** Banks of glowing gas along paths, for a sky: an Art of w by h to draw with `sprite`, the paths and the anchor from its
    * middle. The GPU paints it once, in the time of a frame. */
   nebula(w: number, h: number, bands: readonly NebulaBand[], o: { res?: number; light?: readonly [number, number, number?] } = {}): Art {
-    const density = (o.res ?? 0.6) * this.paintScale, rt = paintNebula(this.renderer, w, h, density, o.light ?? this.look.L, bands);
+    const { rt, paint } = nebula(this.renderer, w, h, (o.res ?? 0.6) * this.paintScale, o.light ?? this.look.L, bands);
     BUDGET.texels += rt.width * rt.height;
     this.own(rt, rt.width * rt.height);
-    return { tex: rt.texture, u0: 0, v0: 0, u1: 1, v1: 1, w, h, pad: 0, ax: 0.5, ay: 0.5, srcMode: 0, rim: 0 };
+    let bare = true;
+    return {
+      get tex() { if (bare) { bare = false; paint(); } return rt.texture; },
+      u0: 0, v0: 0, u1: 1, v1: 1, w, h, pad: 0, ax: 0.5, ay: 0.5, srcMode: 0, rim: 0,
+    };
   }
   /** @internal Leave a check of this scene for the preview's idle moments, a step at a time. False when it can't wait:
    * a render's page has to know before its first frame. */
@@ -1443,7 +1473,7 @@ export class Stage implements ArtOwner {
     if (!sf && (o.bands ?? 0.3) > 0.34) parts.push('BELTS');
     if (!sf && o.craters) parts.push('CRATERS');
     if (sf?.fields || sf?.river) parts.push('FIELDS');
-    const p = POOLS.planets[parts.join()] ??= planetPass(parts), u = p.u, l = this.look;
+    const p = planetOf(parts), u = p.u, l = this.look;
     const [px, py, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const R = r * s, atm = o.atm ?? 0.08, ext = R * Math.max(1 + atm * 5, o.ring ? o.ring.outer * 1.05 : 0);
     if (px + ext < 0 || px - ext > this.bounds[0] || py + ext < 0 || py - ext > this.bounds[1] || this.culledByClip(px, py, ext, o)) return;
