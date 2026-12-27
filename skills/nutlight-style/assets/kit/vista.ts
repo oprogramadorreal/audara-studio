@@ -12,7 +12,7 @@ import { firMark, Garden, paintCloud, paintLake, paintRidge, planted, planting }
 import { paintRange } from './peaks';
 import type { Stage } from './stage';
 import { paintShine, paintSkyline, type Shine } from './towers';
-import { paintFolk } from './hall';
+import { paintFolk } from './folk';
 import { densityOf } from './stamps';
 
 export interface SkyOptions {

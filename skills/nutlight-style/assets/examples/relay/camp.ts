@@ -102,6 +102,41 @@ export function camp() {
   );
   return { ground, stones };
 }
+/** One of the crew in a suit, small, with the helmet's glass over the head. The origin is between the feet. */
+export function crew() {
+  return N.bakeAt(
+    44,
+    50,
+    26,
+    46,
+    (c) => {
+      const L = exterior,
+        s = L.c.baseMetal;
+      N.paintFolk(c, L, 0, 0, 0.36, { pose: 'stand', fur: 'coral', far: 0.05 });
+      const shape = (d: string, col: string) => {
+        c.fillStyle = col;
+        c.fill(new Path2D(d));
+      };
+      // The suit goes over everything but the tail. The pack rides on its back.
+      shape('M-8 -23H-3V-8H-8Q-10 -8 -10 -10V-21Q-10 -23 -8 -23Z', L.c.metalLit);
+      shape('M-5 -22C-6 -12 -6 -4 -5 0H1L2 -5L3.4 0H10L9.4 -5C10.4 -12 9 -18 7 -23Z', s);
+      shape('M-5 -22C-6 -12 -6 -4 -5 0H-2C-2.6 -8 -2 -16 0 -22Z', N.mixs(s, L.c.metal, 0.4));
+      shape('M4 -17C9 -13 12 -13 14.4 -15.4L16 -12.6C12 -8.6 6 -9.6 2.4 -13Z', N.mixs(s, k.paper, 0.6));
+      shape('M-5.6 -9.4H9.8V-7.6H-5.6ZM-5.4 -2.4H1V0H-5.6ZM3.4 -2.4H10.4V0H3.4Z', N.mixs(L.c.metal, L.c.metalLit, 0.3));
+      shape('M-4.4 -23.6Q2 -20.6 9 -23.6L9.4 -21.4Q2 -18.4 -4.8 -21.4Z', k.led);
+      c.fillStyle = N.css(k.slot, 0.2);
+      c.fill(N.ell(4.4, -31, 11.6, 10.6));
+      c.strokeStyle = N.css(k.paper, 0.85);
+      c.lineWidth = 1;
+      c.stroke(N.ell(4.4, -31, 11.6, 10.6));
+      c.lineWidth = 1.7;
+      c.beginPath();
+      c.arc(4.4, -31, 8.6, -1.1, 0.1);
+      c.stroke();
+    },
+    { res: 2 }
+  );
+}
 export function dish() {
   return N.bakeAt(
     153,

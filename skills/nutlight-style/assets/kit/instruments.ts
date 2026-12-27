@@ -3,6 +3,7 @@
 import { polyPath, rr, type Pt } from './art';
 import { pool, reflectedBars, type Reflections } from './finish';
 import { css, mixs } from './color';
+import { paintFolk } from './folk';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
 import type { Stage, DrawOpts } from './stage';
@@ -214,7 +215,7 @@ export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   }
   // Glass in the bays. [from, to, foot, top, how many triangles across]
   const bays: [number, number, number, number, number][] = [[-0.41, 0.41, 0.02, 0.8, 4], [-0.76, -0.54, 0.05, 0.3, 2], [0.54, 0.76, 0.05, 0.3, 2], [-0.75, -0.55, 0.42, 0.6, 2], [0.55, 0.75, 0.42, 0.6, 2], [-0.96, -0.86, 0.05, 0.3, 1], [0.86, 0.96, 0.05, 0.3, 1]];
-  const mullion = mixs(mixs(shade, deep, 0.5), hot, 0.22);
+  const mullion = mixs(mixs(shade, k.paper, 0.2), hot, 0.12);
   for (const [j, [a0, a1, b0, b1, n]] of bays.entries()) {
     const main = j === 0, glass = main ? (() => {
       // The great bay closes to a point at the top.
@@ -236,11 +237,31 @@ export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
       c.fill(polyPath(flip ? [A, B, C] : [A, B, D]));
     }
     if (main) {
-      // The room behind the glass: a floor line, a desk, a hanging lamp.
-      c.fillStyle = css(mixs(hot, deep, 0.4), 0.5);
-      c.fillRect(-0.4, down - 0.055, 0.8, 0.06); c.fill(rr(-0.3, down - 0.13, 0.1, 0.1, 0.012)); c.fill(rr(0.19, down - 0.11, 0.13, 0.07, 0.012));
-      c.fillRect(-0.004, -0.62, 0.008, 0.16); c.fill(ell(0, -0.46, 0.036, 0.014));
-      if (o.inside) { c.save(); c.translate(0, 0.02); o.inside(c); c.restore(); }
+      c.save();
+      if (o.inside) { c.translate(0, 0.02); o.inside(c); }
+      else {
+        // A garden under the lamps, a gallery over half of it, and someone looking after it. In plain units from here on.
+        c.scale(2 / w, 1.12 / h);
+        const X = w / 2, Y = h / 1.12, floor = (down - 0.03) * Y, q = h / 146, dark = mixs(hot, deep, 0.5), leaf = mixs(k.plant, hot, 0.26), bright = mixs(k.plantLit, k.lampLight, 0.4);
+        for (const [u, v] of [[-0.2, -0.66], [0.06, -0.72], [0.27, -0.6]] as const) {
+          c.fillStyle = css(dark, 0.7); c.fillRect(u * X, v * Y - 40 * q, 0.8 * q, 40 * q); c.fill(polyPath([[u * X - 5 * q, v * Y + 3 * q], [u * X, v * Y - 2 * q], [u * X + 5 * q, v * Y + 3 * q]]));
+          pool(c, u * X, v * Y + 7 * q, 30 * q, 26 * q, k.lampLight, 0.7); c.fillStyle = k.paper; c.fill(ell(u * X, v * Y + 4.4 * q, 3 * q, 1.6 * q));
+        }
+        // The gallery and its rail, then the beds with what grows in them, tall ones behind.
+        c.fillStyle = css(dark, 0.72); c.fillRect(-0.5 * X, floor - 40 * q, 0.42 * X, 2.6 * q); c.fillRect(-0.5 * X, floor - 50 * q, 0.42 * X, 1 * q);
+        for (let i = 0; i < 9; i++) c.fillRect((-0.4 + i * 0.04) * X, floor - 50 * q, 0.8 * q, 10 * q);
+        c.fillRect(-0.09 * X, floor - 40 * q, 1.8 * q, 40 * q);
+        const bush = (x: number, r: number, col: string) => { c.fillStyle = col; for (const [a, b, s] of [[0, -1, 0.8], [-0.7, -0.6, 0.66], [0.72, -0.5, 0.6], [0.1, -0.3, 0.9]] as const) c.fill(ell(x + a * r, floor - 7 * q + b * r, s * r, s * r * 0.86)); };
+        for (const [u, r, tall] of [[0.33, 13, 22], [0.13, 9, 13], [-0.3, 9, 9]] as const) {
+          c.fillStyle = css(dark, 0.9); c.fillRect(u * X - q, floor - (tall + 8) * q, 2 * q, tall * q);
+          c.save(); c.translate(0, -tall * q); bush(u * X, r * q, leaf); c.translate(1.6 * side * q, -2 * q); bush(u * X, r * 0.7 * q, bright); c.restore();
+        }
+        for (const [u, r] of [[-0.18, 6], [0.02, 5], [0.24, 7], [0.4, 6]] as const) { bush(u * X, r * q, leaf); bush(u * X + 1.4 * side * q, r * 0.6 * q, bright); }
+        c.fillStyle = dark; c.fill(rr(-0.42 * X, floor - 6 * q, 0.84 * X, 7 * q, 1.4 * q)); c.fillStyle = css(k.lampLight, 0.8); c.fillRect(-0.4 * X, floor - 6 * q, 0.8 * X, 0.8 * q);
+        paintFolk(c, R, -0.05 * X, floor - 5 * q, 0.24 * q, { pose: 'stand', fur: 'amber', face: 1, air: hot, far: 0.16 });
+        paintFolk(c, R, -0.27 * X, floor - 40 * q, 0.2 * q, { pose: 'stand', fur: 'coral', face: 1, air: hot, far: 0.3 });
+      }
+      c.restore();
     }
     c.strokeStyle = mullion; c.lineWidth = main ? 0.013 : 0.01;
     c.beginPath();

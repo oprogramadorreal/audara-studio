@@ -6,7 +6,7 @@ import { pool, type C2 } from './finish';
 import type { Rig } from './light';
 import { ell, lgrad } from './props';
 import { paintStone, streakPath } from './nature';
-import { mulberry32, clamp, lerp, noise2 } from '../engine/util';
+import { mulberry32, clamp, hash, lerp, noise2 } from '../engine/util';
 
 /** Pebbles, dunes or broken stone on a low plain. Top left origin.
  * The larger pieces are replaced by the caller's painter when supplied,
@@ -65,6 +65,18 @@ export function paintScree(
     c.fill(streakPath(rnd, wide, thick));
     c.restore();
   }
+  // Low swells all over it: a thread of shade with a thread of light along its back, short and many, flat in the distance.
+  const swell = [new Path2D(), new Path2D(), new Path2D()], swells = Math.round(clamp((w * h) / 1500, 40, 420));
+  for (let j = 0; j < swells; j++) {
+    const t = ((j + rnd()) / swells) ** 1.2, long = lerp(0.06, 0.4, t) * h * (0.5 + 1.6 * rnd() ** 2), thick = h * lerp(0.004, 0.017, t) * (0.6 + 0.8 * rnd()), x = rnd() * w, y = t * h;
+    if (noise2(x / (40 + 160 * t) + 9, y / (10 + 30 * t), seed) < 0.42) continue;
+    const shade = streakPath(rnd, long, thick);
+    swell[j % 2]!.addPath(shade, new DOMMatrix([1, 0, 0, 1, x, y]));
+    if (rnd() < 0.7) swell[2]!.addPath(shade, new DOMMatrix([0.8, 0, 0, 0.5, x + side * long * 0.14, y - thick * 0.8]));
+  }
+  c.fillStyle = css(mixs(base, rock, 0.5), 0.34); c.fill(swell[0]!);
+  c.fillStyle = css(mixs(base, rock, 0.3), 0.4); c.fill(swell[1]!);
+  c.fillStyle = css(mixs(lit, k.paper, 0.3), 0.42); c.fill(swell[2]!);
   // Shallow craters, drawn as the plain sees them: a flat ring, its near wall in the light and its far one in shade.
   for (let j = 0; j < Math.round(drifts * 0.4); j++) {
     const t = ((j + rnd()) / (drifts * 0.4)) ** 1.2, r = h * lerp(0.05, 0.34, t) * (0.4 + 0.9 * rnd() ** 2), q = r * lerp(0.1, 0.2, t), x = rnd() * w, y = h * t;
@@ -107,7 +119,7 @@ export function paintScree(
         y = h * t,
         x = rnd() * w;
       // A few boulders, and many more stones than those.
-      const a = max * (0.15 + 0.81 * t) * (0.05 + 0.95 * rnd() ** 5),
+      const a = max * (0.15 + 0.81 * t) * (0.05 + 0.95 * rnd() ** lerp(5.4, 3.4, t)),
         b = a * (0.3 + 0.2 * rnd());
       const hue = rnd(),
         stretch = rnd();
@@ -139,8 +151,8 @@ export function paintScree(
         );
       } else if (o.stone) o.stone(c, a, b, seed + j);
       else {
-        const soil = mixs(base, lit, lerp(0.8, 0.34, t)),
-          stone = mixs(rock, base, 0.42 + 0.3 * hue);
+        const soil = mixs(mixs(base, lit, lerp(0.8, 0.34, t)), rock, 0.26),
+          stone = mixs(rock, base, 0.2 + 0.34 * hue);
         paintStone(c, R, a, b, { seed: seed + j, base: stone, lit: mixs(base, lit, 0.94), round: hue, ground: soil });
         // Its own rubble gathers at the foot. It stays inside the stone's width so a clear lane stays clear.
         if (a > 22) {
@@ -245,11 +257,11 @@ export function paintArray(
   c.restore();
 }
 
-/** A pressurised hull standing on the ground, for a base, a tank or a cabin (04): a panelled barrel whose near end, on the
- * right, swells into a nose. One side is in the light and the other in a cool shade of the same enamel. A long one has a
- * lit arched door in its wall. `glow` turns it into a glazed tunnel with the lamps on inside, `fan` cuts a half-round
- * window high in the wall, `tower` stands a small control room on its back. `end(c)` draws on the round hatch in the nose
- * (radius 1). Centre the origin under the hull. */
+/** A pressurised hull standing on the ground, for a base, a tank or a cabin (04): a barrel of white enamel in flat facets,
+ * bolted together with hoops, its near end on the right with a round hatch sunk deep in it. A long one has a lit arched
+ * door in its wall, portholes, and its machinery on its back. `glow` turns it into a glazed tunnel with the lamps on
+ * inside, `fan` cuts a half-round window high in the wall, `tower` stands a small control room on it. `end(c)` draws on
+ * the round hatch (radius 1). Centre the origin under the hull. */
 export function paintPod(
   c: C2,
   R: Rig,
@@ -263,6 +275,7 @@ export function paintPod(
     fan?: boolean;
     tower?: boolean;
     door?: boolean;
+    seed?: number;
     end?: (c: C2) => void;
   } = {}
 ) {
@@ -270,22 +283,32 @@ export function paintPod(
   const k = R.c,
     steel = o.base ?? k.baseMetal,
     hot = o.accent ?? k.windowWarm,
-    side = R.L[0] < 0 ? -1 : 1;
-  const lit = mixs(steel, k.paper, 0.5),
-    mid = mixs(steel, k.metal, 0.2),
-    shade = mixs(steel, k.metal, 0.76),
-    deep = mixs(mixs(steel, k.metal, 0.9), k.ink, 0.36),
-    seam = css(mixs(shade, deep, 0.7), 0.8);
+    side = R.L[0] < 0 ? -1 : 1,
+    seed = o.seed ?? Math.round(w * 7 + h);
+  const lit = mixs(steel, k.paper, 0.62),
+    mid = mixs(steel, k.metal, 0.12),
+    low = mixs(steel, k.metal, 0.34),
+    shade = mixs(steel, k.metal, 0.6),
+    deep = mixs(mixs(steel, k.metal, 0.94), k.ink, 0.3),
+    seam = mixs(shade, deep, 0.45);
   const y = h * 0.47,
-    a = Math.min(0.24 * h, 0.2 * w),
-    b = Math.min(0.5 * h, 0.4 * w),
-    x1 = -w / 2 + a,
-    x2 = w / 2 - b,
-    n = Math.max(1, Math.round(o.ribs ?? 3));
-  // Half a ring round the barrel, on the side that shows.
-  const ring = (x: number, k = 1) => {
+    a = Math.min(0.27 * h, 0.2 * w),
+    x1 = -w / 2 + a * 0.5,
+    x2 = w / 2 - a,
+    n = Math.max(1, Math.round(o.ribs ?? 3)),
+    fine = Math.max(0.6, h * 0.011);
+  /** Half a ring round the barrel, on the side that shows. */
+  const ring = (x: number, r = 1, wide = 1) => {
     const p = new Path2D();
-    p.ellipse(x, 0, a * k, y, 0, Math.PI * 0.5, Math.PI * 1.5);
+    p.ellipse(x, 0, a * wide, y * r, 0, Math.PI * 0.5, Math.PI * 1.5);
+    return p;
+  };
+  /** The wall between two rings, from one height to another (−1 the top, 1 the foot), as the barrel's curve carries it. */
+  const wall = (from: number, to: number, top: number, foot: number) => {
+    const p = new Path2D(), A = Math.asin(top), B = Math.asin(foot);
+    p.ellipse(from, 0, a, y, 0, Math.PI - B, Math.PI - A);
+    p.ellipse(to, 0, a, y, 0, Math.PI - A, Math.PI - B, true);
+    p.closePath();
     return p;
   };
   const arch = (x: number, foot: number, wide: number, tall: number) => {
@@ -297,170 +320,189 @@ export function paintPod(
     p.closePath();
     return p;
   };
+  const dot = (x: number, v: number, r: number, col: string) => { c.fillStyle = col; c.fill(ell(x, v, r, r)); };
+  /** A hoop bolted round the barrel at x. */
+  const hoop = (x: number, wide: number, up: number, tone = mid, bolts = true) => {
+    c.lineCap = 'butt';
+    c.lineWidth = wide * 1.5; c.strokeStyle = css(deep, 0.5); c.stroke(ring(x + wide * 0.62, up * 0.985));
+    c.lineWidth = wide; c.strokeStyle = lgrad(c, 0, -y, 0, y, [[0, lit], [0.2, mixs(tone, lit, 0.6)], [0.5, tone], [0.82, mixs(tone, shade, 0.7)], [1, deep]]); c.stroke(ring(x, up));
+    c.lineWidth = wide * 0.24; c.strokeStyle = css(seam, 0.9); c.stroke(ring(x - wide * 0.46, up));
+    c.strokeStyle = css(lit, 0.85); c.stroke(ring(x + wide * 0.36, up));
+    if (bolts && h > 40) for (const v of [-0.78, -0.5, -0.16, 0.2, 0.54, 0.82]) dot(x - a * Math.sqrt(1 - v * v), v * y * up, wide * 0.17, deep);
+  };
   c.save();
-  // The shade it stands in, thrown away from the light, and a plinth with its feet.
-  c.fillStyle = css(k.rock, 0.6);
-  c.fill(ell(-side * w * 0.06, 0, w * 0.55, h * 0.05));
+  // The shade it stands in, thrown away from the light.
+  c.fillStyle = css(k.rock, 0.66);
+  c.fill(ell(-side * w * 0.05, 0, w * 0.56, h * 0.055));
   c.translate(0, -h * 0.5);
-  if (o.tower) {
-    const t = h * 0.3, q = w * 0.3, X = x2 - w * 0.16;
-    const box = polyPath([[X - q * 0.56, -y + 4], [X - q * 0.44, -y - t], [X + q * 0.44, -y - t], [X + q * 0.6, -y + 4]]);
-    c.fillStyle = lgrad(c, X - q * 0.5, 0, X + q * 0.6, 0, side > 0 ? [[0, shade], [0.62, mixs(shade, mid, 0.5)], [0.64, lit], [1, mid]] : [[0, lit], [0.36, mid], [0.38, shade], [1, shade]]);
-    c.fill(box);
-    c.fillStyle = lit;
-    c.fill(rr(X - q * 0.46, -y - t - h * 0.02, q * 0.92, h * 0.035, h * 0.015));
-    c.save();
-    c.clip(box);
-    for (const [u, v, g] of [[-0.3, 0.2, 0], [-0.06, 0.15, 0], [0.24, 0.2, 1]] as const) {
-      c.fillStyle = deep;
-      c.fill(rr(X + q * u - q * 0.01, -y - t * 0.74 - h * 0.008, q * v + q * 0.02, t * 0.3 + h * 0.016, h * 0.012));
-      c.fillStyle = g ? k.lampLight : mixs(k.metal, k.slot, 0.16);
-      c.fill(rr(X + q * u, -y - t * 0.74, q * v, t * 0.3, h * 0.008));
-    }
-    c.strokeStyle = seam;
-    c.lineWidth = h * 0.008;
-    c.stroke(new Path2D(`M${X - q} ${-y - t * 0.24}H${X + q}M${X + q * 0.18} ${-y - t}V${-y}`));
-    c.restore();
-  }
-  const body = new Path2D();
-  body.moveTo(x1, -y);
-  body.lineTo(x2, -y);
-  body.bezierCurveTo(x2 + b * 0.62, -y, x2 + b, -y * 0.62, x2 + b, 0);
-  body.bezierCurveTo(x2 + b, y * 0.66, x2 + b * 0.66, y, x2, y);
-  body.lineTo(x1, y);
-  body.bezierCurveTo(x1 - a * 0.8, y, x1 - a, y * 0.6, x1 - a, 0);
-  body.bezierCurveTo(x1 - a, -y * 0.64, x1 - a * 0.72, -y, x1, -y);
-  body.closePath();
+
   if (o.glow) {
-    // Lamps inside: the glass is brightest along the middle, and the ribs stand dark against it.
-    c.fillStyle = lgrad(c, 0, -y, 0, y, [[0, mixs(hot, k.led, 0.4)], [0.2, hot], [0.44, mixs(hot, k.lampLight, 0.9)], [0.62, mixs(hot, k.lampLight, 0.6)], [1, mixs(hot, deep, 0.45)]]);
-    c.fill(body);
+    // A tunnel of glass. The lamps are brightest along its middle, and its ribs stand dark against them.
+    const tube = wall(x1, x2 + a, -1, 1);
+    tube.addPath(ell(x2 + a * 0.4, 0, a, y));
+    c.fillStyle = lgrad(c, 0, -y, 0, y, [[0, mixs(hot, k.led, 0.62)], [0.16, mixs(hot, k.led, 0.16)], [0.42, mixs(hot, k.lampLight, 0.94)], [0.6, mixs(hot, k.lampLight, 0.5)], [0.84, mixs(hot, k.led, 0.3)], [1, mixs(hot, deep, 0.62)]]);
+    c.fill(tube);
     c.save();
-    c.clip(body);
-    const dark = mixs(deep, mixs(hot, k.led, 0.5), 0.3);
-    c.fillStyle = css(dark, 0.75);
-    for (const v of [-0.42, 0.3]) c.fillRect(-w / 2, y * v, w, h * 0.028);
+    c.clip(tube);
+    const dark = mixs(deep, mixs(hot, k.led, 0.6), 0.3);
+    // A rail and the floor inside, and a glint along the glass.
+    c.fillStyle = css(dark, 0.62); c.fillRect(-w / 2, y * 0.5, w, y * 0.6);
+    c.fillStyle = css(k.lampLight, 0.7); c.fillRect(-w / 2, y * 0.47, w, h * 0.016);
+    c.fillStyle = css(dark, 0.7); c.fillRect(-w / 2, y * 0.12, w, h * 0.02);
+    c.fillStyle = css(k.paper, 0.6); c.fillRect(-w / 2, -y * 0.66, w, h * 0.026);
     for (let j = 0; j <= n + 1; j++) {
-      const x = x1 + ((x2 + b * 0.6 - x1) * j) / (n + 1);
-      c.lineWidth = h * 0.05; c.strokeStyle = dark; c.stroke(ring(x));
-      c.lineWidth = h * 0.014; c.strokeStyle = css(k.lampLight, 0.5); c.stroke(ring(x + h * 0.026));
+      const x = lerp(x1, x2 + a, (j + 0.2) / (n + 1));
+      c.lineWidth = h * 0.055; c.strokeStyle = dark; c.stroke(ring(x));
+      c.lineWidth = h * 0.014; c.strokeStyle = css(k.lampLight, 0.7); c.stroke(ring(x + h * 0.03));
     }
     c.restore();
-    // It plugs into a thick collar.
-    for (const [x, m] of [[x2 + b * 0.62, 1.12], [x1 - a * 0.1, 1.06]] as const) {
-      const col = mixs(shade, mixs(hot, k.rock, 0.6), 0.45);
-      c.save(); c.translate(x, 0); c.scale(1, m);
-      c.lineWidth = h * 0.17; c.strokeStyle = mixs(col, deep, 0.6); c.stroke(ring(0, 0.8));
-      c.lineWidth = h * 0.1; c.strokeStyle = col; c.stroke(ring(h * 0.012, 0.8));
-      c.lineWidth = h * 0.022; c.strokeStyle = mixs(col, k.lampLight, 0.5); c.stroke(ring(h * 0.05, 0.8));
-      c.restore();
+    // It plugs into thick collars, lit from inside along their lips.
+    for (const [x, m] of [[x1 + a * 0.3, 1.1], [x2 + a * 0.9, 1.12]] as const) {
+      hoop(x, h * 0.13, m, low, false);
+      c.lineWidth = h * 0.026; c.strokeStyle = mixs(hot, k.lampLight, 0.5); c.stroke(ring(x + h * 0.075, m * 0.98));
     }
-    pool(c, 0, 0, w * 0.6, h * 0.8, hot, 0.3);
+    c.fillStyle = deep;
+    for (const x of [x1, x2]) c.fill(rr(x - a - h * 0.05, y * 0.94, h * 0.16, h * 0.07, h * 0.012));
+    pool(c, 0, 0, w * 0.62, h * 0.8, hot, 0.3);
+    pool(c, -a, y * 1.08, w * 0.56, h * 0.09, hot, 0.5);
     c.restore();
     return;
   }
-  // Enamel: along the back it catches the light, the flank turns away from it, and the nose looks into it (or not).
-  c.fillStyle = lgrad(c, 0, -y, 0, y, [[0, lit], [0.055, mid], [0.1, mixs(shade, mid, 0.5)], [0.34, mixs(shade, mid, 0.12)], [0.7, shade], [0.88, mixs(shade, deep, 0.45)], [1, deep]]);
-  c.fill(body);
-  c.save();
-  c.clip(body);
-  const nose = new Path2D();
-  nose.ellipse(x2, 0, a * 0.9, y * 1.02, 0, Math.PI * 0.5, Math.PI * 1.5);
-  nose.lineTo(w, -h); nose.lineTo(w, h);
-  nose.closePath();
-  if (side > 0) {
-    c.fillStyle = lgrad(c, x2 - a, -y, x2 + b, y * 0.7, [[0, mid], [0.3, lit], [0.62, mid], [1, mixs(mid, shade, 0.5)]]);
-    c.fill(nose);
-    // It rounds back into shade at its edge and underneath.
-    c.fillStyle = lgrad(c, 0, y * 0.1, 0, y, [[0, css(shade, 0)], [0.62, css(shade, 0.5)], [1, css(deep, 0.92)]]);
-    c.fill(nose);
-  } else {
-    c.fillStyle = lgrad(c, x2 - a, 0, x2 + b, 0, [[0, css(deep, 0.12)], [1, css(deep, 0.6)]]);
-    c.fill(nose);
-    c.fillStyle = lgrad(c, x1 - a, 0, x2, 0, [[0, css(lit, 0.9)], [0.3, css(mid, 0.8)], [0.75, css(mid, 0)]]);
-    c.fillRect(-w / 2, -y, w, y * 1.5);
+
+  // On its back, seen against the sky: a small control room, or a tank and a mast.
+  const back = lerp(x1, x2, 0.56);
+  if (o.tower) {
+    const t = h * 0.3, q = w * 0.3, X = back;
+    const box = polyPath([[X - q * 0.6, -y + 4], [X - q * 0.46, -y - t], [X + q * 0.46, -y - t], [X + q * 0.62, -y + 4]]);
+    c.fillStyle = lgrad(c, X - q * 0.5, 0, X + q * 0.6, 0, side > 0 ? [[0, low], [0.6, mid], [0.62, lit], [1, lit]] : [[0, lit], [0.36, lit], [0.38, mid], [1, low]]);
+    c.fill(box);
+    c.fillStyle = k.paper; c.fill(rr(X - q * 0.5, -y - t - h * 0.03, q, h * 0.04, h * 0.018));
+    c.save(); c.clip(box);
+    c.fillStyle = css(shade, 0.6); c.fillRect(X - q, -y - t * 0.24, 2 * q, h * 0.012); c.fillRect(X - q, -y - t + h * 0.01, 2 * q, h * 0.02);
+    for (const [u, v, g] of [[-0.36, 0.17, 0], [-0.16, 0.17, 0], [0.04, 0.12, 0], [0.26, 0.22, 1]] as const) {
+      c.fillStyle = deep; c.fill(rr(X + q * u - h * 0.012, -y - t * 0.78 - h * 0.012, q * v + h * 0.024, t * 0.34 + h * 0.024, h * 0.014));
+      c.fillStyle = g ? k.lampLight : mixs(k.metal, k.slot, 0.3); c.fill(rr(X + q * u, -y - t * 0.78, q * v, t * 0.34, h * 0.008));
+      c.fillStyle = css(g ? hot : k.slot, 0.6); c.fillRect(X + q * u, -y - t * 0.78 + t * 0.2, q * v, t * 0.05);
+    }
+    c.restore();
+    for (const [u, t2] of [[-0.3, 0.2], [0.34, 0.34]] as const) { c.fillStyle = low; c.fillRect(X + q * u, -y - t - h * t2, h * 0.014, h * t2); dot(X + q * u + h * 0.007, -y - t - h * t2, h * 0.02, k.led); }
+  } else if (w > h * 1.1) {
+    const X = back - h * 0.06, l = h * 0.44, r = h * 0.1;
+    for (const u of [-0.7, 0.62]) { c.fillStyle = deep; c.fillRect(X + l * 0.5 * u - h * 0.02, -y - r, h * 0.05, r * 1.4); }
+    c.fillStyle = lgrad(c, 0, -y - 2.3 * r, 0, -y - 0.2 * r, [[0, k.paper], [0.3, lit], [0.62, mid], [1, shade]]);
+    c.fill(rr(X - l * 0.5, -y - r * 2.3, l, r * 2, r * 0.9));
+    c.fillStyle = low; c.fill(ell(X + l * 0.5 - r * 0.7, -y - r * 1.3, r * 0.52, r * 0.98)); dot(X + l * 0.5 - r * 0.7, -y - r * 1.3, r * 0.24, deep);
+    c.fillStyle = css(seam, 0.8); for (const u of [-0.24, 0.06]) c.fillRect(X + l * u, -y - r * 2.28, h * 0.012, r * 1.96);
   }
-  // Panels: rings round the barrel, two long seams, and on the nose the plates that run out from its hatch.
-  c.strokeStyle = seam;
-  c.lineWidth = Math.max(0.5, h * 0.011);
-  for (let j = 1; j <= n; j++) {
-    const x = x1 + ((x2 - x1) * (j - 0.25 * (j % 2))) / (n + 0.4);
-    c.stroke(ring(x));
-    c.save(); c.translate(h * 0.013, 0); c.strokeStyle = css(lit, 0.34); c.stroke(ring(x)); c.restore();
+
+  // The enamel, panel by panel. Every facet has a tone of its own, and every panel is a little off from the next.
+  const joints = Array.from({ length: n + 2 }, (_, j) => (j === 0 ? x1 : j === n + 1 ? x2 : lerp(x1, x2, (j + 0.16 * (hash(seed, j, 1) - 0.5)) / (n + 1))));
+  const facets = [[-1, -0.9, lit], [-0.9, -0.42, mixs(lit, mid, 0.3)], [-0.42, 0.34, mid], [0.34, 0.82, low], [0.82, 1, shade]] as const;
+  c.fillStyle = mid; c.fill(wall(x1, x2, -1, 1));
+  for (let j = 0; j <= n; j++) {
+    const from = joints[j]!, to = joints[j + 1]! + 0.6, off = hash(seed, j, 2);
+    for (const [top, foot, tone] of facets) { c.fillStyle = off < 0.5 ? mixs(tone, k.paper, 0.16 * (0.5 - off)) : mixs(tone, shade, 0.34 * (off - 0.5)); c.fill(wall(from, to, top, foot)); }
+    // A sheen runs down one end of each.
+    c.fillStyle = lgrad(c, from - a, 0, to - a, 0, [[0, css(shade, 0.34)], [0.24, css(shade, 0)], [0.66, css(k.paper, 0)], [0.8, css(k.paper, 0.3)], [1, css(k.paper, 0)]]);
+    c.fill(wall(from, to, -0.94, 0.84));
   }
-  c.stroke(new Path2D(`M${-w / 2} ${-y * 0.66}H${x2 - a * 0.7}M${-w / 2} ${y * 0.56}H${x2 - a * 0.72}`));
-  c.lineWidth = Math.max(0.6, h * 0.018);
-  c.strokeStyle = css(side > 0 ? lit : mid, 0.9);
-  c.stroke(ring(x2, 0.9));
-  c.lineWidth = Math.max(0.5, h * 0.01);
-  c.strokeStyle = seam;
-  const hx = x2 + b * 0.16, hr = Math.min(a * 0.62, b * 0.44), hy = y * 0.72;
-  c.beginPath();
-  for (const [u, v, X, Y] of [[0.5, -0.86, b * 0.62, -y], [1, -0.2, b * 1.1, -y * 0.42], [1, 0.32, b * 1.1, y * 0.5], [0.4, 0.92, b * 0.5, y * 1.05]] as const) {
-    c.moveTo(hx + hr * u, hy * v);
-    c.quadraticCurveTo(hx + (hr * u + X) * 0.55, hy * v * 0.5 + Y * 0.45, x2 + X, Y);
-  }
-  c.stroke();
-  // The hatch, and what is painted on it.
-  c.save();
-  c.translate(hx, 0); c.scale(hr, hy);
-  c.fillStyle = mixs(shade, deep, 0.3); c.fill(ell(0, 0, 1.06, 1.03));
-  c.fillStyle = side > 0 ? lgrad(c, -1, -0.8, 1, 0.8, [[0, mid], [0.46, lit], [1, mid]]) : lgrad(c, -1, 0, 1, 0, [[0, mixs(shade, mid, 0.5)], [1, shade]]);
-  c.fill(ell(0, 0, 1, 1));
-  if (o.end) { c.beginPath(); c.ellipse(0, 0, 1, 1, 0, 0, 7); c.clip(); o.end(c); }
-  else {
-    c.fillStyle = mixs(shade, deep, 0.4); c.fill(ell(-0.55, 0.06, 0.2, 0.08));
-    c.fillStyle = hot; c.fillRect(-0.36, -0.44, 0.34, 0.05);
-  }
+  // Seams along the facets, and light coming back up off the ground.
+  c.save(); c.clip(wall(x1, x2, -1, 1));
+  c.fillStyle = lgrad(c, 0, y * 0.5, 0, y, [[0, css(k.metalLit, 0)], [1, css(mixs(k.metalLit, hot, 0.3), 0.4)]]); c.fillRect(-w / 2, y * 0.5, w, y * 0.5);
+  c.fillStyle = css(seam, 0.85); for (const v of [-0.42, 0.34]) c.fillRect(-w / 2, y * v, w, fine);
+  c.fillStyle = css(k.paper, 0.6); for (const v of [-0.42, 0.34]) c.fillRect(-w / 2, y * v + fine, w, fine * 0.6);
   c.restore();
-  // Marks in the light's own colour, and vents low down.
-  const wall = x2 - a - x1;
-  if (h > 40 && wall > h * 0.3) {
-    c.fillStyle = hot;
-    c.fill(rr(x1 + h * 0.04, -y * 0.52, h * 0.13, h * 0.055, h * 0.012));
-    c.fillStyle = css(hot, 0.75);
-    c.fillRect(x1 + wall * 0.62, y * 0.14, h * 0.08, h * 0.016); c.fillRect(x1 + wall * 0.62, y * 0.21, h * 0.05, h * 0.016);
-    c.fillStyle = css(deep, 0.8);
-    c.fill(rr(x1 + wall * 0.52, y * 0.66, h * 0.2, h * 0.07, h * 0.01));
+  // What each panel carries: a porthole, a hatch, vents, a sign.
+  const lamp = lgrad(c, 0, -y * 0.3, 0, y * 0.24, [[0, hot], [0.6, mixs(hot, k.lampLight, 0.8)], [1, k.lampLight]]), wide = (x2 - x1) / (n + 1);
+  const open = o.door ?? w > h * 1.5;
+  if (h > 40) for (let j = o.fan || open ? 1 : 0; j <= n; j++) {
+    const x = lerp(joints[j]!, joints[j + 1]!, 0.5) - a, q = Math.floor(hash(seed, j, 3) * 4), r = Math.min(h * 0.075, wide * 0.24);
+    if (wide < h * 0.16) continue;
+    if (q < 2) {
+      dot(x, -y * 0.04, r * 1.62, seam); dot(x, -y * 0.06, r * 1.46, lit); dot(x, -y * 0.04, r * 1.16, deep);
+      c.fillStyle = lamp; c.fill(ell(x, -y * 0.04, r, r));
+      c.fillStyle = css(k.paper, 0.7); c.fill(ell(x - r * 0.3, -y * 0.04 - r * 0.36, r * 0.42, r * 0.24, -0.5));
+      pool(c, x, -y * 0.02, r * 2.6, r * 2.4, hot, 0.36);
+    } else if (q === 2) {
+      c.fillStyle = seam; c.fill(rr(x - r * 1.5, -y * 0.3, r * 3, y * 0.52, r * 0.4));
+      c.fillStyle = mixs(mid, lit, 0.6); c.fill(rr(x - r * 1.32, -y * 0.3 + r * 0.18, r * 2.64, y * 0.52 - r * 0.36, r * 0.3));
+      c.fillStyle = deep; c.fill(rr(x + r * 0.5, -y * 0.06, r * 0.5, r * 0.9, r * 0.2));
+      c.fillStyle = hot; c.fillRect(x - r * 0.9, -y * 0.2, r * 1.1, r * 0.34);
+    } else {
+      c.fillStyle = deep; for (let i = 0; i < 4; i++) c.fill(rr(x - r * 1.4, -y * 0.22 + i * r * 0.72, r * 2.8, r * 0.34, r * 0.14));
+    }
+    // Low on the wall, a mark or a grating.
+    c.fillStyle = q % 2 ? hot : css(deep, 0.7); c.fill(rr(x - r * 0.9, y * 0.48, r * (q % 2 ? 1.6 : 2.4), r * (q % 2 ? 0.42 : 0.9), r * 0.14));
   }
+  for (let j = 1; j <= n; j++) hoop(joints[j]!, h * 0.042, 1.02);
+
   if (o.fan) {
     // Half a wheel of glass with the room's light behind it.
-    const r = Math.min(0.3 * h, wall * 0.55 + a * 0.6), fx = x1 + r * 0.8, fy = -y * 0.26, pane = new Path2D();
-    pane.moveTo(fx - r, fy); pane.arc(fx, fy, r, Math.PI, 0); pane.closePath();
-    c.save(); c.transform(0.92, -0.05, 0, 1, fx * 0.08, 0);
-    c.lineWidth = h * 0.05; c.strokeStyle = side > 0 ? mid : lit; c.stroke(pane);
-    c.fillStyle = lgrad(c, 0, fy - r, 0, fy, [[0, mixs(hot, k.led, 0.25)], [0.6, mixs(hot, k.lampLight, 0.7)], [1, k.lampLight]]);
-    c.fill(pane);
-    c.save(); c.clip(pane);
-    c.strokeStyle = css(mixs(deep, hot, 0.35), 0.85); c.lineWidth = h * 0.014;
+    const r = Math.min(0.29 * h, wide * 1.5 + a * 0.5), fx = lerp(x1, x2, 0.42) - a, fy = -y * 0.2, glass = new Path2D();
+    glass.moveTo(fx - r, fy); glass.arc(fx, fy, r, Math.PI, 0); glass.closePath();
+    c.save(); c.transform(0.94, -0.03, 0, 1, fx * 0.06, 0);
+    c.lineJoin = 'round';
+    c.lineWidth = h * 0.085; c.strokeStyle = seam; c.stroke(glass);
+    c.lineWidth = h * 0.06; c.strokeStyle = lit; c.stroke(glass);
+    c.fillStyle = lgrad(c, 0, fy - r, 0, fy, [[0, mixs(hot, k.led, 0.3)], [0.55, mixs(hot, k.lampLight, 0.7)], [1, k.lampLight]]); c.fill(glass);
+    c.save(); c.clip(glass);
+    c.strokeStyle = css(mixs(deep, hot, 0.3), 0.9); c.lineWidth = h * 0.017;
     c.beginPath();
-    for (const q of [0.22, 0.42, 0.62, 0.82]) { c.moveTo(fx, fy); c.lineTo(fx - r * 1.2 * Math.cos(Math.PI * q), fy - r * 1.2 * Math.sin(Math.PI * q)); }
-    c.moveTo(fx + r * 0.5, fy); c.arc(fx, fy, r * 0.5, 0, Math.PI, true);
+    for (const q of [0.2, 0.4, 0.6, 0.8]) { c.moveTo(fx, fy); c.lineTo(fx - r * 1.2 * Math.cos(Math.PI * q), fy - r * 1.2 * Math.sin(Math.PI * q)); }
+    c.moveTo(fx + r * 0.52, fy); c.arc(fx, fy, r * 0.52, 0, Math.PI, true);
     c.stroke();
     c.restore(); c.restore();
-    pool(c, fx, fy - r * 0.4, r * 1.7, r * 1.5, hot, 0.3);
+    pool(c, fx, fy - r * 0.4, r * 1.7, r * 1.5, hot, 0.32);
   }
-  c.restore();
-  // Its foot: a dark plinth, blocks under it, lamplight on their near faces.
-  c.fillStyle = deep;
-  c.fill(rr(x1 - a * 0.5, y * 0.9, w - a - b * 0.6, h * 0.06, h * 0.02));
-  for (const u of [0.02, 0.36, 0.7, 0.98]) {
-    const x = lerp(x1 - a * 0.3, x2 + b * 0.36, u);
-    c.fillStyle = mixs(deep, k.ink, 0.3); c.fill(rr(x - h * 0.06, y * 0.92, h * 0.13, h * 0.075, h * 0.014));
-    c.fillStyle = css(hot, 0.8); c.fillRect(x - h * 0.02, y * 0.95, h * 0.07, h * 0.02);
+
+  // The near end: a bolted flange, and a hatch sunk in it. The wall of the recess is lit on the side that faces the light.
+  c.lineWidth = h * 0.09; c.strokeStyle = css(deep, 0.42); c.stroke(ring(x2 - h * 0.03, 0.98));
+  c.fillStyle = shade; c.fill(ell(x2 - h * 0.05, 0, a * 1.02, y * 1.045));
+  c.fillStyle = lgrad(c, 0, -y, 0, y, [[0, mid], [0.5, low], [1, deep]]); c.fill(ell(x2 - h * 0.025, 0, a * 1.03, y * 1.05));
+  c.fillStyle = side > 0 ? lgrad(c, x2 - a, -y * 0.6, x2 + a, y * 0.7, [[0, mid], [0.42, lit], [0.7, k.paper], [1, mid]]) : lgrad(c, x2 - a, 0, x2 + a, 0, [[0, mid], [1, shade]]);
+  c.fill(ell(x2, 0, a * 1.03, y * 1.05));
+  c.save(); c.translate(x2, 0); c.scale(a, y);
+  c.fillStyle = seam; c.fill(ell(0, 0, 0.82, 0.83));
+  c.fillStyle = lgrad(c, -0.8, 0, 0.8, 0, side > 0 ? [[0, low], [0.3, shade], [1, deep]] : [[0, deep], [1, shade]]); c.fill(ell(0, 0, 0.79, 0.81));
+  c.save(); c.clip(ell(0, 0, 0.79, 0.81));
+  c.fillStyle = deep; c.fill(ell(0.16, 0.02, 0.74, 0.77));
+  c.translate(0.2, 0.02); c.scale(0.68, 0.72);
+  c.fillStyle = lgrad(c, -1, -0.8, 1, 0.8, side > 0 ? [[0, shade], [0.5, low], [1, mid]] : [[0, low], [1, shade]]); c.fill(ell(0, 0, 1, 1));
+  if (o.end) { c.save(); c.clip(ell(0, 0, 1, 1)); o.end(c); c.restore(); }
+  else {
+    // Two leaves, a lit pane, a wheel to turn.
+    c.fillStyle = css(deep, 0.75); c.fillRect(-0.03, -1, 0.06, 2); c.fillRect(-1, 0.18, 2, 0.03);
+    c.fillStyle = seam; c.fill(rr(-0.74, -0.52, 0.52, 0.36, 0.08)); c.fillStyle = mixs(hot, k.lampLight, 0.5); c.fill(rr(-0.68, -0.48, 0.4, 0.28, 0.06));
+    c.strokeStyle = deep; c.lineWidth = 0.09; c.stroke(ell(0.44, -0.04, 0.24, 0.16)); c.fillStyle = hot; c.fillRect(0.2, 0.34, 0.5, 0.07);
   }
-  if ((o.door ?? w > h * 1.5) && h > 24) {
-    // A lit arch in the long wall, in a deep frame, spilling light on the ground.
-    const x = x1 + h * 0.06, foot = y * 1.02, wide = 0.2 * h, tall = 0.5 * h;
-    c.fillStyle = mixs(shade, mixs(hot, k.rock, 0.5), 0.4); c.fill(arch(x, foot, wide * 1.5, tall * 1.13));
-    c.fillStyle = css(mid, 0.8); c.lineWidth = h * 0.012; c.strokeStyle = css(lit, 0.7); c.stroke(arch(x, foot, wide * 1.5, tall * 1.13));
-    c.fillStyle = mixs(hot, deep, 0.34); c.fill(arch(x, foot, wide * 1.16, tall * 1.04));
-    c.fillStyle = lgrad(c, 0, foot - tall, 0, foot, [[0, hot], [0.5, mixs(hot, k.lampLight, 0.9)], [1, mixs(hot, k.lampLight, 0.3)]]);
-    c.fill(arch(x, foot, wide, tall * 0.97));
-    c.strokeStyle = css(mixs(deep, hot, 0.4), 0.8); c.lineWidth = h * 0.012;
-    c.stroke(new Path2D(`M${x} ${foot - tall * 0.96}V${foot}M${x - wide / 2} ${foot - tall * 0.55}h${wide}`));
-    pool(c, x, foot - tall * 0.4, h * 0.34, h * 0.42, hot, 0.34);
-    pool(c, x + side * h * 0.04, foot + h * 0.02, h * 0.36, h * 0.07, hot, 0.5);
+  c.restore(); c.restore();
+  for (let i = 0; i < 14; i++) { const q = (i / 14) * 2 * Math.PI + 0.2; dot(x2 + a * 0.925 * Math.cos(q), y * 0.94 * Math.sin(q), h * 0.0115, seam); }
+  c.lineWidth = fine; c.strokeStyle = css(k.paper, 0.9); c.beginPath(); c.ellipse(x2, 0, a * 1.02, y * 1.04, 0, side > 0 ? -1.5 : Math.PI * 0.6, side > 0 ? 0.5 : Math.PI * 1.5); c.stroke();
+  // Its other end closes with a hoop too.
+  hoop(x1 + h * 0.03, h * 0.06, 1.035);
+
+  // Its feet: a skid, and blocks with a lamp on each.
+  c.fillStyle = deep; c.fill(rr(x1 - a * 0.7, y * 0.93, x2 - x1 + a * 0.9, h * 0.045, h * 0.018));
+  const feet = Math.max(2, Math.round(w / h) + 1);
+  for (let i = 0; i < feet; i++) {
+    const x = lerp(x1 - a * 0.5, x2 + a * 0.1, i / (feet - 1));
+    c.fillStyle = deep; c.fill(polyPath([[x - h * 0.05, y * 0.86], [x + h * 0.05, y * 0.86], [x + h * 0.1, y * 1.07], [x - h * 0.1, y * 1.07]]));
+    c.fillStyle = low; c.fillRect(x - h * 0.1, y * 1.02, h * 0.2, h * 0.014);
+    c.fillStyle = hot; c.fill(rr(x - h * 0.03, y * 0.94, h * 0.06, h * 0.022, h * 0.008));
+  }
+  if (open && h > 24) {
+    // A lit arch in the long wall: a porch in front of it, a step, and its light on the ground.
+    const x = x1 - a + Math.max(h * 0.2, wide * 0.55), foot = y * 1.05, w1 = 0.21 * h, t1 = 0.56 * h;
+    pool(c, x + h * 0.02, foot + h * 0.03, h * 0.46, h * 0.085, hot, 0.72);
+    c.fillStyle = seam; c.fill(arch(x, foot, w1 * 1.78, t1 * 1.2));
+    c.fillStyle = lgrad(c, x - w1, 0, x + w1, 0, side > 0 ? [[0, low], [0.6, lit], [1, k.paper]] : [[0, k.paper], [0.4, lit], [1, low]]); c.fill(arch(x, foot, w1 * 1.64, t1 * 1.16));
+    c.fillStyle = mixs(hot, deep, 0.42); c.fill(arch(x, foot, w1 * 1.18, t1 * 1.02));
+    c.fillStyle = lgrad(c, 0, foot - t1, 0, foot, [[0, hot], [0.45, mixs(hot, k.lampLight, 0.95)], [1, mixs(hot, k.lampLight, 0.4)]]); c.fill(arch(x + w1 * 0.03, foot, w1, t1 * 0.95));
+    c.fillStyle = css(mixs(deep, hot, 0.3), 0.85); c.fillRect(x - h * 0.006, foot - t1 * 0.94, h * 0.014, t1 * 0.94); c.fillRect(x - w1 * 0.5, foot - t1 * 0.5, w1, h * 0.014);
+    c.fillStyle = css(k.paper, 0.75); c.fillRect(x + w1 * 0.12, foot - t1 * 0.42, h * 0.012, t1 * 0.3);
+    c.fillStyle = low; c.fill(rr(x - w1 * 1.05, foot - h * 0.018, w1 * 2.1, h * 0.036, h * 0.01));
+    c.fillStyle = hot; c.fill(rr(x + w1 * 1.04, foot - t1 * 0.78, h * 0.03, h * 0.07, h * 0.01));
+    pool(c, x, foot - t1 * 0.46, h * 0.36, h * 0.44, hot, 0.36);
   }
   c.restore();
 }

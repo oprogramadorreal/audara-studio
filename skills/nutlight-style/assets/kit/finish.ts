@@ -35,7 +35,7 @@ export function reflectedBars(
   c.restore();
 }
 
-/** Pool of light or shadow with a soft edge. A lamp's yellow sinks through amber and rose as it thins, a cyan to blue. */
+/** Pool of light or shadow with a soft edge. A lamp's yellow sinks through amber and bronze as it thins, a cyan to blue. */
 export function pool(c: C2, x: number, y: number, rx: number, ry: number, color: string, a: number) {
   if (!(rx > 0 && ry > 0 && a > 0)) return;
   const far = ebb(color);
@@ -48,28 +48,36 @@ export function pool(c: C2, x: number, y: number, rx: number, ry: number, color:
  * side and round each corner. A pool stretched over a long bar lights its middle and leaves the ends dark. */
 export function halo(c: C2, x: number, y: number, w: number, h: number, r: number, color: string, a: number) {
   if (!(w > 0 && h > 0 && r > 0 && a > 0)) return;
-  // One bell along each axis. Their product is the same bell on every side.
-  const bell = (u: number) => (Math.exp(-4.2 * u * u) - 0.015) / 0.985;
-  // Three widths over each other: bright against the lamp, then a long dim skirt. One bell alone has a shelf round it.
-  const far = ebb(color);
-  for (const [reach, tone, k] of [[r, far, 0.22], [r * 0.54, mixs(color, far, 0.4), 0.3], [r * 0.28, color, 0.5]] as const)
-    sheetOver(c, x - reach, y - reach, w + 2 * reach, h + 2 * reach, (g) => {
-      const across = (long: number, x1: number, y1: number) => {
-        const s = g.createLinearGradient(x - reach, y - reach, x1, y1);
-        for (let i = 0; i <= 6; i++) {
-          const at = (i / 6) * (reach / long), v = css('#000', bell(1 - i / 6));
-          s.addColorStop(at, v); s.addColorStop(1 - at, v);
-        }
-        return s;
-      };
-      const fill = () => g.fillRect(x - reach, y - reach, w + 2 * reach, h + 2 * reach);
-      g.fillStyle = across(w + 2 * reach, x + w + reach, y - reach); fill();
-      g.globalCompositeOperation = 'destination-in';
-      g.fillStyle = across(h + 2 * reach, x - reach, y + h + reach); fill();
-      g.globalCompositeOperation = 'source-in';
-      g.fillStyle = css(tone, k * a); fill();
-    });
+  // Bright against the lamp, then a long dim skirt: three bells of light over each other. All of them depend on nothing but
+  // how far a point is from the lamp, so one falloff holds all three, and a small sheet of it stretches to any size.
+  const bell = (u: number) => Math.max(0, (Math.exp(-4.2 * u * u) - 0.015) / 0.985), far = ebb(color), near = mixs(color, far, 0.4);
+  const stops = [0, 0.05, 0.1, 0.15, 0.2, 0.28, 0.36, 0.45, 0.54, 0.66, 0.8, 1].map((u): [number, string] => {
+    let tone = far, k = 0.22 * a * bell(u);
+    for (const [q, col, by] of [[0.54, near, 0.3], [0.28, color, 0.5]] as const) {
+      const over = by * a * bell(u / q), sum = over + k * (1 - over);
+      if (sum > 0) tone = mixs(tone, col, over / sum);
+      k = sum;
+    }
+    return [u, css(tone, k)];
+  });
+  const g = (glowSheet ??= Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 }).getContext('2d', { willReadFrequently: true })!);
+  // Its corners are quarters of a disc and its sides are bands, cut on whole pixels so they meet without a seam.
+  const cut = (long: number) => { const q = Math.min(24 / r, 1000 / (long + 2 * r)), edge = Math.max(2, Math.round(r * q)); return [edge, Math.max(1, Math.round(long * q))] as const; };
+  const [ex, mx] = cut(w), [ey, my] = cut(h), W = 2 * ex + mx, H = 2 * ey + my;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, W + 2, H + 2);
+  g.fillStyle = stops[0]![1];
+  g.fillRect(ex, ey, mx, my);
+  g.fillStyle = rgrad(g, 0, 0, 1, stops);
+  for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) { g.setTransform(u * ex, 0, 0, v * ey, u < 0 ? ex : ex + mx, v < 0 ? ey : ey + my); g.fillRect(0, 0, 1, 1); }
+  g.fillStyle = lgrad(g, 0, 0, 1, 0, stops);
+  g.setTransform(-ex, 0, 0, my, ex, ey); g.fillRect(0, 0, 1, 1);
+  g.setTransform(ex, 0, 0, my, ex + mx, ey); g.fillRect(0, 0, 1, 1);
+  g.setTransform(0, -ey, mx, 0, ex, ey); g.fillRect(0, 0, 1, 1);
+  g.setTransform(0, ey, mx, 0, ex, ey + my); g.fillRect(0, 0, 1, 1);
+  c.drawImage(g.canvas, 0, 0, W, H, x - r, y - r, w + 2 * r, h + 2 * r);
 }
+let glowSheet: C2 | undefined;
 
 /** A strip light sunk into a surface, in the surface's own perspective. */
 export function strip(c: C2, x: number, y: number, w: number, h: number, color: string, shine: string, a = 1) {

@@ -2,9 +2,9 @@ import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
 import * as N from '../../../src/nutlight';
 
-import { Cart, chassis, wake } from './rover';
+import { Cart, wake } from './rover';
 import { R, outpost, cabin } from './paint';
-import { bridge, counter, camp, dish, poles } from './camp';
+import { bridge, counter, camp, crew, dish, poles } from './camp';
 import { reading, arrive, receiver, moon } from './link';
 const k = R.c,
   lamp: [number, number, number] = [reading.x, reading.y + reading.r * 1.52, reading.r];
@@ -26,10 +26,6 @@ const dishAt = { x: 1658, y: 320 };
 const listenAt = (t: number) => N.sweep((t - 4.28) / 1.02);
 const angle = (t: number) => 0.45 - 0.916 * listenAt(t);
 const feed = (t: number) => ({ x: dishAt.x + 103 * Math.sin(angle(t)), y: dishAt.y - 103 * Math.cos(angle(t)) });
-const lampAt = (t: number) => {
-  const q = chassis(t).beacon;
-  return { x: q[0], y: q[1] };
-};
 const keyDown = (t: number) => {
   const [x, y] = surface(t).point;
   return { x, y };
@@ -42,6 +38,7 @@ export default class Station extends Scene {
   room = bridge();
   desk = counter();
   dish = dish();
+  crew = crew();
   chair = N.bakeAt(507, 577, 254, 552, (c) => {
     c.transform(1, 0.068, 0.227, 1, 0, 0);
     N.paintHighChair(c, cabin.seat);
@@ -73,9 +70,9 @@ export default class Station extends Scene {
     launch: 0.132,
     brake: 0.243,
   });
-  link = new N.Flight(N.Path.bezier(feed(5.342), { x: 1696, y: 193 }, { x: 1740, y: 229 }, lampAt(wake)), 5.342, wake, {
+  link = new N.Flight(N.Path.bezier(feed(5.342), { x: 1696, y: 193 }, { x: 1740, y: 229 }, this.rover.beacon(wake)), 5.342, wake, {
     from: feed,
-    to: lampAt,
+    to: this.rover.beacon,
     launch: 0.085,
     brake: 0.1,
   });
@@ -243,6 +240,13 @@ export default class Station extends Scene {
       },
     });
     st.sprite(this.land.ground, 0, 0);
+    // Someone on the way from the hull to the dome. A sixth of our weight makes every step a slow leap.
+    const step = (t + 1.2) / 1.24,
+      leap = (step % 1) / 0.86,
+      air = leap < 1 ? 4 * leap * (1 - leap) : 0,
+      stride = 806 + 47 * (Math.floor(step) + N.clamp(leap));
+    st.contact(stride, 394, 30 - 12 * air, 5, { alpha: 0.8 - 0.4 * air });
+    st.sprite(this.crew, stride, 394 - 15 * air, { rot: 0.13 * (leap < 1 ? 1 - 2 * leap : 0), sy: 1 - 0.07 * (leap < 1 ? 0 : Math.sin((Math.PI * (leap - 1)) / 0.163)) });
     st.sprite(this.dish, dishAt.x, dishAt.y, { anchor: [78 / 153, 118 / 147], rot: angle(t) });
     for (const [x, y] of poles) {
       const pulse = 0.648 + 0.352 * Math.cos(3 * t + 0.021 * x);

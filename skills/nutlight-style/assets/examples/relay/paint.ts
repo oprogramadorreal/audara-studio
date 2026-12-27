@@ -84,17 +84,3 @@ export const cabin = {
   mug: N.relight('moonbase', { palette: { device: '#655666', chairLit: '#BC89A7', windowWarm: '#1C4166' } }),
   seat: N.relight('moonbase', { palette: { chair: '#303767', chairLit: '#867FD9', structDeep: '#181C3B' } }),
 };
-
-export const buggy = {
-  rim: '#8E93B4',
-  body: '#C3C1D3',
-  lit: '#EFECF2',
-  shade: '#8087A8',
-  guard: '#666C92',
-  hatch: '#4D5178',
-  under: '#20264A',
-  window: '#0C2C54',
-  glass: '#1C7F98',
-  flash: '#62C9D8',
-  seam: '#7C80A0',
-};

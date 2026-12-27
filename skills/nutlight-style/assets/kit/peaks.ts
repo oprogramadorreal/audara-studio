@@ -1,7 +1,7 @@
 // A mountain range the way reference 07 paints one: single mountains, each standing in front of the one before, that step
 // down toward the sun. The side away from it is one quiet slope that pales toward its foot. On the sunny side tongues of
 // warm light hang from the ridge, crowded under the summit, with the slope's own shade left between them.
-import { clamp, lerp, mulberry32 } from '../engine/util';
+import { clamp, lerp, mulberry32, smoothstep } from '../engine/util';
 import { polyPath, type Pt } from './art';
 import { css, mixs, vivid } from './color';
 import type { C2 } from './finish';
@@ -98,60 +98,62 @@ function mountain(c: C2, rnd: Rnd, x: number, y: number, ground: number, s: numb
 }
 
 /**
- * One mountain of bare rock under a single hard light (04). The lit slopes stay plain. From the crest, on the side away
- * from the light, hang tongues of deep shade: cut clean along the spur that throws them, torn into drips below. A few
- * clefts on the bright side, loose flecks of shadow, and a paler edge where the crest faces the light.
+ * One mountain of bare rock under a single hard light (04). Spurs run down from its crest, each with a face in the light
+ * and one turned from it, and smaller ones stand out from those, so the whole of it is planes: pale ones, half lit ones
+ * and, on the side away from the light, deep ones. All of them sink into the ground's own tone at the foot.
  */
 function crag(c: C2, rnd: Rnd, x: number, y: number, ground: number, s: number, broad: number, T: Rock) {
   const H = ground - y, away = flank(rnd, H, H * broad * (1.9 + 0.6 * rnd()), 6 + Math.floor(3 * rnd()), 0.75), near = flank(rnd, H, H * broad * (2 + 0.7 * rnd()), 7 + Math.floor(3 * rnd()), 0.8);
-  const at = ([u, v]: Pt, side: number): Pt => [x + side * u, y + v];
-  const mass = worn([...[...away.pts].reverse().map((p) => at(p, -s)), ...near.pts.slice(1).map((p) => at(p, s)), [x + s * near.pts[near.pts.length - 1]![0], ground + 4], [x - s * away.pts[away.pts.length - 1]![0], ground + 4]], H * 0.045);
-  c.fillStyle = lgrad(c, 0, y, 0, ground, [[0, T.lit], [0.5, mixs(T.lit, T.foot, 0.2)], [1, T.foot]]);
+  const at = ([u, v]: Pt): Pt => [x + s * u, y + v];
+  const mass = worn([...[...away.pts].reverse().map(([u, v]) => at([-u, v])), ...near.pts.slice(1).map(at), at([near.pts[near.pts.length - 1]![0], H + 4]), at([-away.pts[away.pts.length - 1]![0], H + 4])], H * 0.03);
+  const half = mixs(T.lit, T.body, 0.5);
+  c.fillStyle = lgrad(c, 0, y, 0, ground, [[0, T.lit], [0.62, mixs(T.lit, T.foot, 0.3)], [1, T.foot]]);
   c.fill(mass);
   c.save(); onto(c, mass);
-  // The far side is a tone down, along a spine that wanders to the foot.
-  const spine: Pt[] = [[0, 0]];
-  for (let v = 0.12, u = 0; v < 1.05; v += 0.1 + 0.1 * rnd()) { u += 0.2 * (rnd() - 0.36); spine.push([u * H * broad, v * H]); }
-  c.fillStyle = lgrad(c, 0, y, 0, ground, [[0, T.body], [0.62, mixs(T.body, T.foot, 0.3)], [1, css(T.foot, 0)]]);
-  c.fill(polyPath([[x, y - 6], ...spine.map((p) => at(p, s)), [x - s * H * 4, ground], [x - s * H * 4, y - 6]]));
-  // From a (the spur's end of a stretch of crest) to b, down to `long` below a.
-  const tongue = (a: Pt, b: Pt, long: number, lean: number, side: number, k: number) => {
-    const w = Math.hypot(b[0] - a[0], b[1] - a[1]), tip: Pt = [a[0] + lean * long, a[1] + long], edge: Pt[] = [];
-    for (let i = 1; i < 4; i++) edge.push([lerp(a[0], tip[0], i / 4) + w * 0.24 * (rnd() - 0.5), lerp(a[1], tip[1], i / 4)]);
-    const drips: Pt[] = [], n = 3 + Math.floor(3 * rnd());
-    for (let i = 0; i < n; i++) {
-      const u = (i + 0.4 + 0.5 * rnd()) / (n + 0.6), px = lerp(tip[0], b[0], u), py = lerp(tip[1], b[1], u);
-      drips.push([px - w * 0.03, py - long * (0.05 + 0.1 * rnd())], [px + w * (0.03 + 0.07 * rnd()), py + long * (0.06 + 0.16 * rnd()) * (1 - 0.6 * u)]);
-    }
-    const p = worn([at([a[0], a[1] - 5], side), ...edge.map((q) => at(q, side)), at(tip, side), ...drips.map((q) => at(q, side)), at([b[0], b[1] - 5], side)], H * 0.012);
-    c.fillStyle = lgrad(c, 0, at(a, side)[1], 0, at(tip, side)[1], [[0, css(T.deep, k)], [0.6, css(T.deep, 0.94 * k)], [1, css(T.deep, 0.66 * k)]]);
-    c.fill(p);
+  const plane = (col: string, k: number, pts: Pt[]) => {
+    const v = pts.map((p) => p[1]), a = Math.min(...v), b = Math.max(...v), sink = (h: number) => k * (1 - 0.86 * smoothstep(0.52, 1, h / H));
+    c.fillStyle = lgrad(c, 0, y + a, 0, y + b, [[0, css(col, sink(a))], [0.5, css(col, sink((a + b) / 2))], [1, css(col, sink(b))]]);
+    c.fill(polyPath(pts.map(at)));
   };
-  // The great shadow under the summit, then one from most of the knuckles on that side.
-  const J = away.joints.map((i) => away.pts[i]!);
-  tongue([-H * 0.03, 0], J[Math.min(2, J.length - 1)]!, H * (0.5 + 0.18 * rnd()), 0.1 + 0.16 * rnd(), -s, 1);
-  for (let i = 1; i < J.length - 1; i++) {
-    if (i > 1 && rnd() < 0.3) continue;
-    tongue(J[i]!, J[i + 1]!, (H - J[i]![1]) * (0.3 + 0.4 * rnd()), 0.1 + 0.4 * rnd(), -s, 0.96 - 0.5 * (J[i]![1] / H) ** 2);
-  }
-  // Clefts on the bright side: short, and hung from where one spur passes behind the next.
-  const K = near.joints.map((i) => near.pts[i]!);
-  for (let i = 0; i < K.length - 1; i++) {
-    if (rnd() < 0.42) continue;
-    const a = K[i]!, b = K[i + 1]!, m = 0.2 + 0.36 * rnd();
-    tongue([lerp(a[0], b[0], m), lerp(a[1], b[1], m) + H * 0.01], [lerp(a[0], b[0], 0.04), lerp(a[1], b[1], 0.04)], (H - a[1]) * (0.16 + 0.3 * rnd()), 0.5 + 0.3 * rnd(), s, 0.9 - 0.5 * (a[1] / H));
-  }
+  /** A line that wanders from a to b, in short straight runs. */
+  const wander = (a: Pt, b: Pt, n: number, by: number) => {
+    const p: Pt[] = [a];
+    for (let i = 1; i < n; i++) { const t = i / n; p.push([lerp(a[0], b[0], t) + by * (rnd() - 0.5), lerp(a[1], b[1], t + (0.5 * (rnd() - 0.5)) / n)]); }
+    p.push(b);
+    return p;
+  };
+  // Where the spurs leave the crest, from the far side of the mountain to the bright one, and where they reach the ground.
+  const J = away.joints.map((i): Pt => [-away.pts[i]![0], away.pts[i]![1]]), K = near.joints.map((i) => near.pts[i]!);
+  const tops = ([...J.slice(1, -1).reverse(), [0, 0], ...K.slice(1, -1)] as Pt[]).filter((p, i) => p[1] === 0 || i % 2 === 0 || rnd() < 0.55);
+  const spurs = tops.map((p) => ({ p, line: wander(p, [p[0] * 1.06 + H * broad * (0.1 + 0.34 * rnd()) * (p[0] < 0 ? -0.5 : 1), H * (p[1] === 0 ? 0.98 : 0.86 + 0.14 * rnd())], 6, 0.13 * H) }));
+  // The far side as a whole looks away from the light.
+  const main = spurs.find((q) => q.p[1] === 0)!;
+  plane(half, 1, [[0, -6], ...main.line, [-H * 5, H], [-H * 5, -6]]);
+  spurs.forEach(({ p, line }, i) => {
+    const far = p[0] < 0 || p[1] === 0, before = spurs[i - 1]?.p ?? [-away.pts[away.pts.length - 1]![0] * 0.8, H * 0.8] as Pt, u = lerp(p[0], before[0], 0.46 + 0.3 * rnd()), v = lerp(p[1], before[1], 0.5), room = H - Math.max(p[1], v);
+    // Its shaded face: from the spur's edge to the gully beside it, ragged below.
+    const low: Pt = [lerp(line[4]![0], u, 0.5), H * (0.62 + 0.3 * rnd())], gully = wander([u, v - 6], low, 4, 0.1 * H);
+    const reach = p[1] === 0 ? 6 : 4 + Math.floor(3 * rnd()), k = far ? 0.95 - 0.25 * rnd() : 0.42 + 0.34 * rnd();
+    plane(far ? T.deep : T.body, k, [[p[0], p[1] - 6], ...line.slice(1, reach), ...gully.reverse()]);
+    // A lighter plane inside it, where the rock turns a little back.
+    if (room > H * 0.3) {
+      const [q, r] = [line[1]!, line[3]!], w = (q[0] - u) * 0.7;
+      plane(far ? half : T.lit, far ? 0.62 : 0.5, [[q[0] - w * 0.2, q[1] + room * 0.03], [r[0] - w * 0.16, r[1]], [lerp(r[0], u, 0.5), r[1] + room * 0.16], [lerp(q[0], u, 0.62), lerp(q[1], r[1], 0.5)]]);
+    }
+    // Small spurs of its own, down both of its faces.
+    for (let j = 0; j < 3; j++) {
+      const o = line[1 + j]!, dir = j % 2 ? -1 : 1, l = room * (0.12 + 0.2 * rnd()), a: Pt = [o[0] + dir * H * broad * (0.05 + 0.12 * rnd()), o[1] + H * 0.05 * rnd()], b: Pt = [a[0] + dir * l * 0.34, a[1] + l];
+      const w = l * (0.24 + 0.22 * rnd());
+      plane(dir < 0 && far ? T.deep : T.body, 0.5 + 0.35 * rnd(), [a, [a[0] + w * 0.1, a[1] + l * 0.4], b, [a[0] - w * 0.5, a[1] + l * 0.72], [a[0] - w, a[1] + l * 0.34]]);
+      plane(T.rim ?? T.lit, far ? 0.3 : 0.62, [a, [a[0] + w * 0.7, a[1] + l * 0.3], [a[0] + w * 0.5, a[1] + l * 0.62], b, [a[0] + w * 0.1, a[1] + l * 0.4]]);
+    }
+    // The spur's own edge, where the light first meets it.
+    if (!(p[0] < 0)) plane(T.rim ?? T.lit, 0.8, [...line.slice(0, 5), ...line.slice(0, 5).reverse().map(([a, b], i): Pt => [a + H * (0.01 + 0.012 * i), b])]);
+  });
   // Paler where the crest looks at the light.
   for (let i = 0; i < K.length - 1; i++) {
-    const a = K[i]!, b = K[i + 1]!, d = H * (0.03 + 0.07 * rnd());
-    c.fillStyle = css(T.rim ?? T.lit, 0.75);
-    c.fill(polyPath([at([a[0], a[1] - 5], s), at([b[0], b[1] - 5], s), at([lerp(a[0], b[0], 0.9), b[1] + d * 0.2], s), at([lerp(a[0], b[0], 0.6), lerp(a[1], b[1], 0.6) + d], s), at([lerp(a[0], b[0], 0.34), lerp(a[1], b[1], 0.34) + d * 0.4], s)]));
-  }
-  // Flecks: hollows and stones, in loose groups down both slopes.
-  for (let i = 0; i < 16; i++) {
-    const side = rnd() < 0.7 ? s : -s, v = 0.3 + 0.62 * rnd() ** 0.8, u = (0.1 + 1.5 * rnd()) * v * broad, l = H * (0.012 + 0.05 * rnd() ** 2), q = at([u * H, v * H], side);
-    c.fillStyle = css(T.deep, 0.3 + 0.4 * rnd());
-    c.fill(polyPath([[q[0] - s * l * 0.4, q[1]], [q[0] + s * l * 0.7, q[1] - l * 0.24], [q[0] + s * l * 0.4, q[1] + l * 0.5], [q[0] - s * l * 0.9, q[1] + l * 0.7]]));
+    const a = K[i]!, b = K[i + 1]!, d = H * (0.03 + 0.06 * rnd());
+    plane(T.rim ?? T.lit, 0.8, [[a[0], a[1] - 5], [b[0], b[1] - 5], [lerp(a[0], b[0], 0.9), b[1] + d * 0.2], [lerp(a[0], b[0], 0.6), lerp(a[1], b[1], 0.6) + d], [lerp(a[0], b[0], 0.34), lerp(a[1], b[1], 0.34) + d * 0.4]]);
   }
   c.restore();
 }

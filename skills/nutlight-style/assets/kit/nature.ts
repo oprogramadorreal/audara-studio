@@ -984,6 +984,12 @@ export function paintStone(c: C2, R: Rig, w: number, h: number, o: RockOptions &
     c.fillStyle = css(mixs(base, lit, 0.26), 0.72);
     c.fill(polyPath([P(x - a * 0.5, y + 0.1), P(x + a * 0.4, y + 0.2), P(x + a, y - b * 0.3), P(x + a * 0.5, y - b), P(x - a * 0.1, y - b * 0.66), P(x - a * 0.8, y - b * 0.9)]));
   }
+  // The flank that faces us, half lit, a wedge down from the crest between the shade and the light.
+  if (w > 18) {
+    const x = 0.02 + 0.2 * rnd(), b = 0.16 + 0.14 * rnd();
+    c.fillStyle = lgrad(c, 0, -h * 0.8, 0, 0, [[0, mixs(base, lit, 0.4)], [0.7, mixs(base, lit, 0.22)], [1, css(mixs(base, lit, 0.16), 0.2)]]);
+    c.fill(polyPath([P(x, 0.94), P(x + b * 1.6, 0.8), P(x + b * 2.4, 0.36), P(x + b * 1.9, 0), P(x + b * 0.4, 0), P(x - b * 0.4, 0.4)]));
+  }
   // Where the crest begins to see the light.
   let peak = 0;
   for (let i = 1; i < dome.length; i++) if (dome[i]![1] > dome[peak]![1]) peak = i;
@@ -991,7 +997,7 @@ export function paintStone(c: C2, R: Rig, w: number, h: number, o: RockOptions &
   for (let i = crest.length - 1; i >= 0; i--) {
     const [x, y] = crest[i]!, u = crest.length > 1 ? i / (crest.length - 1) : 1, thick = (0.12 + 0.3 * u ** 0.8) * (0.66 + 0.7 * rnd());
     under.push([x - 0.1 - 0.16 * u * rnd(), y - thick * (0.5 + 0.5 * y)]);
-    if (i) under.push([lerp(x, crest[i - 1]![0], 0.5) - 0.05, lerp(y, crest[i - 1]![1], 0.5) - thick * (0.35 + 0.3 * rnd())]);
+    if (i && rnd() < 0.4) under.push([lerp(x, crest[i - 1]![0], 0.5) - 0.03, lerp(y, crest[i - 1]![1], 0.5) - thick * (0.44 + 0.2 * rnd())]);
   }
   const out = (q: [number, number]): Pt => P(q[0] * 1.06, q[1] * 1.06 + 0.02);
   c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, lit], [0.6, mixs(base, lit, 0.82)], [1, mixs(base, lit, 0.6)]]);
