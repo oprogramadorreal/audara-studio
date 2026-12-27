@@ -1,13 +1,13 @@
 // Distant planes for a window, a terrace or an outdoor shot. The
 // skyline and the rail each own their reflections at the water's edge.
-import { clamp, mod, mulberry32, noise2, pointAtLength, smoothstep, type V2 } from '../engine/util';
+import { clamp, lerp, mod, mulberry32, noise2, pointAtLength, smoothstep, type V2 } from '../engine/util';
 import { pack, polyPath, rr, type Art, type Illustration, type Pt } from './art';
 import { css, litBy, mixs } from './color';
 import { band, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import { drawSun, StarField } from './live';
 import { Path } from './motion';
-import { bakeAt, drawGlints, ell, lgrad, paintWaterline } from './props';
+import { bakeAt, drawGlints, ell, lgrad, paintWaterline, rgrad } from './props';
 import { firMark, Garden, paintCloud, paintLake, paintRidge, planted, planting } from './nature';
 import { paintRange } from './peaks';
 import type { Stage } from './stage';
@@ -225,200 +225,312 @@ export interface VistaOptions extends SkyOptions {
   district?: 'spires' | 'harbour';
 }
 
+export interface TerraceOptions {
+  floors?: number;
+  seed?: number;
+  /** How round the decks look: the depth of a ring over its width, at the foot. */
+  pitch?: number;
+  /** How high above the foot the viewer's eye is. Floors over it arch and show their lit ceilings, floors under it show
+   * their decks, as on a balcony beside the camera. Without it all of them are seen from above, as far below us. */
+  eye?: number;
+  /** Share one garden between several terraces. */
+  garden?: Garden;
+}
+
 /** Round balconies, lit rooms behind glass and planted roofs, centred at the foot. Adapt the number of storeys to a
- * balustrade or to a city block. From about 70 units of radius the rooms are lived in: lamps, furniture, someone home. */
-export function paintTerrace(
-  c: C2,
-  R: Rig,
-  radius: number,
-  h: number,
-  o: { floors?: number; seed?: number; pitch?: number; garden?: Garden } = {}
-) {
+ * balustrade or to a city block. The larger a floor is drawn, the more there is to see in its rooms. */
+export function paintTerrace(c: C2, R: Rig, radius: number, h: number, o: TerraceOptions = {}) {
   if (!(radius > 0 && h > 0)) return;
   const k = R.c,
     seed = o.seed ?? 26,
     rnd = mulberry32(seed),
-    r = radius,
-    beds = o.garden ?? new Garden(densityOf(c), R);
-  const n = Math.max(1, Math.round(o.floors ?? 3)),
+    beds = o.garden ?? new Garden(densityOf(c), R),
+    day = R.night < 0.45,
+    eye = o.eye,
+    n = Math.max(1, Math.round(o.floors ?? 3)),
     dy = h / n,
     pitch = clamp(o.pitch ?? 0.118, 0.01, 1);
-  // Smooth pale walls turning through the light, lit rooms behind glass, and a warm line under each lip.
-  const day = R.night < 0.45,
-    wall = mixs(mixs(k.tower, k.towerEdge, day ? 0.36 : 0.52), k.paper, day ? 0.5 : 0.17),
-    pale = mixs(mixs(wall, k.paper, 0.5), k.skyLow, day ? 0 : 0.12),
-    dark = mixs(wall, k.towerSide, 0.62),
-    ink = mixs(k.towerSide, k.tower, 0.4);
-  const garden = (y: number, a: number, ry: number, j: number) => {
+  // Deep blue slabs that turn through the light in flat plates, up to the rose of the low sky.
+  // By day they are cream in the sun and blue in the shade, and the glass is deeper than the walls.
+  const clay = mixs(k.tower, k.towerEdge, day ? 0.62 : 0.32),
+    wall = day ? mixs(clay, k.paper, 0.4) : mixs(clay, k.cloud, 0.3),
+    dark = day ? mixs(k.tower, k.skyTop, 0.4) : mixs(wall, k.towerSide, 0.62),
+    pale = day ? mixs(wall, mixs(k.paper, k.windowWarm, 0.12), 0.8) : mixs(wall, k.metalLit, 0.5),
+    rose = day ? mixs(k.paper, k.windowWarm, 0.24) : mixs(pale, k.skyLow, 0.46),
+    ink = mixs(k.towerSide, k.tower, 0.4),
+    gold = day ? mixs(k.skyTop, k.tower, 0.4) : k.windowWarm,
+    cream = day ? mixs(k.windowWarm, k.paper, 0.4) : mixs(k.lampLight, k.paper, 0.3),
+    peach = day ? mixs(k.skyTop, k.skyMid, 0.5) : mixs(k.windowWarm, k.skyLow, 0.42),
+    glass = day ? mixs(k.skyTop, k.towerSide, 0.45) : mixs(k.tower, k.cloud, 0.36);
+  // How far the near half of a level ring hangs below its ends. Over the eye it arches instead.
+  const sag = (y: number, r: number) => (eye ? r * pitch * clamp((y + eye) / eye, -1.5, 1) : Math.min(dy * 0.39, r * pitch));
+  const half = (p: Path2D, y: number, r: number, b: number, back = false, far = false) =>
+    p.ellipse(0, y, r, Math.abs(b), 0, back ? Math.PI : 0, back ? 0 : Math.PI, b < 0 !== (back !== far));
+  const between = (y0: number, y1: number, r: number) => {
+    const p = new Path2D();
+    half(p, y0, r, sag(y0, r));
+    half(p, y1, r, sag(y1, r), true);
+    p.closePath();
+    return p;
+  };
+  const plates = (r: number, m: number) => {
+    const g = c.createLinearGradient(-r, 0, r, 0),
+      at = (j: number) => (1 - Math.cos((j * Math.PI) / m)) / 2;
+    for (let j = 0; j < m; j++) {
+      const u = clamp((at(j) + at(j + 1)) / 2 + (j % 2 ? 0.045 : -0.045)),
+        tone = u < 0.5 ? mixs(dark, wall, u * 2) : u < 0.8 ? mixs(wall, pale, (u - 0.5) / 0.3) : mixs(pale, rose, (u - 0.8) / 0.2);
+      g.addColorStop(at(j), tone);
+      g.addColorStop(at(j + 1), tone);
+    }
+    return g;
+  };
+
+  // A floor of rooms round a drum, from the ceiling y0 to the floor y1. Each bay is a thing of its own: a doorway into a
+  // brighter room, pictures, shelves, a winter garden, or glass with the lights low.
+  const rooms = (y0: number, y1: number, r: number) => {
+    const tall = y1 - y0,
+      close = tall > 60,
+      m = Math.round(clamp(r / (tall * 0.17), close ? 5 : 7, 15)),
+      b0 = sag(y0, r),
+      b1 = sag(y1, r),
+      x = (j: number) => -r * Math.cos((j * Math.PI) / m),
+      at = (u: number, v: number) => {
+        const q = Math.sqrt(Math.max(0, 1 - (u / r) ** 2));
+        return lerp(y0 + b0 * q, y1 + b1 * q, v);
+      },
+      box = (p: Path2D, u0: number, u1: number, v0: number, v1: number) => {
+        p.moveTo(u0, at(u0, v0)); p.lineTo(u1, at(u1, v0)); p.lineTo(u1, at(u1, v1)); p.lineTo(u0, at(u0, v1)); p.closePath();
+      },
+      arch = (p: Path2D, u0: number, u1: number, v0: number) => {
+        const s = (u1 - u0) / 2, mid = u0 + s, high = Math.min(s, tall * 0.2), top = at(mid, v0) + high;
+        p.moveTo(u0, at(u0, 1)); p.lineTo(u0, top); p.ellipse(mid, top, s, high, 0, Math.PI, 0); p.lineTo(u1, at(u1, 1)); p.closePath();
+      },
+      inks = new Map<string, Path2D>(),
+      on = (tone: string) => { let p = inks.get(tone); if (!p) inks.set(tone, (p = new Path2D())); return p; },
+      lay = () => { for (const [tone, p] of inks) { c.fillStyle = tone; c.fill(p); } inks.clear(); };
+    const drum = between(y0, y1 + 1, r), top = Math.min(y0, y0 + b0), foot = Math.max(y1, y1 + b1) + 1,
+      over = (fill: string | CanvasGradient) => { c.fillStyle = fill; c.fillRect(-r, top, 2 * r, foot - top); };
+    c.save();
+    c.clip(drum);
+    // Seen small a floor is a row of panes, each with a light of its own: round windows or plain glass, most of them warm.
+    const warm = rnd() < 0.7 || day, round = rnd() < 0.6;
+    over(lgrad(c, -r, 0, r, 0, close
+      ? [[0, ink], [0.05, mixs(ink, gold, 0.5)], [0.2, mixs(peach, gold, 0.5)], [0.5, gold], [0.78, mixs(gold, cream, 0.1)], [0.95, peach], [1, mixs(ink, peach, 0.5)]]
+      : [[0, ink], [0.3, mixs(dark, warm ? peach : wall, 0.4)], [0.7, mixs(wall, warm ? peach : pale, 0.5)], [1, dark]]));
+    const frame = css(mixs(peach, wall, 0.42), 0.9), shade = css(mixs(ink, peach, 0.24), 0.86), leaf = mixs(k.plant, ink, 0.36), leafLit = mixs(k.plant, k.plantLit, 0.4),
+      books = [k.book1, k.book2, k.book3, k.book4].map((tone) => mixs(tone, peach, day ? 0.5 : 0.2)), arches: number[][] = [], dim = new Path2D();
+    for (let j = 0; j < m; j++) {
+      const u0 = x(j), u1 = x(j + 1), w = u1 - u0, pick = rnd(), one = rnd(), two = rnd();
+      if (!close) {
+        const p = on(pick < (warm ? 0.2 : 0.55) ? glass : !warm && pick < 0.84 ? mixs(glass, k.slot, 0.5) : pick < 0.66 ? gold : mixs(gold, cream, 0.75));
+        if (round) arch(p, u0 + w * 0.13, u1 - w * 0.13, 0.2);
+        else box(p, u0 + w * 0.06, u1 - w * 0.06, 0.08, 1);
+      } else if (pick < 0.17) box(dim, u0, u1, 0, 1);
+      else if (pick < 0.55) {
+        const a = u0 + w * (0.14 + 0.16 * one), b = a + w * (0.5 + 0.16 * two), v = 0.24 + 0.08 * one;
+        arch(on(frame), a - w * 0.06, b + w * 0.06, v - 0.035);
+        arches.push([a, b, v]);
+      } else if (pick < 0.72) {
+        // Pictures under a wall light.
+        box(on(css(peach, 0.8)), u0, u1, 0.1, 1);
+        for (const [a, b, v, z] of [[0.14, 0.48, 0.3, 0.52], [0.56, 0.84, 0.28 + 0.1 * one, 0.42 + 0.06 * two], [0.56, 0.78, 0.5 + 0.06 * one, 0.66]] as const) {
+          box(on(frame), u0 + w * a, u0 + w * b, v, z);
+          box(on(j % 2 ? css(k.slot, 0.7) : css(cream, 0.9)), u0 + w * (a + 0.03), u0 + w * (b - 0.03), v + 0.014, z - 0.014);
+        }
+      } else if (pick < 0.86) {
+        // Shelves of books.
+        box(on(shade), u0 + w * 0.06, u1 - w * 0.06, 0.16, 1);
+        for (let row = 0; row < 5; row++) {
+          const v = 0.19 + row * 0.15;
+          for (let u = u0 + w * 0.1; u < u1 - w * 0.14; ) {
+            const wide = w * (0.03 + 0.04 * rnd()), high = 0.07 + 0.045 * rnd();
+            if (rnd() < 0.86) box(on(books[Math.floor(4 * rnd())]!), u, u + wide * 0.86, v + 0.125 - high, v + 0.125);
+            u += wide;
+          }
+          box(on(css(cream, 0.8)), u0 + w * 0.08, u1 - w * 0.08, v + 0.125, v + 0.137);
+        }
+      } else {
+        // Palms and hanging plants against the light.
+        for (let q = 0; q < 9; q++) {
+          const p = on(q % 3 ? leaf : leafLit), u = u0 + w * (0.24 + 0.52 * rnd()), up = q < 6, root = up ? at(u, 1) : at(u, 0), len = tall * (up ? 0.5 + 0.34 * rnd() : 0.26 + 0.2 * rnd()), lean = (rnd() - 0.5) * w * 0.9;
+          const tip = up ? root - len : root + len, mid = (root + tip) / 2 + (up ? -len * 0.22 : 0), thick = tall * 0.045;
+          p.moveTo(u, root);
+          p.quadraticCurveTo(u + lean * 0.2 - thick, mid, u + lean, tip);
+          p.quadraticCurveTo(u + lean * 0.4 + thick, mid + thick, u, root);
+          p.closePath();
+        }
+      }
+    }
+    lay();
+    // Through each doorway another room, brightest at its ceiling.
+    for (const [a, b, v] of arches as [number, number, number][]) {
+      const p = new Path2D();
+      arch(p, a, b, v);
+      c.fillStyle = lgrad(c, 0, y0 + tall * 0.3, 0, y1, [[0, cream], [0.4, mixs(cream, gold, 0.4)], [1, gold]]);
+      c.fill(p);
+      arch(on(css(gold, 0.55)), lerp(a, b, 0.24), lerp(a, b, 0.62), v + 0.2);
+      arch(on(css(cream, 0.9)), lerp(a, b, 0.3), lerp(a, b, 0.6), v + 0.24);
+    }
+    lay();
+    // The ceiling is bright, and the floor lies in the shade of what stands on it.
+    over(lgrad(c, 0, y0, 0, y1, [[0, css(cream, day ? 0 : 0.7)], [0.1, css(k.lampLight, day ? 0 : 0.2)], [0.26, css(gold, 0)], [0.56, css(ink, 0)], [1, css(mixs(ink, k.warmLight, 0.3), day ? 0.3 : 0.66)]]));
+    if (close) {
+      c.fillStyle = lgrad(c, 0, y0, 0, y1, [[0, glass], [0.5, mixs(glass, ink, 0.4)], [1, ink]]);
+      c.fill(dim);
+      // Lamps let into it wash down the walls.
+      if (!day) for (let i = 0, q = m * 2; i < q; i++) { const u = -r * Math.cos(((i + 0.5) * Math.PI) / q); pool(c, u, at(u, 0.04), r * 0.07, tall * 0.4, k.lampLight, 0.24); }
+      if (b0 < 0) {
+        const p = new Path2D();
+        half(p, y0, r, b0);
+        half(p, y0 - b0 * 0.2, r, b0 * 0.36, true);
+        c.fillStyle = css(mixs(gold, cream, 0.5), day ? 0.3 : 0.95);
+        c.fill(p);
+        const spots = new Path2D();
+        for (let i = 0; i < m * 2; i++) { const u = -r * 0.9 * Math.cos(((i + 0.5) * Math.PI) / m / 2), v = at(u, 0) - b0 * 0.3; spots.moveTo(u + r * 0.016, v); spots.ellipse(u, v, r * 0.016, r * 0.006, 0, 0, Math.PI * 2); }
+        c.fillStyle = k.paper;
+        c.fill(spots);
+      }
+      for (let i = 0, q = Math.round(m * 0.7); i < q; i++) {
+        const u = r * 0.84 * (((i + 0.5) / q) * 2 - 1) + r * 0.05 * (rnd() - 0.5), v = at(u, 0.14 + 0.14 * rnd()), s = tall * 0.034, p = on(mixs(ink, k.windowWarm, day ? 0.1 : 0.34));
+        on(css(ink, 0.7)).rect(u - 0.6, at(u, 0), 1.2, v - at(u, 0));
+        p.moveTo(u + s * 1.6, v); p.ellipse(u, v, s * 1.6, s * 1.4, 0, 0, Math.PI, true); p.closePath();
+        if (day) continue;
+        pool(c, u, v + s, tall * 0.24, tall * 0.18, cream, 0.7);
+        const bulb = on(k.paper);
+        bulb.moveTo(u + s, v); bulb.ellipse(u, v, s, s * 0.4, 0, 0, Math.PI);
+      }
+      lay();
+    }
+    // Pillars between the bays, dark to the sky and gold to the room, with a tube of light on a few.
+    const tubes: [number, number][] = [];
+    for (let j = 0; j <= m; j++) {
+      const u = x(j), post = (j + (seed % 2)) % (close ? 2 : 3) === 0, turn = Math.sin((j * Math.PI) / m), w = Math.max(0.8, turn * r * (post ? 0.07 : 0.012) + 0.6);
+      box(on(mixs(dark, wall, 0.3)), u - w / 2, u + w / 2, 0, 1);
+      if (close && j < m) { const g = (u + x(j + 1)) / 2; box(on(css(dark, 0.55)), g - 0.7, g + 0.7, 0, 1); }
+      if (!post || !j || j === m) continue;
+      if (!day) box(on(css(mixs(rose, gold, 0.4), 0.85)), u + w * 0.26, u + w * 0.5, 0, 1);
+      if (close) box(on(mixs(wall, pale, 0.3)), u - w * 0.1, u + w * 0.26, 0, 1);
+      if (rnd() < 0.7) tubes.push([u, w]);
+    }
+    lay();
+    if (!day && tall > 26) for (const [u, w] of tubes) strip(c, u - w * 0.3, at(u, 0.2), w * 0.3, tall * 0.56, k.lampLight, k.paper);
+    // The evening sky in the glass near both turns, and a few level reflections across it.
+    over(lgrad(c, -r, 0, r, 0, [[0, css(k.slot, day ? 0 : 0.34)], [0.1, css(k.slot, 0)], [0.92, css(k.slot, 0)], [1, css(k.slot, day ? 0 : 0.24)]]));
+    if (close) {
+      const p = on(css(k.paper, 0.09));
+      for (let i = 0; i < 4; i++) {
+        const u = r * (rnd() * 1.5 - 0.8), w = r * (0.03 + 0.09 * rnd());
+        p.moveTo(u, top); p.lineTo(u + w, top); p.lineTo(u + w - tall * 0.3, foot); p.lineTo(u - tall * 0.3, foot); p.closePath();
+      }
+      lay();
+    }
+    c.restore();
+  };
+
+  // Shrubs of every size along a rim, a few small trees among them, and here and there a clump over the edge.
+  const garden = (y: number, a: number, b: number, j: number) => {
     const rng = mulberry32(seed + 27 * j),
       room = Math.min(0.3 * dy, 0.24 * a),
-      p = room > 24 ? 24 + (room - 24) * 0.3 : room;
+      p = room > 24 ? 24 + (room - 24) * 0.12 : room;
     if (p < 3) return;
-    // From the back rim to the front, so the near leaves overlap the far ones.
+    const rim = (x: number) => Math.sqrt(Math.max(0, 1 - (x / (a * 1.02)) ** 2));
     for (const front of [false, true])
-      for (const x of planted(rng, a * 0.98, p * (front ? 0.8 : 1))) {
-        const d = ry * Math.sqrt(Math.max(0, 1 - (x / (a * 1.02)) ** 2)),
-          size = p * (front ? 0.34 + 0.4 * rng() : 0.5 + 0.62 * rng());
-        beds.crown(x, y + (front ? d * 0.94 : -d * 0.2), size, rng() * 997, planting(R, Math.round(2 * (front ? rng() : 0.6 * rng())) / 2));
+      for (const x of planted(rng, a * 0.99, p * (front ? 0.62 : 0.86))) {
+        const size = p * (front ? 0.26 + 0.42 * rng() ** 1.4 : 0.5 + 0.5 * rng());
+        const tone = planting(R, Math.round(2 * (front ? rng() : 0.6 * rng())) / 2);
+        // Seen from below only what stands at the rim shows, seen from above the far rank stands behind the near one.
+        const at = y + b * rim(x) * (b < 0 ? 1 : front ? 0.94 : -0.2);
+        if (!front && room > 24 && rng() < 0.22) beds.tree(x, at + p * 0.2, p * (0.6 + 0.3 * rng()), rng() * 997, tone);
+        else beds.crown(x, at + (b < 0 ? p * 0.16 : 0), size, rng() * 997, tone);
       }
     beds.set(c);
     if (day) return;
-    for (const x of planted(rng, a * 0.94, p * 3.4)) {
-      const d = y + ry * Math.sqrt(Math.max(0, 1 - (x / (a * 1.02)) ** 2)) * 0.9;
-      pool(c, x, d - p * 0.1, p * 0.8, p * 0.6, k.windowWarm, 0.62);
+    const spark = mulberry32(seed + 27 * j + 13);
+    for (const x of planted(spark, a * 0.94, p * 3.2)) {
+      const v = y + b * rim(x) * 0.9 - p * 0.16;
+      pool(c, x, v, p * 0.9, p * 0.7, k.windowWarm, 0.7);
       c.fillStyle = k.lampLight;
-      c.fill(ell(x, d - p * 0.12, Math.max(0.7, p * 0.045), Math.max(0.8, p * 0.055)));
+      c.fill(ell(x, v, Math.max(0.7, p * 0.06), Math.max(0.8, p * 0.07)));
     }
   };
+
+  // The light of each floor stands round it in the night air.
+  if (!day) for (let i = 0; i < n; i++) for (const u of [-0.84, 0.84]) pool(c, u * radius, -h + (i + 0.6) * dy, Math.min(0.36 * radius, dy * 0.8), dy * 0.7, k.windowWarm, 0.4);
   for (let i = 0; i < n; i++) {
     const y = -h + i * dy,
-      a = r * (i === n - 1 ? 1.06 : i === 0 && n > 1 ? 0.94 : 1),
-      ry = Math.min(dy * 0.39, a * pitch),
+      a = radius * (i === n - 1 ? 1.06 : i === 0 && n > 1 ? 0.94 : 1),
+      A = 1.09 * a,
+      r = eye ? a * 0.86 : a,
       thick = Math.min(0.2 * dy, 0.24 * a),
-      warm = rnd() < 0.88,
-      room = day ? mixs(k.skyMid, k.paper, 0.5) : warm ? k.windowWarm : mixs(k.tower, k.slot, 0.6),
-      bright = day ? k.paper : warm ? mixs(k.lampLight, k.paper, 0.3) : mixs(k.slot, k.paper, 0.5),
-      dim = (u: number) => (day || !warm ? mixs : litBy)(ink, room, u),
-      foot = (x: number) => y + dy + ry * Math.sqrt(Math.max(0, 1 - (x / a) ** 2)),
-      tall = dy - thick;
-    // The rooms: light fills the drum and dies at both turns.
-    const drum = new Path2D();
-    drum.rect(-a, y, 2 * a, dy + 1);
-    c.fillStyle = lgrad(c, -a, 0, a, 0, [
-      [0, ink],
-      [0.06, dim(0.46)],
-      [0.2, dim(0.8)],
-      [0.42, room],
-      [0.62, mixs(room, bright, warm ? 0.66 : 0.3)],
-      [0.8, room],
-      [0.93, dim(0.7)],
-      [1, dim(0.26)],
-    ]);
-    c.fill(drum);
-    c.save();
-    c.clip(drum);
-    const lived = a > 70 && !day;
-    if (lived) {
-      // The back wall: panels a step off its colour, and a doorway into a brighter room.
-      const door = Math.floor(rnd() * 6);
-      for (let j = 0, x = -a * 0.94; x < a * 0.94; j++) {
-        const w = a * (0.12 + 0.2 * rnd()), top = y + thick + tall * (0.2 + 0.16 * rnd());
-        c.fillStyle = j === door ? css(bright, 0.82) : css(dim(j % 2 ? 0.66 : 0.9), 0.5);
-        if (j === door) c.fill(rr(x, y + thick + tall * 0.26, w * 0.7, tall + ry, [w * 0.35, w * 0.35, 0, 0]));
-        else c.fillRect(x, top, w, dy + ry);
-        if (j !== door && w > a * 0.2) {
-          c.fillStyle = css(bright, 0.5);
-          c.fill(rr(x + w * 0.24, top + tall * 0.14, w * 0.4, tall * 0.2, 1.5));
-        }
-        x += w * (1.1 + 0.5 * rnd());
-      }
-    }
-    // Light from a cove runs round under the slab above. The floor lies in the shade of what stands on it.
-    c.fillStyle = lgrad(c, 0, y + thick, 0, y + dy + ry, [
-      [0, css(bright, day ? 0 : 0.9)],
-      [0.12, css(bright, day ? 0 : 0.4)],
-      [0.4, css(bright, 0)],
-      [0.62, css(dim(0.5), 0)],
-      [1, css(dim(0.5), day ? 0.3 : 0.62)],
-    ]);
-    c.fillRect(-a, y, 2 * a, dy + ry);
-    if (lived) {
-      const shade = dim(0.36);
-      for (const x of planted(rnd, a * 0.84, a * 0.3)) {
-        const s = tall * (0.3 + 0.12 * rnd()), at = foot(x) - tall * 0.05, pick = rnd();
-        c.save();
-        c.translate(x, at);
-        if (pick < 0.3) paintFolk(c, R, 0, 0, (tall * 0.4) / 100, { pose: pick < 0.12 ? 'back' : 'stand', fur: (['amber', 'coral', 'tan'] as const)[Math.floor(3 * rnd())], face: rnd() < 0.5 ? 1 : -1, far: 0.24, air: dim(0.6) });
-        else if (pick < 0.62) {
-          // A sofa or a long table with a lamp on it.
-          c.fillStyle = shade;
-          c.fill(rr(-s * 0.9, -s * 0.42, s * 1.8, s * 0.42, s * 0.12));
-          c.fill(rr(-s * 0.9, -s * 0.66, s * 0.34, s * 0.5, s * 0.1));
-          pool(c, s * 0.62, -s * 0.86, s * 0.9, s * 0.7, bright, 0.7);
-          c.fillStyle = bright;
-          c.fill(polyPath([[s * 0.42, -s * 0.72], [s * 0.52, -s], [s * 0.76, -s], [s * 0.86, -s * 0.72]]));
-          c.fillStyle = shade;
-          c.fillRect(s * 0.61, -s * 0.72, s * 0.06, s * 0.32);
-        } else if (pick < 0.84) {
-          // A tall plant in a pot.
-          c.fillStyle = mixs(k.plant, shade, 0.4);
-          for (let q = -2; q <= 2; q++) { c.save(); c.translate(0, -s * 0.3); c.rotate(q * 0.42 + 0.1 * rnd()); c.fill(ell(0, -s * 0.62, s * 0.13, s * 0.6)); c.restore(); }
-          c.fillStyle = shade;
-          c.fill(polyPath([[-s * 0.2, -s * 0.34], [s * 0.2, -s * 0.34], [s * 0.14, 0], [-s * 0.14, 0]]));
-        } else {
-          // Shelves with books.
-          c.fillStyle = shade;
-          c.fillRect(-s * 0.5, -s * 1.5, s, s * 1.5);
-          for (let q = 0; q < 4; q++) { c.fillStyle = css(q % 2 ? bright : k.skyLow, 0.5); c.fillRect(-s * 0.42, -s * (1.4 - q * 0.36), s * (0.5 + 0.34 * rnd()), s * 0.2); }
-        }
-        c.restore();
-      }
-      // Lamps hang from the ceiling, in a row.
-      for (let j = 0, m = Math.round(clamp(a / 60, 2, 6)); j < m; j++) {
-        const x = a * 0.78 * (((j + 0.5) / m) * 2 - 1), yy = y + thick + ry * Math.sqrt(1 - (x / a) ** 2) + tall * 0.2;
-        c.fillStyle = css(shade, 0.7);
-        c.fillRect(x - 0.6, yy - tall * 0.2, 1.2, tall * 0.18);
-        pool(c, x, yy, tall * 0.34, tall * 0.26, k.paper, 0.72);
-        c.fillStyle = k.paper;
-        c.fill(ell(x, yy, tall * 0.055, tall * 0.036));
-      }
-    }
-    // Panes between pale posts, and the evening sky in the glass near both turns.
-    const panes = Math.max(5, Math.round(clamp(a / 13, 5, 14)));
-    for (let j = 0; j <= panes; j++) {
-      const x = -a * Math.cos((j * Math.PI) / panes), post = j % 3 === 0, w = Math.max(0.7, a * (post ? 0.026 : 0.009));
-      if (!lived && rnd() < 0.24) {
-        c.fillStyle = css(rnd() < 0.4 ? bright : ink, 0.32);
-        c.fillRect(x, y, a * Math.cos((j * Math.PI) / panes) - a * Math.cos(((j + 1) * Math.PI) / panes), dy + ry);
-      }
-      c.fillStyle = post ? mixs(dark, wall, 0.4) : css(dark, 0.8);
-      c.fillRect(x - w / 2, y, w, dy + ry);
-      if (post && w > 2) {
-        c.fillStyle = css(mixs(pale, k.lampLight, day ? 0 : 0.5), 0.85);
-        c.fillRect(x + w * 0.2, y, w * 0.3, dy + ry);
-      }
-    }
-    c.fillStyle = lgrad(c, -a, 0, a, 0, [[0, css(k.slot, day ? 0 : 0.34)], [0.14, css(k.slot, 0)], [0.9, css(k.slot, 0)], [1, css(k.slot, day ? 0 : 0.26)]]);
-    c.fillRect(-a, y, 2 * a, dy + ry);
-    c.restore();
-    // The deck, then its planting, then the parapet in front of both.
-    c.fillStyle = lgrad(c, -a, y, a, y, [
-      [0, dark],
-      [0.6, mixs(wall, k.leafMid, 0.34)],
-      [1, dark],
-    ]);
-    c.fill(ell(0, y, 1.09 * a, ry));
-    if (i === 0 || i % 2 === 1 || a > 117) garden(y, a, ry, i);
-    const lip = new Path2D();
-    lip.ellipse(0, y, 1.09 * a, ry, 0, 0, Math.PI);
-    lip.ellipse(0, y + thick, 1.09 * a, ry, 0, Math.PI, 0, true);
-    lip.closePath();
-    const rim = (at: number, wide: number, tone: string) => {
-      c.beginPath();
-      // (past both ends, where it turns out of sight, so a wide one has no square end)
-      c.ellipse(0, at, a * 1.085, ry, 0, wide > 3 ? -0.5 : 0.02, Math.PI + (wide > 3 ? 0.5 : -0.02));
-      c.strokeStyle = tone;
-      c.lineWidth = wide;
-      c.stroke();
-    };
-    c.fillStyle = lgrad(c, -1.09 * a, 0, 1.09 * a, 0, [
-      [0, dark],
-      [0.17, mixs(dark, wall, 0.5)],
-      [0.44, wall],
-      [0.64, pale],
-      [0.8, mixs(pale, wall, 0.5)],
-      [1, mixs(dark, wall, 0.3)],
-    ]);
-    c.fill(lip);
-    if (!day) {
-      // The lamps under it light its lower half from below.
+      under = y + thick,
+      b0 = sag(y, A),
+      b1 = sag(under, A),
+      line = Math.max(1, thick * 0.16);
+    if (b1 < 0) {
+      // From below: the ceiling of the balcony in the light of a ring let into it.
+      const soffit = ell(0, under, A, -b1), ring = new Path2D();
+      ring.ellipse(0, under, A * 0.985, -b1 * 0.985, 0, 0, Math.PI * 2);
+      ring.moveTo(A * 0.93, under);
+      ring.ellipse(0, under, A * 0.93, -b1 * 0.8, 0, 0, Math.PI * 2, true);
       c.save();
-      c.clip(lip);
-      for (const wide of thick > 6 ? [1.5, 1, 0.55] : [1.1]) rim(y + thick, Math.max(3.1, thick * wide), css(warm ? mixs(k.skyLow, k.windowWarm, 0.4) : k.slot, thick > 6 ? 0.2 : 0.4));
+      c.clip(soffit);
+      c.fillStyle = lgrad(c, -A, 0, A, 0, day ? [[0, dark], [1, pale]] : [[0, mixs(dark, k.skyLow, 0.2)], [0.5, mixs(wall, k.skyLow, 0.5)], [1, mixs(rose, k.windowWarm, 0.4)]]);
+      c.fillRect(-A, under + b1, 2 * A, -2 * b1);
+      if (!day) {
+        c.lineJoin = 'round';
+        for (const [w, alpha] of [[7, 0.2], [4, 0.26], [2, 0.4]] as const) {
+          c.strokeStyle = css(k.windowWarm, alpha);
+          c.lineWidth = line * w;
+          c.stroke(ring);
+        }
+      }
+      c.fillStyle = day ? mixs(pale, k.paper, 0.6) : cream;
+      c.fill(ring);
       c.restore();
     }
-    rim(y, Math.max(0.7, thick * 0.05), css(mixs(pale, k.paper, 0.5), 0.8));
-    rim(y + thick, Math.max(1, thick * 0.15), day ? css(dark, 0.6) : bright);
+    rooms(under, y + dy, r);
+    if (b0 > 0) {
+      // The deck, in front of the rooms that stand on it.
+      const deck = new Path2D(), foot = eye && i ? r : 0;
+      half(deck, y, A, b0);
+      if (foot) {
+        const t = Math.acos(foot / A);
+        deck.ellipse(0, y, A, b0, 0, Math.PI, Math.PI + t);
+        half(deck, y, foot, sag(y, foot), true);
+        deck.ellipse(0, y, A, b0, 0, 2 * Math.PI - t, 2 * Math.PI);
+      } else half(deck, y, A, b0, true, true);
+      deck.closePath();
+      c.fillStyle = lgrad(c, -A, y, A, y, [[0, dark], [0.6, mixs(wall, k.leafMid, 0.34)], [1, dark]]);
+      c.fill(deck);
+    }
+    garden(y, a, b0, i);
+    const lip = new Path2D();
+    half(lip, y, A, b0);
+    half(lip, under, A, b1, true);
+    lip.closePath();
+    c.fillStyle = plates(A, thick > 14 ? 13 : 7);
+    c.fill(lip);
+    const edge = (at: number, b: number, w: number, tone: string) => {
+      const p = new Path2D();
+      half(p, at, A, b);
+      c.strokeStyle = tone;
+      c.lineWidth = w;
+      c.stroke(p);
+    };
+    edge(y, b0, Math.max(0.7, thick * 0.05), css(mixs(pale, k.paper, 0.5), 0.8));
+    if (b1 >= 0) {
+      // From above: a line of light under the lip, and its glow on the slab.
+      if (!day) {
+        c.save();
+        c.clip(lip);
+        for (const [w, alpha] of [[6, 0.16], [3.4, 0.24]] as const) edge(under, b1, line * w, css(k.windowWarm, alpha));
+        c.restore();
+      }
+      edge(under, b1, line, day ? css(dark, 0.6) : mixs(k.lampLight, k.windowWarm, 0.3));
+    } else {
+      if (thick > 14) edge(y + thick * 0.8, sag(y + thick * 0.8, A), thick * 0.05, css(dark, 0.55));
+      edge(under, b1, Math.max(0.8, thick * 0.05), css(dark, 0.7));
+    }
   }
   if (!o.garden) beds.done();
 }
@@ -768,6 +880,40 @@ export class Skyrail {
   }
 }
 
+/** A small ferry, bow to the right, with its wake and its lights in the water. Origin amidships at the waterline. */
+function paintBoat(c: C2, R: Rig) {
+  const k = R.c, day = R.night < 0.45,
+    hull = day ? mixs(k.tower, k.skyTop, 0.3) : mixs(k.towerSide, k.tower, 0.6),
+    house = day ? k.paper : mixs(k.towerEdge, k.paper, 0.4),
+    pane = day ? mixs(k.skyTop, k.towerSide, 0.4) : k.lampLight,
+    foam = mixs(k.waterLit, k.paper, 0.6);
+  // The wake opens behind it and thins out.
+  c.fillStyle = lgrad(c, -128, 0, -20, 0, [[0, css(foam, 0)], [0.6, css(foam, 0.24)], [1, css(foam, 0.7)]]);
+  c.fill(new Path2D('M-22-1C-60-2-96 1-128 4C-96 3.4-60 1.6-24 1.6Z'));
+  c.fill(new Path2D('M-24 1.4C-60 4-92 9-122 15C-88 11-56 7-22 3.4Z'));
+  const body = (c: C2) => {
+    c.fillStyle = hull;
+    c.fill(new Path2D('M-27-8L33-9.5C31-5 27-1.4 22 0L-22 0C-25-2-27-5-27-8Z'));
+    c.fillStyle = day ? k.paper : k.windowWarm;
+    c.fill(new Path2D('M-26.8-6.4L31.6-7.6L31-6.2L-26.4-5Z'));
+    c.fillStyle = house;
+    c.fill(rr(-21, -16.6, 41, 8.4, [2.4, 5, 0, 0]));
+    c.fill(rr(-12, -22.4, 21, 6.4, [2, 4, 0, 0]));
+    c.fillStyle = mixs(house, k.towerSide, 0.36);
+    c.fillRect(-22, -17.4, 44, 1.5);
+    c.fillStyle = pane;
+    for (let i = 0; i < 6; i++) c.fillRect(-18.4 + i * 6, -14.4, 4, 3.6);
+    for (let i = 0; i < 3; i++) c.fillRect(-9.6 + i * 6, -20.6, 4.4, 2.8);
+    c.fillStyle = hull;
+    c.fillRect(-3, -29, 1, 7);
+    c.fillStyle = day ? k.warn : k.paper;
+    c.fill(ell(-2.5, -28.6, 1.2, 1.2));
+  };
+  paintWaterline(c, 76, 30, body, { seed: 5, alpha: 0.56, stretch: 0.72, ripple: 1.4 });
+  if (day) return;
+  for (let i = 0; i < 6; i++) pool(c, -16.4 + i * 6, 11, 2.4, 13, k.lampLight, 0.5);
+}
+
 /** Layered waterfront. The baked planes carry the architecture, quays
  * and ripples. Live lamps and reflections share the planes they sit on. */
 export class Vista {
@@ -776,7 +922,10 @@ export class Vista {
   private ridge: Art;
   private lake: Art;
   private city: Art;
-  private banks: Art;
+  /** The islands beyond the boats and those in front of them. */
+  private banks: Art[];
+  private boat: Art;
+  private beam?: Art;
   private lamps?: StarField;
   private centre: number;
 
@@ -806,8 +955,8 @@ export class Vista {
         // One great mountain off the middle with lower ones beside it, far hills in the sky's own colour behind them and
         // wooded ones in front.
         const v = clamp((x + 480) / 2880, 0.3, 0.76),
-          rock = day ? mixs(mixs(k.skyMid, k.cloud, 0.4), k.tower, 0.38) : mixs(k.skyMid, k.hill, 0.5),
-          glow = day ? mixs(k.skyMid, k.cloudLit, 0.6) : mixs(rock, mixs(k.cloud, k.cloudLit, 0.3), 0.5),
+          rock = day ? mixs(k.hill, k.skyTop, 0.4) : mixs(k.skyMid, k.hill, 0.5),
+          glow = day ? mixs(k.hillLit, k.skyMid, 0.36) : mixs(rock, mixs(k.cloud, k.cloudLit, 0.3), 0.5),
           air = { ...R, c: { ...k, hillFar: day ? rock : mixs(rock, k.haze, 0.4) } };
         c.save();
         c.translate(-480, y - 226);
@@ -849,6 +998,36 @@ export class Vista {
       420,
       610 - y,
       (c) => {
+        // The town in the valley, where the towers leave the view open: streets of lamps that climb the slopes, thickest
+        // near the water, in a haze that pales from gold through rose to the blue of the night.
+        // (Numbers of their own, so the gardens below stand where they do by day.)
+        const spark = mulberry32(seed + 211), half = (spires ? 330 : 280) * 0.66;
+        const town = () => {
+          for (const [u, rx, ry, a] of [[0, 1.7, 104, 0.8], [-0.34, 0.8, 62, 0.8], [0.4, 0.6, 46, 0.7]] as const) {
+            c.save();
+            c.translate(x + u * half, y - 2);
+            c.scale(rx * half, ry);
+            c.fillStyle = rgrad(c, 0, 0, 1, [[0, css(k.lampLight, a)], [0.24, css(mixs(k.windowWarm, k.skyLow, 0.4), 0.74 * a)], [0.5, css(k.cloudLit, 0.36 * a)], [0.76, css(k.cloud, 0.16 * a)], [1, css(k.cloud, 0)]]);
+            c.fillRect(-1, -1, 2, 1.1);
+            c.restore();
+          }
+          const lamps = [new Path2D(), new Path2D(), new Path2D()];
+          for (let j = 0; j < 60; j++) {
+            const up = 6 + 84 * spark() ** 1.6,
+              wide = 50 + 190 * spark(),
+              from = x + (spark() - 0.5) * 2 * half - wide / 2,
+              slope = (spark() - 0.5) * 0.16,
+              bow = 9 * (spark() - 0.5);
+            for (let u = 0; u < wide; u += 2.4 + 9 * spark() ** 2) {
+              const side = 1 - Math.abs(from + u - x) / half;
+              if (spark() > 2.6 * side || noise2((from + u) * 0.03, j * 3.7, seed) < 0.3) continue;
+              const s = 1.3 + 1.9 * spark() ** 2, v = y - up + u * slope + bow * Math.sin((u / wide) * Math.PI);
+              if (s > 2.9) pool(c, from + u, v, 10, 10, k.lampLight, 0.5);
+              lamps[spark() < 0.3 ? 0 : spark() < 0.5 + up * 0.006 ? 1 : 2]!.rect(from + u, v, s, s);
+            }
+          }
+          [css(k.windowWarm, 0.95), css(mixs(k.lampLight, k.paper, 0.3), 0.8), k.paper].forEach((tone, i) => { c.fillStyle = tone; c.fill(lamps[i]!); });
+        };
         shines = paintSkyline(c, R, {
           from: -420,
           to: 2340,
@@ -858,30 +1037,8 @@ export class Vista {
           gap: spires ? 330 : 280,
           seed,
           ranks: 4,
+          behind: day ? undefined : town,
         });
-        // The town in the valley, where the towers leave the view open: streets of lamps that climb the slopes, thickest
-        // near the water, in a warm haze of their own.
-        // (Numbers of their own, so the gardens below stand where they do by day.)
-        const spark = mulberry32(seed + 211), half = (spires ? 330 : 280) * 0.66;
-        if (!day) {
-          pool(c, x, y - 4, half * 1.5, 58, k.windowWarm, 0.5);
-          pool(c, x - half * 0.3, y - 2, half * 0.7, 26, k.lampLight, 0.62);
-        }
-        const lamps = [new Path2D(), new Path2D(), new Path2D()];
-        for (let j = 0; j < (day ? 0 : 54); j++) {
-          const up = 6 + 74 * spark() ** 1.7,
-            wide = 50 + 190 * spark(),
-            from = x + (spark() - 0.5) * 2 * half - wide / 2,
-            slope = (spark() - 0.5) * 0.16,
-            bow = 9 * (spark() - 0.5);
-          for (let u = 0; u < wide; u += 2.4 + 9 * spark() ** 2) {
-            const side = 1 - Math.abs(from + u - x) / half;
-            if (spark() > 2.6 * side || noise2((from + u) * 0.03, j * 3.7, seed) < 0.3) continue;
-            const s = 1.2 + 1.7 * spark() ** 2;
-            lamps[spark() < 0.3 ? 0 : spark() < 0.5 + up * 0.006 ? 1 : 2]!.rect(from + u, y - up + u * slope + bow * Math.sin((u / wide) * Math.PI), s, s);
-          }
-        }
-        [css(k.windowWarm, 0.9), css(mixs(k.lampLight, k.paper, 0.3), 0.7), k.paper].forEach((tone, i) => { c.fillStyle = tone; c.fill(lamps[i]!); });
         c.fillStyle = k.deck;
         c.fillRect(-420, y - 5, 2760, 5);
         for (let u = -420; u < 2340; u += 4 + 15 * rnd() + 60 * rnd() ** 8) {
@@ -964,15 +1121,19 @@ export class Vista {
         scale: (u) => (spires ? 0.48 + 0.54 * (u - 0.43) ** 2 : 0.24 + 2.38 * (u - 0.31) ** 2),
       });
     }
-    this.banks = bakeAt(
-      2760,
-      460 + Math.min(water, 750),
-      420,
-      460 - y,
+    let garden: Garden | undefined;
+    this.banks = [
+      { rows: [0, 1], half: 700, up: 212, down: 290 },
+      { rows: [2, 3], half: 1140, up: 216, down: 520 },
+    ].map(({ rows, half, up, down }) => bakeAt(
+      2 * half,
+      up + Math.min(water, down),
+      half - x,
+      up - y,
       (c) => {
-        const garden = new Garden(densityOf(c), R);
+        const beds = (garden ??= new Garden(densityOf(c), R));
         for (const side of [-1, 1]) {
-          for (let i = 0; i < 4; i++) {
+          for (const i of rows) {
             const w = 272 + 126 * i,
               u = x + side * (96 + 103 * i + w / 2 + rnd() * 64);
             const v = y + 27 + i * 49 + 31 * rnd();
@@ -1013,20 +1174,28 @@ export class Vista {
                 homes.sort((a, b) => b.back - a.back).forEach(({ at, r, h, n, back }, j) => {
                   c.save();
                   c.translate(at * w, -13 - back);
-                  paintTerrace(c, grove, r, h, { floors: n, seed: seed + side * i * 11 + 5 * j, garden });
+                  paintTerrace(c, grove, r, h, { floors: n, seed: seed + side * i * 11 + 5 * j, garden: beds });
                   c.restore();
                 });
-                paintQuay(c, grove, w, height, seed + side * 14 + i, garden);
+                paintQuay(c, grove, w, height, seed + side * 14 + i, beds);
               },
               { seed: seed + 11 * i + side, alpha: 0.689, stretch: 0.79, ripple: 1.86, inset: d }
             );
             c.restore();
           }
         }
-        garden.done();
       },
       { res: res * 0.72 }
-    );
+    ));
+    garden!.done();
+    this.boat = bakeAt(190, 58, 132, 30, (c) => paintBoat(c, R), { res: Math.max(1.4, 1.5 * res) });
+    if (!day) this.beam = bakeAt(110, 470, 55, 466, (c) => {
+      for (let i = 0; i < 5; i++) {
+        const wide = 50 * (1 - i * 0.18);
+        c.fillStyle = lgrad(c, 0, 0, 0, -460, [[0, css(k.paper, 0.2)], [0.3, css(mixs(k.slot, k.paper, 0.5), 0.11)], [1, css(k.slot, 0)]]);
+        c.fill(polyPath([[-2, 0], [-wide, -462], [wide, -462], [2, 0]]));
+      }
+    }, { res: 0.5 });
   }
 
   draw(
@@ -1042,17 +1211,39 @@ export class Vista {
   ) {
     const depth = o.depth ?? 3.26,
       blur = o.blur ?? 0.52,
-      k = this.R.c,
+      R = this.R,
+      k = R.c,
       y = this.sky.y;
     this.sky.draw(st, t);
     st.sprite(this.ridge, 0, 0, { depth: depth * 1.68, blur: blur * 0.8, haze: 0 });
+    const night = R.night >= 0.45, x = this.centre;
+    if (this.beam) for (const [u, at, wide, speed] of [[-96, 0.3, 0.3, 0.21], [58, 2.1, 0.24, 0.17]] as const)
+      st.sprite(this.beam, x + u, y - 12, { depth: depth * 1.4, haze: 0, add: 0.6, alpha: 0.5, rot: wide * Math.sin(t * speed * Math.PI + at) });
     o.flight?.(depth * 1.32);
+    // Small craft keep to their lanes behind the towers, a white light ahead and a red one behind.
+    if (night) for (let i = 0; i < 12; i++) {
+      const way = i % 2 ? 1 : -1, u = mod((i * 0.618 + way * t * (0.008 + 0.002 * (i % 5))) * 2400, 2400) + x - 1200, v = y - 96 - 31 * (i % 6) - 5 * (i % 4) + 3 * Math.sin(t * 0.4 + i);
+      const far = { depth: depth * 1.2, haze: 0 };
+      st.glow(u, v, 7, k.lampLight, { ...far, gain: 0.9 });
+      st.disc(u, v, 1.7, k.paper, { ...far, gain: 1.3 });
+      st.disc(u - way * 7, v + 0.6, 1.1, k.warn, { ...far, gain: 1.2 });
+    }
     st.sprite(this.lake, 0, 0, { depth, haze: 0, blur });
     st.sprite(this.city, 0, 0, { depth, haze: 0, blur });
     this.lamps?.draw(st, t, { depth, twinkle: 2.4, gain: 1.2, mask: (_x, v) => clamp((v - y + 72) / 40) });
     this.rail?.draw(st, t, { depth, blur, speed: o.train });
     st.reflect(960, y + 1, 2640, 363, { depth, alpha: 0.41, blur: 1.46, stretch: 1.3, waterTime: t });
-    st.sprite(this.banks, 0, 0, { depth: depth * 0.74, haze: 0.021, blur: blur * 0.71 });
+    const bank = { depth: depth * 0.74, haze: 0.021, blur: blur * 0.71 };
+    st.sprite(this.banks[0]!, 0, 0, bank);
+    // Two boats cross the bay between the near islands and the far ones. They come from behind the near ones and go there.
+    for (const [start, speed, row, size] of [[-150, 17, 121, 1], [330, -12, 113, 0.84]] as const) {
+      const u = mod(start + speed * t + 640, 1280) - 640, shown = clamp((600 - Math.abs(u)) / 90);
+      if (!shown) continue;
+      const v = y + row + 0.8 * Math.sin(t * 1.3 + start);
+      st.sprite(this.boat, x + u, v, { ...bank, alpha: shown, sx: Math.sign(speed) * size, sy: size, rot: 0.012 * Math.sin(t * 0.9 + start) });
+      if (night) st.glow(x + u, v - 5 * size, 40 * size, k.windowWarm, { ...bank, ry: 17 * size, alpha: 0.4 * shown });
+    }
+    st.sprite(this.banks[1]!, 0, 0, bank);
     for (let i = 0; i < 4; i++)
       drawGlints(st, this.R, this.centre, y + 79 + i * 112, 288 + 176 * i, 139, t, {
         n: 40,

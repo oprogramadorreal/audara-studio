@@ -6,6 +6,7 @@ import { clamp, lerp, mulberry32, noise2, smoothstep } from '../engine/util';
 import { css, mixs } from './color';
 import { band, pool, type C2 } from './finish';
 import type { Rig } from './light';
+import type { SettingPalette } from './palette';
 import { ell, lgrad } from './props';
 import { densityOf, Stamps, type Mark } from './stamps';
 
@@ -27,17 +28,33 @@ export interface TowerOptions {
   model?: number;
 }
 
+/** The colours a tower takes. By night the setting's own; by day it is blue glass, or pale stone warm in the sun. */
+const coats = new WeakMap<Rig, SettingPalette[]>();
+function coat(R: Rig, stone: boolean): SettingPalette {
+  if (R.night >= 0.45) return R.c;
+  let both = coats.get(R);
+  if (!both) {
+    const k = R.c;
+    both = [
+      { ...k, towerSide: mixs(k.towerSide, k.water, 0.55), tower: mixs(k.water, k.skyTop, 0.5), towerEdge: mixs(k.skyMid, k.skyLow, 0.42) },
+      { ...k, towerSide: mixs(k.hill, k.wallShade, 0.22), tower: mixs(k.wallLit, k.towerEdge, 0.28), towerEdge: mixs(k.skyLow, k.paper, 0.4) },
+    ];
+    coats.set(R, both);
+  }
+  return both[stone ? 1 : 0]!;
+}
+
 const KINDS: readonly TowerKind[] = ['slab', 'arch', 'setback', 'peak', 'round', 'arch', 'blade', 'slab', 'twin', 'round'];
 
 /** One building, centred at its foot (x, y), `w` wide and `h` tall with its mast. */
 export function paintTower(c: C2, R: Rig, x: number, y: number, w: number, h: number, o: TowerOptions = {}) {
   if (!(w > 0 && h > 0)) return;
-  const k = R.c,
+  const seed = o.seed ?? Math.round(x * 7 + h),
+    k = coat(R, mulberry32(seed * 4481 + 3)() < 0.36),
     far = clamp(o.far ?? 0.18),
     model = clamp(o.model ?? 0),
     lit = clamp(((o.model ?? 0) - 1) * 2),
     day = R.night < 0.45,
-    seed = o.seed ?? Math.round(x * 7 + h),
     rnd = mulberry32(seed * 7919 + 13),
     // The lights draw their own numbers, so one seed is the same building by day and by night.
     spark = mulberry32(seed * 6151 + 5);
@@ -381,7 +398,7 @@ export function paintHighrise(
   o: { seed?: number; far?: number; crown?: boolean; lantern?: boolean; uplight?: string } = {}
 ) {
   if (!(w > 0 && h > 0)) return;
-  const k = R.c,
+  const k = coat(R, false),
     far = clamp(o.far ?? 0.18),
     rnd = mulberry32(o.seed ?? Math.round(x + 5 * h));
   const day = R.night < 0.45,
@@ -390,7 +407,7 @@ export function paintHighrise(
     edge = fog(k.towerEdge),
     body = fog(k.tower);
   const lamp = fog(mixs(k.lampLight, k.cloudLit, 0.24)),
-    glass = fog(day ? k.paper : k.slot);
+    glass = fog(day ? mixs(k.windowWarm, k.paper, 0.3) : k.slot);
   c.save();
   c.translate(x, y);
   const r = w / 2,
@@ -565,6 +582,8 @@ export interface SkylineOptions {
   ranks?: 1 | 2 | 3 | 4;
   /** Light standing in the streets between the towers, 0..1 (default 0.8 by night). */
   glow?: number;
+  /** Painted once the towers stand and before the houses and gardens along the front, e.g. the light of a town. */
+  behind?: () => void;
 }
 
 /** What a lit building lays on the water in front of it: where it stands, how wide and tall, and its light. */
@@ -648,7 +667,7 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
     });
     const marks: Mark[] = [], lit: { u: number; w: number; tall: number; one: number; tone: () => string | undefined }[] = [];
     for (let u = from + rnd() * 20; u < to; ) {
-      const up = rise(u), tall = height * lerp(row.h[0]!, row.h[1]!, rnd() ** 1.35) * lerp(row.low, 1, up);
+      const up = rise(u), size = rnd(), tall = height * lerp(row.h[0]!, row.h[1]!, size ** 1.35) * lerp(row.low * (size > 0.8 ? 1.5 : 1), 1, up);
       let w = lerp(row.w[0]!, row.w[1]!, rnd()) * lerp(0.72, 1, up);
       // Only the far ranks cross the opening, and the closest stands well clear of it.
       const clear = !row.far ? gap * 0.5 + height * 0.86 : row.far < 0.1 ? gap * 0.5 : row.far < 0.4 ? gap * 0.36 : 0;
@@ -685,10 +704,11 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
       if (row.far < 0.7) shines.push({ x: u, w: w * 0.8, h: tall, tone: shine });
     }
     if (n === rows.length - 1) return;
-    // Air between one rank and the next, and the light of the streets standing in it, in patches.
+    // Air between one rank and the next, and the light of the streets standing in it, in patches. By night that air shines.
+    const air = glow > 0 ? mixs(k.towerHaze, k.slot, 0.28) : k.towerHaze;
     c.fillStyle = lgrad(c, 0, y - height * 0.3, 0, y, [
-      [0, css(k.towerHaze, 0)],
-      [1, css(k.towerHaze, 0.12 + 0.34 * row.far)],
+      [0, css(air, 0)],
+      [1, css(air, 0.12 + 0.34 * row.far + 0.08 * glow)],
     ]);
     c.fillRect(from, y - height * 0.3, to - from, height * 0.3);
     if (glow > 0 && row.far > 0.1) {
@@ -698,9 +718,13 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
           wide = height * (0.12 + 0.24 * rnd());
         pool(c, u, y - height * 0.01, wide, wide * (0.5 + 0.6 * rnd()) * open, lamps, glow * (0.6 + 0.6 * rnd()) * lerp(0.75, 1, row.far));
       }
+      // Here and there a shaft of light stands over the roofs.
+      const beam = mulberry32(seed + 1301 + n);
+      for (let u = from; u < to; u += height * (0.2 + 0.5 * beam())) pool(c, u, y, height * (0.016 + 0.03 * beam()), height * (0.3 + 0.5 * beam()), beam() < 0.5 ? k.slot : k.lampLight, 0.34 * glow);
     }
   });
   copies.done();
+  o.behind?.();
   // The waterfront: low houses under wide slabs, a garden on each roof, and trees between them, so no tower stands bare
   // on the line. The street is one painting, each of its tones laid once.
   const rnd = mulberry32(seed + 977),
@@ -719,15 +743,15 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
   for (let u = from; u < to; ) {
     const open = rise(u);
     if (rnd() < 0.62) {
-      const wide = height * (0.08 + 0.17 * rnd()) * lerp(0.7, 1, open), dy = height * lerp(0.019, 0.034, open) * (0.86 + 0.3 * rnd());
+      const wide = height * (0.08 + 0.17 * rnd()) * lerp(0.7, 1, open), dy = height * lerp(0.014, 0.022, open) * (0.86 + 0.3 * rnd());
       let a = u, b = u + wide;
       if (night) pool(c, u + wide / 2, y - dy, wide * 0.9, dy * 3.6, lamps, 0.6 * glow);
-      for (let i = 0, n = 1 + Math.floor(lerp(1.4, 3.7, open) * rnd()); i < n; i++) {
-        const foot = y - i * dy, top = foot - dy, warm = spark() < 0.74;
+      for (let i = 0, n = 1 + Math.floor(lerp(1.6, 4.8, open) * rnd()); i < n; i++) {
+        const foot = y - i * dy, top = foot - dy, warm = spark() < lerp(0.94, 0.7, open);
         walls.rect(a, top, b - a, dy);
         for (let v = a + dy * 0.2; v < b - dy * 0.5; ) {
-          const pane = Math.min(dy * (0.5 + 1.1 * rnd()), b - dy * 0.2 - v), is = spark();
-          (is < 0.16 ? glass.dark : is < 0.36 ? glass.hot : warm ? glass.warm : glass.cool).rect(v, top + dy * 0.2, pane, dy * 0.8);
+          const pane = Math.min(dy * (0.36 + 0.8 * rnd()), b - dy * 0.2 - v), is = spark();
+          (is < 0.3 ? glass.dark : is < 0.46 ? glass.hot : warm ? glass.warm : glass.cool).rect(v, top + dy * 0.2, pane, dy * 0.8);
           v += pane + dy * (0.08 + 0.1 * rnd());
           bars.rect(v - dy * 0.1, top + dy * 0.2, dy * 0.07, dy * 0.8);
         }
@@ -745,7 +769,7 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
       u += wide * (1.04 + 0.3 * rnd());
     } else {
       // Tree tops of every size under one low arch.
-      const wide = height * (0.04 + 0.1 * rnd()), tall = height * (0.014 + 0.018 * rnd());
+      const wide = height * (0.04 + 0.1 * rnd()), tall = height * (0.014 + 0.018 * rnd()) * lerp(0.62, 1, open);
       for (let v = 0; v < wide; v += tall * (0.3 + 0.6 * rnd())) {
         const s = tall * (0.34 + 0.6 * rnd()), up = tall * (0.5 + 1.5 * Math.sin((v / wide) * Math.PI) * (0.6 + 0.4 * rnd()));
         bush(u + v, y - up, s);
