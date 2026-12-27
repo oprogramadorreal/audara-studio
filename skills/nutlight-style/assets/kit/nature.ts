@@ -4,7 +4,7 @@
 // only on the side toward the sun. Detail gathers there and at the skyline. The rest stays quiet.
 import { clamp, hash, lerp, mulberry32, smootherstep, TAU } from '../engine/util';
 import { paintScale, polyPath, type Pt } from './art';
-import { css, mixs, vivid } from './color';
+import { css, litBy, mixs, vivid } from './color';
 import type { C2 } from './finish';
 import type { Rig } from './light';
 import { GroundLine, lgrad, rgrad } from './props';
@@ -57,8 +57,15 @@ function heap(rnd: Rnd, w: number, h: number, heads: readonly (readonly [number,
   const out: Puff[] = [], least = h * 0.034;
   const add = (x: number, y: number, r: number) => { if (x - r * 1.05 > 0 && x + r * 1.05 < w) out.push({ x, y, r }); };
   for (const [u, k] of heads) {
-    const H = k * h, r0 = H * (0.4 + 0.085 * rnd()), lead = rnd() < 0.5 ? -1 : 1;
+    const H = k * h, r0 = H * (0.34 + 0.07 * rnd()), lead = rnd() < 0.5 ? -1 : 1;
     add(u * w, r0 - H, r0);
+    // The head is a cluster, never one disc: a billow almost as large leans on it and a smaller one sits lower on its
+    // other side, each with another on its shoulder.
+    for (const s of [lead, -lead]) {
+      const n = r0 * (s === lead ? 0.68 + 0.16 * rnd() : 0.46 + 0.2 * rnd()), x = u * w + s * r0 * (0.74 + 0.24 * rnd()), y = r0 - H + r0 * (s === lead ? 0.12 + 0.3 * rnd() : 0.4 + 0.4 * rnd()), a = -Math.PI / 2 + s * (0.3 + 0.7 * rnd()), q = n * (0.4 + 0.24 * rnd());
+      add(x, y, n);
+      add(x + Math.cos(a) * n * 0.8, y + Math.sin(a) * n * 0.8, q);
+    }
     for (const s of [-1, 1]) {
       const long = s === lead;
       let x = u * w, r = r0, top = H;
@@ -88,6 +95,19 @@ function heap(rnd: Rnd, w: number, h: number, heads: readonly (readonly [number,
         x += s * q * (0.9 + 1.1 * rnd());
         add(x, -q * (0.1 + 0.5 * rnd()), q * (0.8 + 0.5 * rnd()));
       }
+    }
+  }
+  // Nothing hangs over: under a billow that stands furthest out the side goes on down in smaller ones, each a little
+  // further out, or the mass below it would end in a straight wall.
+  for (const s of [-1, 1]) {
+    let edge = -Infinity;
+    for (let y = -h; y < -h * 0.03;) {
+      const q = h * (0.045 + 0.06 * rnd());
+      let here = -Infinity;
+      for (const p of out) { const d = p.r * p.r - (p.y - y) ** 2; if (d > 0) here = Math.max(here, s * p.x + Math.sqrt(d)); }
+      if (here >= edge) edge = here;
+      else if (edge - here > q * 0.3) { const x = edge - q * (0.62 - 0.5 * rnd()); add(s * x, Math.min(y, -0.2 * q), q); edge = Math.max(edge, x + q * 0.9); }
+      y += q * (0.7 + 0.7 * rnd());
     }
   }
   return out;
@@ -135,6 +155,21 @@ function paintHeap(g: C2, ps: readonly Puff[], h: number, L: Pt, lit: string, bo
   g.globalCompositeOperation = 'source-atop';
   g.fillStyle = lgrad(g, 0, -h * 0.98, 0, 0, [[0, mixs(body, lit, 0.12)], [0.46, body], [1, low]]);
   g.fill(lobes(shade, 0, 0, 1, 1.05)); g.fill(belly(shade, 0.6));
+  // Inside the mass a few billows stand in front of the others, and the light finds their heads too.
+  const inner = new Path2D(), arc = 0.74 + 0.16 * rnd(), out = Math.hypot(Math.cos(arc) + 0.5, Math.sin(arc)), turned = Math.atan2(Math.sin(arc), Math.cos(arc) + 0.5), up = lerp(a, L[0] < 0 ? -Math.PI + 0.7 : -0.7, 0.8), ux = Math.cos(up), uy = Math.sin(up), kept: Puff[] = [];
+  for (const p of ps) {
+    if (p.r < big * 0.24 || p.r > big * 0.8 || kept.length > 3) continue;
+    const x = p.x + ux * p.r * 1.25, y = p.y + uy * p.r * 1.25;
+    if (!shade.some((q) => Math.hypot(q.x - x, q.y - y) < q.r * 0.84) || kept.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < (q.r + p.r) * 1.1)) continue;
+    kept.push(p);
+    inner.moveTo(p.x + p.r * Math.cos(up - arc), p.y + p.r * Math.sin(up - arc));
+    inner.arc(p.x, p.y, p.r, up - arc, up + arc);
+    inner.arc(p.x - ux * p.r * 0.5, p.y - uy * p.r * 0.5, p.r * out, up + turned, up - turned, true);
+    inner.closePath();
+  }
+  g.fillStyle = lgrad(g, 0, -h, 0, -h * 0.1, [[0, css(lit, 0.6)], [1, css(lit, 0.3)]]);
+  g.fill(inner);  g.fillStyle = lgrad(g, 0, -h, 0, -h * 0.1, [[0, css(lit, 0.72)], [1, css(lit, 0.2)]]);
+  g.fill(inner);
   g.restore();
 }
 /** A long level streak around y = 0 across 0..w: a few flat strokes laid over each other, both ends drawn to a point. */
@@ -583,7 +618,7 @@ function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree:
   const many = (w * (h - path.reduce((s, p) => s + p[1], 0) / path.length)) / (0.19 * tree * tree), shapes = px < 13 ? 3 : px < 24 || many < 900 ? 4 : 6, sizes = (a: number, b: number) => Array.from({ length: shapes }, (_, i) => lerp(a, b, (i / (shapes - 1)) ** 1.15));
   const kinds = { leaf: sizes(0.38, 0.72), fir: sizes(0.52, 1.4) }, known: number[] = [];
   const stamp = (fir: boolean, n: number, tone: number, light: number, s: number, tint: number): number => (known[((((fir ? 1 : 0) * 8 + n) * 4 + tone) * 4 + light) * 4 + (light ? (s > 0 ? 2 : 0) + tint : 0)] ??= (() => {
-    const { body, shade } = bodies[tone]!, lit = light ? vivid(mixs(body, lits[tint]!, 0.34 + 0.1 * light), 1.2) : mixs(body, air, 0.5);
+    const { body, shade } = bodies[tone]!, lit = light ? vivid(litBy(body, lits[tint]!, 0.36 + 0.1 * light), 1.16) : mixs(body, air, 0.5);
     return grove.tree(fir, n, tree * (fir ? kinds.fir[n]! : kinds.leaf[n]!), { body, shade, lit, s, k: fir && !light ? 0 : LIGHT[light]! });
   })());
   type Growth = { i: number; x: number; y: number; rock?: Outcrop };
@@ -1070,62 +1105,63 @@ export function paintBoulder(c: C2, R: Rig, w: number, h: number, o: Omit<RockOp
 // Trees up close
 // ------------------------------------------------------------------------------------------------------------
 /**
- * A spruce up close, its foot at (x, foot): a bare spike, then many boughs that droop and lift again at their ends, a
- * long one and a short one in turn, with sky showing between the tips (07). The two sides are staggered and no bough
- * repeats, so it never turns into a stack of triangles. `side` is where the light comes from, 1 right or −1 left: there
- * the upper edges of the boughs catch it. The other side stays one dark mass.
+ * A spruce up close, its foot at (x, foot): a thin spike, then bough over bough, each a feather that sags out of the
+ * stem and droops to a point with a smaller spray or two under it, a long one and a short one in turn (07). The two
+ * sides are staggered and no bough repeats, so it never turns into a stack of triangles. `side` is where the light
+ * comes from, 1 right or −1 left: there the backs of the boughs catch it. The other side stays one dark mass.
  */
 function spruce(c: C2, rnd: Rnd, x: number, foot: number, t: number, w: number, side: number, base: string, deep: string, rim: string, glow: number) {
-  const top = foot - t, stem = t * (0.03 + 0.02 * rnd()), cap = t * (0.1 + 0.05 * rnd()), lean = (rnd() - 0.5) * w * 0.1, n = clamp(Math.round(5.5 + t / 40), 6, 14);
-  const ax = (y: number) => x + (lean * (foot - y)) / t, wide = (y: number) => (w / 2) * (0.13 + 0.87 * clamp((y - top) / (t - stem)) ** 0.94);
-  const boughs: { y: number; s: number; r: number; d: number }[] = [];
-  for (const s of [1, -1]) {
-    const m = n + (rnd() < 0.5 ? 0 : 1), step = (t - stem - cap) / m;
-    for (let j = 0; j < m; j++) {
-      const y = top + cap + step * (j + 0.6 + 0.4 * (rnd() - 0.5));
-      boughs.push({ y, s, r: wide(y) * ((j + (s > 0 ? 1 : 0)) % 2 ? 0.98 + 0.18 * rnd() : 0.72 + 0.2 * rnd()), d: step * (0.92 + 0.34 * rnd()) });
-    }
-  }
-  boughs.sort((a, b) => b.y - a.y);
-  const sunny = mixs(base, rim, 0.24 * glow), e = Math.max(0.7, w * 0.018);
+  const top = foot - t, stem = t * (0.035 + 0.025 * rnd()), cap = t * (0.05 + 0.03 * rnd()), lean = (rnd() - 0.5) * w * 0.08, n = clamp(5 + t / 30, 5, 20);
+  const ax = (y: number) => x + (lean * (foot - y)) / t, reach = (y: number) => (w / 2) * (0.1 + 0.9 * clamp((y - top) / (t - stem)) ** 0.86);
   c.fillStyle = mixs(deep, '#000000', 0.12);
   c.fill(polyPath([[ax(foot - stem * 3) - w * 0.018, foot - stem * 3], [ax(foot - stem * 3) + w * 0.018, foot - stem * 3], [x + w * 0.036, foot], [x - w * 0.036, foot]]));
-  // The dark inside of the tree, seen between the boughs.
-  c.fillStyle = deep;
-  c.fill(polyPath([[ax(top + cap * 0.6), top + cap * 0.6], [ax(foot - stem) + w * 0.27, foot - stem * 1.4], [ax(foot - stem) - w * 0.27, foot - stem * 1.4]]));
-  for (const { y, s, r, d } of boughs) {
-    const cx = ax(y), X = (v: number) => cx + s * r * v, Y = (v: number) => y + d * v, p = new Path2D(), lit = s === side && glow > 0;
-    p.moveTo(cx - s * w * 0.02, Y(-1.25));
-    p.bezierCurveTo(X(0.3), Y(-0.9), X(0.6), Y(0.02), X(0.9), Y(0.1));
-    p.bezierCurveTo(X(1.04), Y(0.1), X(1.05), Y(0.42), X(0.9), Y(0.46));
-    p.quadraticCurveTo(X(0.76), Y(0.5), X(0.66), Y(0.24));
-    p.bezierCurveTo(X(0.68), Y(0.66), X(0.5), Y(0.78), X(0.42), Y(0.36));
-    p.bezierCurveTo(X(0.42), Y(0.74), X(0.2), Y(0.86), cx - s * w * 0.02, Y(0.5));
-    p.closePath();
-    c.fillStyle = lgrad(c, cx, 0, X(1), 0, [[0, mixs(deep, base, 0.4)], [0.45, mixs(deep, base, 0.8)], [1, lit ? sunny : base]]);
-    c.fill(p);
-    c.save(); onto(c, p);
-    c.fillStyle = lgrad(c, 0, Y(-0.7), 0, Y(0.2), [[0, css(deep, 0.78)], [1, css(deep, 0)]]);
-    c.fillRect(Math.min(cx - s * w * 0.03, X(1.1)), Y(-1.4), Math.abs(X(1.1) - cx) + w * 0.03, d * 1.5);
-    if (lit) {
-      c.fillStyle = lgrad(c, cx, 0, X(1), 0, [[0, css(rim, 0)], [0.42, css(rim, 0.16 * glow)], [0.8, css(rim, 0.9 * glow)], [1, css(rim, glow)]]);
-      c.fill(beyond(p, -side * e * 0.7, Math.max(e, d * 0.15)), 'evenodd');
+  const boughs: { y: number; s: number; r: number; d: number; q: number }[] = [];
+  for (const s of [1, -1])
+    for (let y = top + cap * (0.5 + 0.6 * rnd()), j = rnd() < 0.5 ? 0 : 1; ; j++) {
+      const step = ((t - cap) / n) * (0.56 + 0.8 * ((y - top) / t)) * (0.84 + 0.32 * rnd()), d = step * 1.5;
+      if (y + d * 0.5 > foot - stem * 0.6) break;
+      boughs.push({ y, s, r: reach(y + d * 0.5) * (j % 2 ? 0.95 + 0.17 * rnd() : 0.72 + 0.2 * rnd()), d, q: rnd() });
+      y += step;
     }
-    c.restore();
+  // From the ground up, so each one hangs over the next below it.
+  boughs.sort((a, b) => b.y - a.y);
+  const lit = mixs(base, rim, 0.84 * glow), warm = mixs(base, rim, 0.4 * glow), dim = mixs(deep, base, 0.4), edge = mixs(deep, base, 0.85), half = mixs(dim, rim, 0.16), faint = mixs(dim, rim, 0.09);
+  for (const { y, s, r, d, q } of boughs) {
+    const cx = ax(y), X = (u: number) => cx + s * r * u, sun = s === side && glow > 0, y0 = y - d, H = d * (1.34 + 0.3 * q) + r * 0.12, Y = (v: number) => y0 + H * v, p = new Path2D();
+    // Its back drops out of the stem, then flares out and lifts a little at the tip.
+    const back: Pt[] = [[cx - s * w * 0.012, y0], [X(0.17), Y(0.5)], [X(0.62), Y(0.97)], [X(1), Y(0.96)]];
+    p.moveTo(...back[0]!);
+    p.bezierCurveTo(...back[1]!, ...back[2]!, ...back[3]!);
+    // Under it hang smaller sprays, each a claw of the same curve, further in and lower than the last.
+    let u = 1, v = 0.96;
+    for (let i = 0, m = clamp(Math.round(r / (d * 0.62)), 1, 3); i < m; i++) {
+      const nu = u - (0.24 + 0.08 * rnd()), nv = v - 0.02, tu = nu + 0.05 * rnd(), tv = v + 0.12 + 0.07 * rnd();
+      p.quadraticCurveTo(X(lerp(u, nu, 0.5)), Y(v + 0.035), X(nu), Y(nv));
+      p.quadraticCurveTo(X(nu - 0.03), Y(lerp(nv, tv, 0.7)), X(tu), Y(tv));
+      u = tu; v = tv;
+    }
+    p.quadraticCurveTo(X(u * 0.5), Y(v + 0.04), cx - s * w * 0.012, Y(v - 0.04));
+    p.closePath();
+    c.fillStyle = lgrad(c, cx, 0, X(1), 0, sun ? [[0, deep], [0.4, dim], [1, base]] : [[0, deep], [0.6, dim], [1, edge]]);
+    c.fill(p);
+    // The light lies along that back, broad in the middle, and runs out at the tip: first half light, then the sun. On
+    // the other side only the sky's.
+    for (const [from, thick, tone] of sun ? [[0.14 + 0.14 * q, 0.4, half], [0.36 + 0.12 * q, 0.3, warm], [0.5 + 0.14 * q, 0.17 + 0.08 * q, lit]] as const : [[0.16 + 0.2 * q, 0.3, faint]] as const) {
+      const at = (a: Pt, b: Pt): Pt => [lerp(a[0], b[0], from), lerp(a[1], b[1], from)];
+      const [A, B, C, D] = back as [Pt, Pt, Pt, Pt], BC = at(B, C), c2 = at(C, D), m1 = at(BC, c2), start = at(at(at(A, B), BC), m1), l = new Path2D();
+      l.moveTo(...start);
+      l.bezierCurveTo(...m1, ...c2, ...D);
+      l.bezierCurveTo(lerp(D[0], c2[0], 0.7), lerp(D[1], c2[1], 0.7) + d * thick * 0.7, m1[0], m1[1] + d * thick, start[0], start[1] + d * thick * 0.24);
+      l.closePath();
+      c.fillStyle = tone;
+      c.fill(l);
+    }
   }
-  // The spike: slightly hollow sides, and small lobes where the first boughs begin.
-  const y1 = top + cap * 1.02, r1 = wide(y1) * 0.62, hx = ax(y1), tip = ax(top), p = new Path2D();
-  p.moveTo(tip, top);
-  p.quadraticCurveTo(hx + r1 * 0.24, y1 - cap * 0.42, hx + r1, y1 - cap * 0.08);
-  p.quadraticCurveTo(hx + r1 * 1.02, y1 + cap * 0.1, hx + r1 * 0.62, y1 + cap * 0.02);
-  p.quadraticCurveTo(hx + r1 * 0.34, y1 + cap * 0.22, hx, y1 + cap * 0.06);
-  p.quadraticCurveTo(hx - r1 * 0.4, y1 + cap * 0.24, hx - r1 * 0.66, y1 + cap * 0.03);
-  p.quadraticCurveTo(hx - r1 * 1.04, y1 + cap * 0.08, hx - r1, y1 - cap * 0.1);
-  p.quadraticCurveTo(hx - r1 * 0.24, y1 - cap * 0.42, tip, top);
-  p.closePath();
-  c.fillStyle = lgrad(c, hx - side * r1, 0, hx + side * r1, 0, [[0, mixs(deep, base, 0.6)], [0.5, base], [1, mixs(base, rim, 0.3 * glow)]]);
-  c.fill(p);
-  if (glow > 0) { c.save(); onto(c, p); c.fillStyle = css(rim, 0.85 * glow); c.fill(beyond(p, -side * e * 0.9, e * 0.5), 'evenodd'); c.restore(); }
+  // The spike, lit down one side.
+  const y1 = top + cap * 1.35, r1 = reach(y1) * 0.8, hx = ax(y1), tip = ax(top);
+  const spike = (a: number, b: number, tone: string) => { c.fillStyle = tone; c.beginPath(); c.moveTo(tip, top); c.quadraticCurveTo(hx + a * 0.25, y1 - cap * 0.62, hx + a, y1); c.quadraticCurveTo(hx + (a + b) / 2, y1 - cap * 0.18, hx + b, y1 - cap * 0.05); c.quadraticCurveTo(hx + b * 0.25, y1 - cap * 0.62, tip, top); c.fill(); };
+  spike(r1, -r1, dim);
+  if (glow > 0) spike(side * r1, side * r1 * 0.2, lit);
 }
 export interface PineOptions {
   base: string; lit: string; seed?: number;
@@ -1246,7 +1282,7 @@ export class Garden {
   private plant(x: number, y: number, r: number, seed: number, tone: { base: string; lit: string }, stretch: number, stem: number) {
     if (!(r > 0)) return;
     // The smaller they are, the fewer sizes and shapes tell them apart.
-    const small = r < 20, step = small ? 1.3 : 1.17, size = step ** Math.round(Math.log(r) / Math.log(step)), n = Math.abs(Math.floor(seed)) % (small ? 4 : 7), key = `${size.toFixed(2)} ${n} ${stretch}${stem}${tone.base}${tone.lit}`;
+    const small = r < 20, step = small ? 1.4 : 1.17, size = step ** Math.round(Math.log(r) / Math.log(step)), n = Math.abs(Math.floor(seed)) % (small ? 3 : 7), key = `${size.toFixed(2)} ${n} ${stretch}${stem}${tone.base}${tone.lit}`;
     let i = this.made.get(key);
     if (i === undefined) {
       const tall = stretch * [1, 0.88, 1.12, 1.26, 0.95, 1.05, 1.18][n]!, foot = stem * size, lean = n % 2 ? 1 : -1;
@@ -1307,20 +1343,34 @@ export interface LakeOptions {
   glare?: number;
   /** Half the width of that path at the horizon, in drawing units. */
   path?: number;
+  /** 0..1, how much of the sky lies on it (default 1; 0 with `sun: null`): the low sky far off, then the upper sky, and its own colour only near us. */
+  sky?: number;
 }
+/** The water's colour from the horizon (0) to us (1), away from the light. */
+type Depths = [number, string][];
+function waterTones(R: Rig, own = R.c.water, sky = 1): Depths {
+  const k = R.c, base = vivid(own, 1.2), deep = vivid(mixs(own, k.leafMid, 0.46), 1.22), far = mixs(base, mixs(k.hill, k.haze, 0.34), 0.62);
+  // Seen flat, far water is a mirror and near water is a window.
+  const air = mixs(k.haze, k.skyMid, 0.5), low = vivid(mixs(air, k.hill, 0.28), 1.06), high = vivid(mixs(air, k.skyTop, 0.6), 1.12), near = vivid(mixs(base, k.skyTop, 0.42), 1.12);
+  // The far shore stands in it upside down, a thin band under the horizon.
+  return ([[0, far, mixs(low, k.hill, 0.62)], [0.02, mixs(far, base, 0.14), mixs(low, k.hill, 0.4)], [0.05, mixs(far, base, 0.35), low], [0.1, mixs(far, base, 0.6), mixs(low, high, 0.24)], [0.24, base, high], [0.56, mixs(base, deep, 0.5), near], [1, deep, mixs(base, near, 0.3)]] as const).map(([v, shade, open]) => [v, mixs(shade, open, sky)]);
+}
+const waterAt = (tones: Depths, v: number) => { let i = 1; while (i < tones.length - 1 && tones[i]![0] < v) i++; const [a, from] = tones[i - 1]!, [b, to] = tones[i]!; return mixs(from, to, clamp((v - a) / (b - a))); };
+/** The water's colour where something stands in it, `v` of the way from the horizon to us (0..1). */
+export const lakeTone = (R: Rig, v: number) => waterAt(waterTones(R), v);
 /**
- * Still water (0..w, 0..h), its horizon along the top edge (07). Away from the sun it is the lake's own deep colour, with
- * only a breath of the far shore's air along the horizon. Under the sun lies a pool of its fire, wide at the horizon and
- * drawn in toward us, and down the middle of that a path of light about as wide as the disc: packed level strokes far
- * off, then the lake's dark cuts in between them and long orange tatters drift out to both sides. Return its result from
- * the painter and the path glitters once the stage is stirred (Stage.stir).
+ * Still water (0..w, 0..h), its horizon along the top edge (07). It is painted with the sky's own colours: the low sky's
+ * along the horizon, the upper sky's further in, and near us the lake's. Under the sun lies a pool of its fire, wide at
+ * the horizon and drawn in toward us, and down the middle of that a path of light about as wide as the disc: packed level
+ * strokes far off, then the water shows between them and long orange tatters drift out to both sides. Return its result
+ * from the painter and the path glitters once the stage is stirred (Stage.stir).
  */
 export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = {}): { path?: SunPath } {
   const k = R.c, rnd = mulberry32(o.seed ?? 24), lit = o.lit ?? mixs(sunColor(R), k.skyLow, 0.06);
-  const shine = o.sun !== null, sun = (o.sun ?? 0.8) * w, glare = clamp(o.glare ?? 1), m = Math.min(w, h * 3), W = o.path ?? m * 0.02;
-  const base = vivid(o.base ?? k.water, 1.2), deep = vivid(mixs(o.base ?? k.water, k.leafMid, 0.46), 1.22), sky = mixs(k.hill, k.haze, 0.34), far = mixs(base, sky, 0.62);
+  const shine = o.sun !== null, sun = (o.sun ?? 0.8) * w, glare = clamp(o.glare ?? 1), m = Math.min(w, h * 3), W = o.path ?? m * 0.02, sky = clamp(o.sky ?? (shine ? 1 : 0));
+  const tones = waterTones(R, o.base, sky), deep = tones[tones.length - 1]![1];
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, far], [0.05, mixs(far, base, 0.42)], [0.17, base], [0.5, mixs(base, deep, 0.5)], [1, deep]]);
+  c.fillStyle = lgrad(c, 0, 0, 0, h, tones);
   c.fillRect(0, 0, w, h);
   const hot = mixs(k.skyLow, k.haze, 0.4), gold = mixs(k.sunEdge, k.lampLight, 0.24);
   if (shine) {
@@ -1328,16 +1378,29 @@ export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = 
       c.save(); c.translate(sun, 0); c.scale(1, (h * long) / reach);
       c.fillStyle = rgrad(c, 0, 0, reach, stops); c.fillRect(-reach, 0, reach * 2, reach); c.restore();
     };
-    fire(W * 12, 0.96, [[0, css(hot, 0.96 * glare)], [0.2, css(hot, 0.82 * glare)], [0.42, css(k.haze, 0.5 * glare)], [0.7, css(mixs(k.haze, k.hill, 0.55), 0.2 * glare)], [1, css(k.hill, 0)]]);
-    fire(W * 3.7, 0.98, [[0, css(gold, 0.95 * glare)], [0.34, css(gold, 0.72 * glare)], [0.66, css(mixs(gold, hot, 0.6), 0.3 * glare)], [1, css(hot, 0)]]);
+    fire(W * 15, 1.12, [[0, css(hot, 0.96 * glare)], [0.2, css(hot, 0.84 * glare)], [0.42, css(k.haze, 0.58 * glare)], [0.7, css(mixs(k.haze, k.hill, 0.4), 0.24 * glare)], [1, css(k.hill, 0)]]);
+    fire(W * 3.9, 1.1, [[0, css(gold, 0.95 * glare)], [0.34, css(gold, 0.74 * glare)], [0.66, css(mixs(gold, hot, 0.6), 0.36 * glare)], [1, css(hot, 0)]]);
   }
   // Many strokes of one tone go down as one shape: that is what makes a thousand of them cheap.
   const strokes = (n: number, tone: string, alpha: number, put: (p: Path2D, i: number) => void) => { const p = new Path2D(); for (let i = 0; i < n; i++) put(p, i); c.fillStyle = css(tone, alpha); c.fill(p); };
-  // Calm reaches: wide, faint, and mostly far off.
-  for (let i = 0; i < 8; i++) strokes(1, i % 3 ? mixs(base, sky, 0.6) : deep, 0.1 + 0.12 * rnd(), (p) => { const v = 0.04 + 0.85 * ((i + rnd()) / 8) ** 1.6; dash(p, rnd, w * rnd(), h * v, w * (0.3 + 0.5 * rnd()), h * (0.01 + 0.03 * v)); });
-  // The surface: fine level lines, closer together with distance, darker and paler than the water.
-  for (const [tone, alpha] of [[deep, 0.3], [deep, 0.5], [mixs(base, sky, 0.62), 0.26], [mixs(base, sky, 0.8), 0.4]] as const)
-    strokes(150, tone, alpha, (p) => { const v = rnd() ** 1.7; dash(p, rnd, w * rnd(), h * v, m * (0.014 + 0.08 * v) * (0.3 + 1.5 * rnd() ** 2), h * (0.0014 + 0.0036 * v)); });
+  // A piece of sky lying on the swell: level strokes laid against each other, so its ends are ragged.
+  const sheet = (p: Path2D, x: number, y: number, len: number, t: number) => {
+    const n = 3 + Math.floor(3 * rnd());
+    for (let j = 0; j < n; j++) dash(p, rnd, x + len * 0.62 * (rnd() - 0.5), y + t * 0.52 * (j - n / 2), len * (0.34 + 0.6 * rnd()), t * (0.6 + 0.7 * rnd()));
+  };
+  // The surface comes toward us in bands, each a step darker and a step paler than the water there: fine lines that open
+  // out on the way, and lying between them the sky, rose where it is far from the light and orange on both sides of it.
+  const bands = 6, rose = mixs(mixs(k.haze, k.skyMid, 0.5), k.skyTop, 0.3), ember = mixs(k.haze, k.skyLow, 0.4);
+  for (let b = 0; b < bands; b++) {
+    const mid = ((b + 0.5) / bands) ** 1.45, here = waterAt(tones, mid), v = () => ((b + rnd()) / bands) ** 1.45;
+    const line = (p: Path2D) => { const at = v(); dash(p, rnd, w * rnd(), h * at, m * (0.016 + 0.09 * at) * (0.3 + 1.5 * rnd() ** 2), h * (0.0014 + 0.004 * at)); };
+    if (sky > 0) {
+      strokes(7, mixs(here, rose, 0.5), 0.5 * sky, (p) => { const at = v(); sheet(p, w * rnd(), h * at, m * (0.05 + 0.2 * at) * (0.5 + rnd()), h * (0.004 + 0.016 * at)); });
+      if (shine) strokes(8, mixs(here, ember, 0.74), 0.66 * glare * sky, (p) => { const at = v(); sheet(p, sun + (rnd() + rnd() - 1) * W * (7 + 11 * at), h * at, m * (0.03 + 0.12 * at) * (0.5 + rnd()), h * (0.003 + 0.011 * at)); });
+    }
+    strokes(52, mixs(here, deep, 0.62), 0.5, line);
+    strokes(40, mixs(here, mixs(k.haze, k.hill, 0.3), 0.5), 0.44, line);
+  }
   // Threads of the low sky lie across all of it, gathered toward the light.
   const thread = shine ? mixs(k.haze, k.skyLow, 0.5) : mixs(k.haze, k.hill, 0.3);
   for (const alpha of [0.24, 0.4, 0.62])
@@ -1349,16 +1412,16 @@ export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = 
   if (shine && glare > 0) {
     // Tatters of fire on both sides, longer and further out toward us.
     for (const [tone, alpha] of [[hot, 0.5], [mixs(hot, gold, 0.4), 0.62], [mixs(hot, gold, 0.7), 0.7]] as const)
-      strokes(84, tone, alpha * glare, (p) => { const v = rnd() ** 1.15, off = (rnd() < 0.5 ? -1 : 1) * W * (0.7 + (1.1 + 3.4 * v) * rnd() ** 1.6); dash(p, rnd, sun + off, h * v * 0.97, W * (0.5 + 1.9 * v) * (0.4 + 1.1 * rnd()), h * (0.0018 + 0.0066 * v) * (0.6 + 0.7 * rnd())); });
+      strokes(70, tone, alpha * glare, (p) => { const v = rnd() ** 1.15, off = (rnd() < 0.5 ? -1 : 1) * W * (0.7 + (1.1 + 3.4 * v) * rnd() ** 1.6); dash(p, rnd, sun + off, h * v * 0.97, W * (0.5 + 1.9 * v) * (0.4 + 1.1 * rnd()), h * (0.002 + 0.0084 * v) * (0.6 + 0.7 * rnd())); });
     // The path: row on row of strokes whose ends never line up. Whole at the horizon, it opens on the way here.
     const rows = (tone: string, alpha: number, n: number, wide: number, to: number) => strokes(n, tone, alpha * glare, (p, i) => {
       const v = ((i + rnd()) / n) ** 1.32 * to, spread = W * (0.62 + 0.9 * v) * wide;
-      dash(p, rnd, sun + spread * (rnd() + rnd() - 1) * 1.5, h * v, W * (1.7 - 0.7 * v) * (0.35 + 1.15 * rnd()) * wide, h * (0.0028 + 0.0066 * v) * (0.6 + 0.6 * rnd()));
+      dash(p, rnd, sun + spread * (rnd() + rnd() - 1) * 1.5, h * v, W * (1.7 - 0.7 * v) * (0.35 + 1.15 * rnd()) * wide, h * (0.0028 + 0.0082 * v) * (0.6 + 0.6 * rnd()));
     });
     rows(gold, 0.8, 170, 1.25, 0.98);
     rows(mixs(lit, gold, 0.5), 0.86, 170, 1, 0.95);
-    // The lake shows between them, more of it with every wave nearer.
-    strokes(90, mixs(base, hot, 0.4), 0.5 * glare, (p) => { const v = 0.16 + 0.82 * rnd() ** 0.8; dash(p, rnd, sun + W * (rnd() - 0.5) * (2.4 + 2 * v), h * v, W * (0.5 + 1.1 * rnd()), h * (0.002 + 0.006 * v)); });
+    // The water shows between them, more of it with every wave nearer.
+    strokes(80, mixs(waterAt(tones, 0.5), hot, 0.5), 0.5 * glare, (p) => { const v = 0.16 + 0.82 * rnd() ** 0.8; dash(p, rnd, sun + W * (rnd() - 0.5) * (2.4 + 2 * v), h * v, W * (0.5 + 1.1 * rnd()), h * (0.002 + 0.006 * v)); });
     rows(lit, 0.96, 190, 0.7, 0.92);
   }
   c.restore();
@@ -1405,6 +1468,8 @@ export interface IslandOptions {
   light?: Pt;
   /** Which end is the high one: 1 right, −1 left. */
   crest?: 1 | -1;
+  /** The water it stands in, where it shows between the ripples of its image. Default: the lake's, halfway out. */
+  water?: string;
 }
 /**
  * A wooded island about (0, 0) on the waterline, w long and up to h high (07): firs along the whole crest, the trees below
@@ -1456,7 +1521,7 @@ export function island(c: C2, w: number, h: number, R: Rig, o: IslandOptions = {
   }
   woods(g, rnd, path, w, h, tree, side > 0 ? w * 4 : -w * 3, { base, deep, air, lits: [lit, mixs(lit, k.leafLit, 0.5)] }, rocks, (x) => 0.1 + 0.8 * clamp(side > 0 ? x / w : 1 - x / w) ** 1.3, grove);
   // Upside down in the water, in the lake's own deep colour.
-  if (reach > 0) mirror(c, rnd, cv, w, h * reach, mixs(vivid(mixs(k.water, k.leafTeal, 0.4), 1.15), base, 0.2), vivid(k.water, 1.2), mixs(k.haze, k.hill, 0.5), 0.88, clamp((H + tree * 1.1) / h, 0.3, 1));
+  if (reach > 0) mirror(c, rnd, cv, w, h * reach, mixs(vivid(mixs(k.water, k.leafTeal, 0.4), 1.15), base, 0.2), o.water ?? lakeTone(R, 0.5), mixs(k.haze, k.hill, 0.5), 0.88, clamp((H + tree * 1.1) / h, 0.3, 1));
   c.drawImage(cv, -w / 2 - fx / s, -h - fy / s, cv.width / s, cv.height / s);
   cv.width = cv.height = 1;
   c.save(); c.translate(-w / 2, 0);

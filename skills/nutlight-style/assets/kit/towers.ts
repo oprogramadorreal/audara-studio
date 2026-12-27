@@ -7,6 +7,7 @@ import { css, mixs } from './color';
 import { band, pool, type C2 } from './finish';
 import type { Rig } from './light';
 import { ell, lgrad } from './props';
+import { densityOf, Stamps, type Mark } from './stamps';
 
 /** The roof and the outline under it. `block` is a low, wide building with more of its windows lit. */
 export type TowerKind = 'slab' | 'setback' | 'peak' | 'round' | 'arch' | 'blade' | 'lantern' | 'twin' | 'block';
@@ -78,8 +79,8 @@ export function paintTower(c: C2, R: Rig, x: number, y: number, w: number, h: nu
 
   // By day panes give back the sky in loose patches. By night they are lit in columns.
   const windows = (x0: number, x1: number, y0: number, y1: number, much: number, tone = pane) => {
-    const dx = clamp(w * 0.105, 2.9, 7),
-      dy = clamp(w * 0.15, 3.6, 9),
+    const dx = clamp(w * 0.105, 2.9, 10),
+      dy = clamp(w * 0.15, 3.6, 12.5),
       n = Math.floor((x1 - x0) / dx),
       gap = (x1 - x0 - n * dx) / 2 + dx * 0.22;
     if (day || lit > 0.3) {
@@ -132,6 +133,16 @@ export function paintTower(c: C2, R: Rig, x: number, y: number, w: number, h: nu
     windows(x0 + wide * 0.06, s - wide * 0.05, top + w * 0.24, -w * 0.12, much);
     c.fillStyle = css(edge, 0.62);
     c.fillRect(s - fine / 2, top, fine, -top);
+    if (!day && far < 0.3 && wide > 20 && spark() < 0.62) {
+      // A tube of light runs the height of the tower where two of its planes meet.
+      const tone = spark() < 0.5 ? warm : cool, q = clamp(wide * 0.034, 1.2, 4), at = spark() < 0.6 ? s : lerp(x0, s, 0.1), from = top + w * (0.06 + 0.3 * spark());
+      for (const [wider, a] of [[7, 0.1], [3.4, 0.2], [1, 1]] as const) {
+        c.fillStyle = lgrad(c, 0, from, 0, 0, [[0, css(tone, a)], [0.6, css(tone, a * 0.8)], [1, css(tone, a * 0.3)]]);
+        c.fillRect(at - (q * wider) / 2, from, q * wider, -from);
+      }
+      c.fillStyle = css(white, 0.75);
+      c.fillRect(at - q * 0.18, from, q * 0.36, -from * 0.8);
+    }
     c.fillStyle = lgrad(c, 0, top, 0, 0, [
       [0, css(edge, 0.95)],
       [0.55, css(edge, 0.5)],
@@ -591,55 +602,87 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
     ranks = o.ranks ?? 3,
     seed = o.seed ?? 5,
     glow = o.glow ?? (R.night < 0.45 ? 0 : 0.8);
-  const rise = (u: number) => smoothstep(gap * 0.3, gap * 0.5 + height * 1.35, Math.abs(u - centre));
+  const rise = (u: number) => smoothstep(gap * 0.28, gap * 0.5 + height * 1.06, Math.abs(u - centre));
   const lamps = mixs(k.windowWarm, k.lampLight, 0.5);
   const rows = [
     // far off: a carpet of small roofs that crosses the opening too
-    { far: 0.8, w: [8, 17], h: [0.06, 0.28], low: 0.55, join: 0.5, space: 0.34, group: 6, glass: 0.4 },
-    { far: 0.5, w: [13, 27], h: [0.18, 0.54], low: 0.42, join: 0.4, space: 0.7, group: 4, glass: 0.5 },
-    { far: 0.22, w: [20, 40], h: [0.32, 0.78], low: 0.4, join: 0.3, space: 1.1, group: 3, glass: 0.54 },
-    { far: 0.03, w: [30, 58], h: [0.44, 1], low: 0.42, join: 0.2, space: 1.9, group: 2, glass: 0.5 },
-    { far: 0, w: [74, 118], h: [1.06, 1.36], low: 0, join: 0.16, space: 3, group: 2, glass: 0.5 },
+    { far: 0.8, w: [8, 17], h: [0.06, 0.3], low: 0.5, join: 0.5, space: 0.34, group: 6, glass: 0.4, set: 15 },
+    { far: 0.5, w: [14, 30], h: [0.18, 0.62], low: 0.36, join: 0.4, space: 0.6, group: 4, glass: 0.56, set: 17 },
+    { far: 0.22, w: [25, 47], h: [0.32, 0.84], low: 0.4, join: 0.32, space: 0.9, group: 3, glass: 0.6 },
+    { far: 0.03, w: [42, 76], h: [0.46, 1.04], low: 0.42, join: 0.2, space: 1.3, group: 3, glass: 0.62 },
+    { far: 0, w: [86, 128], h: [1.06, 1.36], low: 0, join: 0.16, space: 2.6, group: 2, glass: 0.5 },
   ].slice([3, 1, 0, 0][ranks - 1], ranks === 4 ? 5 : 4);
+  const copies = new Stamps(densityOf(c));
   rows.forEach((row, n) => {
     const rnd = mulberry32(seed + 71 * n);
     let last: TowerKind | undefined,
       left = 2;
+    const kindOf = (tall: number, w: number) => {
+      let kind: TowerKind | undefined;
+      if (tall > w * 2.2) do kind = KINDS[Math.floor(rnd() * KINDS.length)]!; while (kind === last);
+      if (kind === 'setback' && row.far > 0 && row.far < 0.3 && rnd() < 0.3) kind = 'lantern';
+      return (last = kind);
+    };
+    // Every other tower is glass with its lights on. The dark ones between them give those their shine.
+    const build = (g: C2, u: number, foot: number, w: number, tall: number, seed: number, sun: 1 | -1) => {
+      const kind = kindOf(tall, w), glass = rnd(), bright = rnd(), bay = rnd(), tone = rnd();
+      const lit = glass < row.glass && tall > w * 2.4;
+      if (lit) paintHighrise(g, R, u, foot, w, tall, { seed, far: row.far * 0.8, crown: bright < 0.6, lantern: glow > 0 && row.far < 0.4 && bay < 0.24, uplight: glow > 0 && tone < 0.3 ? (tone < 0.18 ? k.slot : k.lampLight) : undefined });
+      else paintTower(g, R, u, foot, w, tall, {
+        kind,
+        seed,
+        far: row.far * lerp(1, 0.86 + 0.28 * rnd(), 0.7),
+        sun,
+        glow: glow * lerp(0.4, 1, rnd()) * (row.far > 0.4 ? 1 : 0.7),
+        model: glow && row.far > 0.1 && bright < 0.3 ? 0.4 + bright : 0,
+        bay: glow && row.far < 0.7 && w > 14 && bay < (row.far < 0.1 ? 0.8 : 0.5) ? (tone < 0.66 ? 'cool' : 'warm') : undefined,
+      });
+      return lit ? (tone < 0.24 ? k.windowWarm : tone < 0.8 ? k.slot : k.metalLit) : bay < 0.4 && row.far < 0.1 ? (tone < 0.66 ? k.slot : k.windowWarm) : undefined;
+    };
+    // Far off a few towers stand for all of them: each copy sinks behind the street to a height of its own.
+    const set = Array.from({ length: row.set ?? 0 }, (_, i) => {
+      const at = i / (row.set! - 1), w = lerp(row.w[0]!, row.w[1]!, clamp(0.3 + 0.5 * at + 0.5 * (rnd() - 0.5))), tall = height * lerp(row.h[0]! * row.low, row.h[1]!, at);
+      let tone: string | undefined;
+      const seed0 = seed + 97 * i + n, sun = i % 2 ? 1 : -1;
+      return { w, tall, tone: () => tone, i: copies.add(w * 1.7 + 8, tall * 1.03 + 8, w * 0.85 + 4, tall * 1.03 + 6, (g) => { tone = build(g, 0, 0, w, tall, seed0, sun); }) };
+    });
+    const marks: Mark[] = [], lit: { u: number; w: number; tall: number; one: number; tone: () => string | undefined }[] = [];
     for (let u = from + rnd() * 20; u < to; ) {
-      const up = rise(u),
-        w = lerp(row.w[0]!, row.w[1]!, rnd()) * lerp(0.72, 1, up),
-        tall = height * lerp(row.h[0]!, row.h[1]!, rnd() ** 1.5) * lerp(row.low, 1, up);
+      const up = rise(u), tall = height * lerp(row.h[0]!, row.h[1]!, rnd() ** 1.35) * lerp(row.low, 1, up);
+      let w = lerp(row.w[0]!, row.w[1]!, rnd()) * lerp(0.72, 1, up);
       // Only the far ranks cross the opening, and the closest stands well clear of it.
-      const clear = !row.far ? gap * 0.5 + height * 1.1 : row.far < 0.1 ? gap * 0.5 : row.far < 0.4 ? gap * 0.36 : 0;
+      const clear = !row.far ? gap * 0.5 + height * 0.86 : row.far < 0.1 ? gap * 0.5 : row.far < 0.4 ? gap * 0.36 : 0;
       if (Math.abs(u - centre) >= clear) {
-        let kind: TowerKind | undefined;
-        if (tall > w * 2.2) do kind = KINDS[Math.floor(rnd() * KINDS.length)]!; while (kind === last);
-        if (kind === 'setback' && row.far > 0 && row.far < 0.3 && rnd() < 0.3) kind = 'lantern';
-        last = kind;
-        const glass = rnd(),
-          bright = rnd(),
-          bay = rnd(),
-          tone = rnd();
-        // Every other tower is glass with its lights on. The dark ones between them give those their shine.
-        if (glass < row.glass && tall > w * 2.4) {
-          paintHighrise(c, R, u, y, w, tall, { seed: seed + Math.round(u * 3) + n, far: row.far * 0.8, crown: bright < 0.6, lantern: glow > 0 && row.far < 0.4 && bay < 0.24, uplight: glow > 0 && tone < 0.3 ? (tone < 0.18 ? k.slot : k.lampLight) : undefined });
-          if (glow > 0) pool(c, u, y, w * 0.9, tall * 0.2, tone < 0.6 ? k.lampLight : k.slot, 0.6 * glow);
-          if (glow > 0 && row.far < 0.7) shines.push({ x: u, w: w * 0.8, h: tall, tone: tone < 0.24 ? k.windowWarm : tone < 0.8 ? k.slot : k.metalLit });
-        } else paintTower(c, R, u, y, w, tall, {
-          kind,
-          seed: seed + Math.round(u * 3) + n,
-          far: row.far * lerp(1, 0.86 + 0.28 * rnd(), 0.7),
-          sun: u < centre ? 1 : -1,
-          glow: glow * lerp(0.4, 1, rnd()) * (row.far > 0.4 ? 1 : 0.7),
-          model: glow && bright < 0.3 ? 0.4 + bright : 0,
-          bay: glow && row.far < 0.7 && w > 14 && bay < 0.5 ? (tone < 0.72 ? 'cool' : 'warm') : undefined,
-        });
+        const one = rnd();
+        if (set.length) {
+          const pick = set[Math.min(set.length - 1, set.findIndex((q) => q.tall >= tall) + Math.floor(3 * one))]!;
+          w = pick.w;
+          marks.push({ i: pick.i, x: u, y: y + pick.tall - tall });
+          lit.push({ u, w, tall, one, tone: pick.tone });
+        } else {
+          const tone = build(c, u, y, w, tall, seed + Math.round(u * 3) + n, u < centre ? 1 : -1);
+          lit.push({ u, w, tall, one, tone: () => tone });
+        }
       } else left = 0;
       if (--left > 0) u += w * (1 - row.join * rnd());
       else {
         left = 1 + Math.floor(rnd() * row.group);
         u += w * (1 + row.space * rnd());
       }
+    }
+    if (marks.length) {
+      c.save();
+      c.beginPath();
+      c.rect(from - height, y - 2 * height, to - from + 2 * height, 2 * height);
+      c.clip();
+      copies.put(c, marks);
+      c.restore();
+    }
+    if (glow > 0) for (const { u, w, tall, one, tone } of lit) {
+      const shine = tone();
+      if (!shine) continue;
+      pool(c, u, y, w * 0.9, tall * 0.2, one < 0.6 ? k.lampLight : k.slot, 0.6 * glow);
+      if (row.far < 0.7) shines.push({ x: u, w: w * 0.8, h: tall, tone: shine });
     }
     if (n === rows.length - 1) return;
     // Air between one rank and the next, and the light of the streets standing in it, in patches.
@@ -657,38 +700,77 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
       }
     }
   });
-  // The shore: low fronts and dark clumps of trees along the street, so no tower stands bare on the line.
+  copies.done();
+  // The waterfront: low houses under wide slabs, a garden on each roof, and trees between them, so no tower stands bare
+  // on the line. The street is one painting, each of its tones laid once.
   const rnd = mulberry32(seed + 977),
     spark = mulberry32(seed + 1201),
-    leaf = mixs(mixs(k.plant, k.towerSide, glow > 0 ? 0.56 : 0.34), k.towerHaze, glow > 0 ? 0.12 : 0.3);
+    night = glow > 0,
+    green = mixs(mixs(k.plant, k.towerSide, night ? 0.5 : 0.34), k.towerHaze, night ? 0.08 : 0.3),
+    glass = { warm: new Path2D(), cool: new Path2D(), hot: new Path2D(), dark: new Path2D() },
+    walls = new Path2D(), slabs = new Path2D(), coves = new Path2D(), bars = new Path2D(), leaves = new Path2D(), tips = new Path2D(), dots = new Path2D();
+  const bush = (u: number, v: number, s: number) => {
+    leaves.moveTo(u + s, v);
+    leaves.arc(u, v, s, 0, Math.PI * 2);
+    const t = s * (0.4 + 0.24 * rnd());
+    tips.moveTo(u + s * 0.2 + t, v - s * 0.42);
+    tips.arc(u + s * 0.2, v - s * 0.42, t, 0, Math.PI * 2);
+  };
   for (let u = from; u < to; ) {
-    const wide = height * (0.04 + 0.1 * rnd()),
-      tall = height * (0.012 + 0.016 * rnd());
-    if (rnd() < 0.36) {
-      if (glow > 0) pool(c, u + wide / 2, y - tall * 0.5, wide * 1.2, tall * 4, lamps, 0.7 * glow);
-      c.fillStyle = mixs(k.tower, k.towerEdge, 0.3);
-      c.fillRect(u, y - tall * 1.3, wide, tall * 1.3);
-      c.fillStyle = glow > 0 ? k.windowWarm : mixs(k.skyMid, k.paper, 0.46);
-      for (let v = u + 1; v < u + wide - 3; v += 5 + 5 * rnd()) c.fillRect(v, y - tall * 0.86, 3.2 + 1.4 * rnd(), tall * 0.46);
-      u += wide * (1.05 + 0.5 * rnd());
+    const open = rise(u);
+    if (rnd() < 0.62) {
+      const wide = height * (0.08 + 0.17 * rnd()) * lerp(0.7, 1, open), dy = height * lerp(0.019, 0.034, open) * (0.86 + 0.3 * rnd());
+      let a = u, b = u + wide;
+      if (night) pool(c, u + wide / 2, y - dy, wide * 0.9, dy * 3.6, lamps, 0.6 * glow);
+      for (let i = 0, n = 1 + Math.floor(lerp(1.4, 3.7, open) * rnd()); i < n; i++) {
+        const foot = y - i * dy, top = foot - dy, warm = spark() < 0.74;
+        walls.rect(a, top, b - a, dy);
+        for (let v = a + dy * 0.2; v < b - dy * 0.5; ) {
+          const pane = Math.min(dy * (0.5 + 1.1 * rnd()), b - dy * 0.2 - v), is = spark();
+          (is < 0.16 ? glass.dark : is < 0.36 ? glass.hot : warm ? glass.warm : glass.cool).rect(v, top + dy * 0.2, pane, dy * 0.8);
+          v += pane + dy * (0.08 + 0.1 * rnd());
+          bars.rect(v - dy * 0.1, top + dy * 0.2, dy * 0.07, dy * 0.8);
+        }
+        slabs.rect(a - dy * 0.3, top - dy * 0.1, b - a + dy * 0.6, dy * 0.26);
+        coves.rect(a, top + dy * 0.16, b - a, dy * 0.11);
+        // Each floor stands back from the one below, more on one side.
+        const in0 = (b - a) * 0.24 * rnd(), in1 = (b - a) * 0.24 * rnd();
+        if (i === n - 1 || rnd() < 0.6) {
+          const at = i === n - 1 ? a + in0 * 0.5 : b - in1, end = i === n - 1 ? b - in1 * 0.5 : b;
+          if (end > at) leaves.rect(at, top - dy * 0.36, end - at, dy * 0.3);
+          for (let v = at; v < end; ) { const s = dy * (0.2 + 0.46 * rnd() ** 2.2); bush(v, top - dy * 0.22 - s * 0.5, s); v += s * (0.7 + 0.9 * rnd()); }
+        }
+        a += in0; b -= in1;
+      }
+      u += wide * (1.04 + 0.3 * rnd());
     } else {
       // Tree tops of every size under one low arch.
-      const p = new Path2D();
-      for (let v = 0; v < wide; v += tall * (0.3 + 0.7 * rnd())) {
-        const s = tall * (0.36 + 0.7 * rnd()),
-          up = tall * (0.5 + 1.5 * Math.sin((v / wide) * Math.PI) * (0.6 + 0.4 * rnd()));
-        p.moveTo(u + v + s, y - up);
-        p.arc(u + v, y - up, s, 0, Math.PI * 2);
-        p.rect(u + v - s * 0.7, y - up, s * 1.4, up);
+      const wide = height * (0.04 + 0.1 * rnd()), tall = height * (0.014 + 0.018 * rnd());
+      for (let v = 0; v < wide; v += tall * (0.3 + 0.6 * rnd())) {
+        const s = tall * (0.34 + 0.6 * rnd()), up = tall * (0.5 + 1.5 * Math.sin((v / wide) * Math.PI) * (0.6 + 0.4 * rnd()));
+        bush(u + v, y - up, s);
+        leaves.rect(u + v - s * 0.7, y - up, s * 1.4, up);
       }
-      c.fillStyle = leaf;
-      c.fill(p);
-      for (let i = 0; i < (glow > 0 ? 3 : 0); i++) {
-        c.fillStyle = css(lamps, 0.6 + 0.4 * spark());
-        c.fillRect(u + wide * spark(), y - tall * (0.2 + 0.9 * spark()), 1.7, 1.7);
-      }
-      u += wide * (0.9 + 0.7 * rnd());
+      for (let i = 0; i < 3; i++) dots.rect(u + wide * spark(), y - tall * (0.2 + 0.9 * spark()), 1.8, 1.8);
+      u += wide * (0.8 + 0.5 * rnd());
     }
+  }
+  const sky = mixs(k.skyMid, k.paper, 0.46);
+  for (const [p, tone] of [
+    [walls, mixs(k.tower, k.towerSide, 0.4)],
+    [glass.dark, mixs(k.towerSide, k.towerEdge, 0.3)],
+    [glass.warm, night ? k.windowWarm : sky],
+    [glass.cool, night ? mixs(k.slot, k.tower, 0.24) : mixs(sky, k.tower, 0.2)],
+    [glass.hot, night ? mixs(k.lampLight, k.paper, 0.4) : k.paper],
+    [bars, mixs(k.towerSide, k.tower, 0.3)],
+    [slabs, mixs(mixs(k.tower, k.towerEdge, 0.62), k.paper, night ? 0.24 : 0.5)],
+    [coves, night ? k.lampLight : mixs(k.tower, k.towerEdge, 0.4)],
+    [leaves, green],
+    [tips, mixs(green, night ? k.plantLit : k.skyLow, 0.3)],
+    ...(night ? [[dots, k.lampLight] as const] : []),
+  ] as const) {
+    c.fillStyle = tone;
+    c.fill(p);
   }
   return shines;
 }

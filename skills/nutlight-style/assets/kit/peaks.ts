@@ -88,6 +88,24 @@ function mountain(c: C2, rnd: Rnd, x: number, y: number, ground: number, s: numb
     c.fillStyle = lgrad(c, ...at(a, -s), ...at(tip, -s), [[0, css(dark ? T.deep : T.rim ?? T.lit, dark ? k : k * 0.72)], [0.5, css(dark ? T.deep : T.rim ?? T.lit, 0.5 * k)], [1, css(dark ? T.deep : T.lit, 0)]]);
     c.fill(polyPath([at([a[0], a[1] - 4], -s), at([b[0] - w * 0.1, b[1] - 4], -s), at([lerp(b[0], tip[0], 0.34) - w * 0.2, lerp(b[1], tip[1], 0.34)], -s), at([lerp(b[0], tip[0], 0.7), lerp(b[1], tip[1], 0.7)], -s), at(tip, -s), at([lerp(a[0], tip[0], 0.56) - w * 0.06, lerp(a[1], tip[1], 0.56)], -s), at([lerp(a[0], tip[0], 0.24) + w * 0.05, lerp(a[1], tip[1], 0.24)], -s)]));
   }
+  // Fine flutes down from the whole crest, a few long among many short: what tells rock from a paper cut-out. Each tone
+  // goes down as one shape.
+  const flutes = [new Path2D(), new Path2D(), new Path2D()];
+  for (const [F, side] of [[near, s], [away, -s]] as const) {
+    let i = 1;
+    const last = F.pts[F.pts.length - 1]![0];
+    for (let u = H * 0.02 * rnd(); u < last * 0.86; u += H * (0.018 + 0.05 * rnd() ** 1.6)) {
+      while (i < F.pts.length - 1 && F.pts[i]![0] < u) i++;
+      const [x0, y0] = F.pts[i - 1]!, [x1, y1] = F.pts[i]!, v = lerp(y0, y1, clamp((u - x0) / Math.max(1e-6, x1 - x0))), room = H - v;
+      const l = room * (0.07 + 0.36 * rnd() ** 2.4), t = H * (0.006 + 0.012 * rnd()) + l * 0.03, lean = l * (side === s ? 0.44 + 0.3 * rnd() : 0.16 + 0.26 * rnd());
+      const p = flutes[side === s ? (rnd() < 0.5 ? 0 : 1) : rnd() < 0.6 ? 1 : 2]!;
+      p.moveTo(...at([u, v - 3], side)); p.lineTo(...at([u + t, v - 3 + t * 0.4], side)); p.lineTo(...at([u + t * 0.8 + lean * 0.46, v + l * 0.5], side)); p.lineTo(...at([u + lean, v + l], side)); p.lineTo(...at([u + lean * 0.34, v + l * 0.46], side)); p.closePath();
+    }
+  }
+  ([[T.rim ?? T.lit, 0.62], [T.deep, 0.42], [T.lit, 0.26]] as const).forEach(([tone, k], i) => {
+    c.fillStyle = lgrad(c, 0, y, 0, ground, [[0, css(tone, k)], [0.5, css(tone, k * 0.6)], [0.92, css(tone, 0)]]);
+    c.fill(flutes[i]!);
+  });
   // The shaded slope has a fold or two, hardly there.
   for (let i = 0; i < 3; i++) {
     const u = H * broad * (0.3 + 0.34 * i + 0.2 * rnd()), v = H * (0.34 + 0.14 * i + 0.1 * rnd()), l = H * (0.2 + 0.2 * rnd());
@@ -177,7 +195,7 @@ export interface RangeOptions {
  */
 export function paintRange(c: C2, w: number, h: number, R: Rig, o: RangeOptions = {}) {
   if (!(w > 0 && h > 0)) return;
-  const k = R.c, rnd = mulberry32(o.seed ?? 11), at = (o.sun ?? 0.8) * w, gap = o.gap ?? h / 3, base = o.base ?? k.hill, lit = o.lit ?? mixs(k.hillLit, k.skyMid, 0.7);
+  const k = R.c, rnd = mulberry32(o.seed ?? 11), at = (o.sun ?? 0.8) * w, gap = o.gap ?? h / 3, base = o.base ?? k.hill, lit = o.lit ?? mixs(k.hillLit, k.haze, 0.6);
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
   if (o.bare) {
     // Three ranks, the far ones lower and closer to the ground's own tone.

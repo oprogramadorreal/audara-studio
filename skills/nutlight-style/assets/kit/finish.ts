@@ -60,10 +60,12 @@ export function halo(c: C2, x: number, y: number, w: number, h: number, r: numbe
     }
     return [u, css(tone, k)];
   });
-  const g = (glowSheet ??= Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 }).getContext('2d', { willReadFrequently: true })!);
   // Its corners are quarters of a disc and its sides are bands, cut on whole pixels so they meet without a seam.
   const cut = (long: number) => { const q = Math.min(24 / r, 1000 / (long + 2 * r)), edge = Math.max(2, Math.round(r * q)); return [edge, Math.max(1, Math.round(long * q))] as const; };
   const [ex, mx] = cut(w), [ey, my] = cut(h), W = 2 * ex + mx, H = 2 * ey + my;
+  // Setting a sheet down copies all of it, so a small lamp has a small one.
+  const wide = W > 126 ? 1024 : 128, high = H > 126 ? 1024 : 128;
+  const g = (glowSheets[(wide >> 10) + 2 * (high >> 10)] ??= Object.assign(document.createElement('canvas'), { width: wide, height: high }).getContext('2d', { willReadFrequently: true })!);
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, W + 2, H + 2);
   g.fillStyle = stops[0]![1];
@@ -77,7 +79,7 @@ export function halo(c: C2, x: number, y: number, w: number, h: number, r: numbe
   g.setTransform(0, ey, mx, 0, ex, ey + my); g.fillRect(0, 0, 1, 1);
   c.drawImage(g.canvas, 0, 0, W, H, x - r, y - r, w + 2 * r, h + 2 * r);
 }
-let glowSheet: C2 | undefined;
+const glowSheets: (C2 | undefined)[] = [];
 
 /** A strip light sunk into a surface, in the surface's own perspective. */
 export function strip(c: C2, x: number, y: number, w: number, h: number, color: string, shine: string, a = 1) {

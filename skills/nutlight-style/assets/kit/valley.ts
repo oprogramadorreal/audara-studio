@@ -1,6 +1,6 @@
 // A broad landscape or the view through a window. Sky, headlands,
 // reflected light and the rim on the leaves all share the same sun.
-import { clamp, lerp, mulberry32 } from '../engine/util';
+import { clamp, lerp, mulberry32, smoothstep } from '../engine/util';
 import type { Rig } from './light';
 import { bake, bakeTiles, layered, pack, type Art, type Illustration, type Layered, type Pt } from './art';
 import type { Stage } from './stage';
@@ -10,7 +10,7 @@ import { pool, type C2 } from './finish';
 import { bakeAt, ell, lgrad, rgrad, paintDaisy, paintLeaf, paintMeadow, paintWildflowers } from './props';
 import { densityOf } from './stamps';
 import { breeze, type Wind } from './stir';
-import { Grove, island, paintBank, paintBoulder, paintCloud, paintCrown, paintLake, paintRidge, sunColor } from './nature';
+import { Grove, island, lakeTone, paintBank, paintBoulder, paintCloud, paintCrown, paintLake, paintRidge, sunColor } from './nature';
 import { paintRange } from './peaks';
 
 export interface ValleyOptions {
@@ -90,15 +90,16 @@ const around = (x: number, half: number, w: number, draw: (x: number) => void) =
   const at = ((x % w) + w) % w;
   for (const dx of [-w, 0, w]) if (at + dx + half > 0 && at + dx - half < w) draw(at + dx);
 };
-// The big clouds, near us. They pass in front of the high ones. One great heap stands on the open side of the sun, the
-// others are a half or a third of it, at heights of their own: clouds of one size in a row are wallpaper. They are laid
-// out once round the sheet, from beside the sun to short of it again.
+// The big clouds, near us. They pass in front of the high ones. Great heaps stand up from behind the peaks, and between
+// them others a half or a third of their size hang higher in the open sky: clouds of one size in a row are wallpaper.
+// They come lower toward the sun, as the mountains do. They are laid out once round the sheet, from beside the sun to
+// its other side.
 const paintValleyClouds: Layer = (c, w, _h, R, { x, y, d, r, m }, seed) => {
-  const k = R.c, rnd = mulberry32(seed), dir = d > 0.5 ? -1 : 1;
-  for (let i = 0, run = r * 1.7 + m * 0.5; i < 60; i++) {
-    const size = i % 3 ? 0.4 + 0.26 * rnd() : 0.94 + 0.2 * rnd(), wide = m * size * (2.3 + 0.7 * rnd()), high = m * size * (0.5 + 0.12 * rnd());
-    const base = y - m * (0.46 + 0.42 * rnd() * (1.2 - size) + (size < 0.7 ? 0.24 : 0)), alpha = 0.94 - 0.2 * rnd(), space = wide * (0.72 + 0.3 * rnd()) + m * 0.5 * rnd();
-    if (i && run + wide > w - r * 2) break;
+  const k = R.c, rnd = mulberry32(seed), dir = d > 0.5 ? -1 : 1, end = w - r * 1.5;
+  for (let i = 0, run = r * 1.5; i < 80 && end - run > m * 0.5; i++) {
+    const big = i % 3 === 1, size = big ? 1.04 + 0.3 * rnd() : 0.42 + 0.34 * rnd(), wide = Math.min(end - run, m * size * (2.3 + 0.7 * rnd())), high = Math.min(wide * 0.3, m * size * (0.5 + 0.13 * rnd()));
+    const off = smoothstep(0.4, 3, Math.min(run + wide / 2, w - run - wide / 2) / m);
+    const base = y - m * (big ? lerp(0.42, 0.6, off) + 0.14 * rnd() : lerp(0.44, 0.82, off) + 0.34 * rnd()), alpha = 0.96 - 0.16 * rnd(), space = wide * (0.5 + 0.24 * rnd()) + m * 0.26 * rnd();
     around(x + dir * (run + wide / 2), wide / 2, w, (at) => {
       const warm = clamp(1 - Math.abs(at - x) / (r * 9));
       c.save();
@@ -118,11 +119,11 @@ const paintValleyClouds: Layer = (c, w, _h, R, { x, y, d, r, m }, seed) => {
 };
 // Thin level clouds, high up: a few long ones, in groups, brightest toward the sun.
 const paintValleyHigh: Layer = (c, w, _h, R, { x, y, r, m }, seed) => {
-  const k = R.c, rnd = mulberry32(seed + 501), n = clamp(Math.round((w / m) * 3), 8, 48);
+  const k = R.c, rnd = mulberry32(seed + 501), n = clamp(Math.round((w / m) * 3.4), 8, 56);
   for (let i = 0; i < n; i++) {
     const px = w * ((i + rnd()) / n), py = y - m * (0.4 + 1.02 * rnd());
     for (let j = 0; j < 1 + Math.floor(2.6 * rnd()); j++) {
-      const l = m * (0.24 + 1.05 * rnd() ** 2), sx = px + m * 0.6 * (rnd() - 0.5), sy = py + m * 0.07 * (rnd() - 0.5), alpha = 0.34 + 0.5 * rnd(), high = m * (0.012 + 0.026 * rnd());
+      const l = m * (0.26 + 1.5 * rnd() ** 2.2), sx = px + m * 0.6 * (rnd() - 0.5), sy = py + m * 0.07 * (rnd() - 0.5), alpha = 0.42 + 0.5 * rnd(), high = m * (0.014 + 0.036 * rnd());
       around(sx, l / 2, w, (at) => {
         const warm = clamp(1 - Math.abs(at - x) / (r * 9));
         c.save();
@@ -161,7 +162,7 @@ const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed
     }
     c.save();
     c.translate(0, y - high);
-    paintRidge(c, w, high, R, { sun: d, seed: seed + 10 * i + 20, knots, base: vivid(mixs(k.leafMid, k.hill, i ? 0.1 : 0.38), 1.12), lit: mixs(k.hillLit, k.skyMid, 0.5), forest: m * (i ? 0.05 : 0.036) });
+    paintRidge(c, w, high, R, { sun: d, seed: seed + 10 * i + 20, knots, base: vivid(mixs(k.leafMid, k.hill, i ? 0.1 : 0.38), 1.12), lit: mixs(k.hillLit, k.haze, 0.5), forest: m * (i ? 0.05 : 0.036) });
     c.restore();
   }
   pool(c, x, y, r * 5.17, r * 0.98, sun ? k.sunGlow : k.haze, sun ? 0.28 : 0.2);
@@ -205,8 +206,9 @@ const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed
     island(c, width, height, R, {
       seed: seed + 31 + i,
       base: vivid(mixs(mixs(k.leafTeal, k.leafMid, 0.3 + 0.5 * far), k.hill, far * 0.3), 1.12),
-      lit: mixs(mixs(k.leafWarm, k.sunGlow, 0.6), mixs(k.hillLit, k.skyMid, 0.5), 0.1 + far * 0.8),
+      lit: mixs(mixs(k.leafWarm, k.sunGlow, 0.6), mixs(k.hillLit, k.haze, 0.5), 0.1 + far * 0.8),
       reflection: 0.69 + 0.29 * t,
+      water: lakeTone(R, 0.1 + 0.62 * t ** 1.377),
       light: [-side, -0.2],
       crest: side < 0 ? 1 : -1,
     }, grove);

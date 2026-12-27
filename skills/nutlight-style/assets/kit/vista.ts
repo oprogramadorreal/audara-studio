@@ -59,10 +59,11 @@ export class Horizon {
       { w: 1420, h: 118, side: 1, of: [[0.82, 1], [0.9, 0.56], [0.67, 0.62], [0.55, 0.3], [0.3, 0.86], [0.2, 0.5], [0.05, 0.6]] },
       { w: 1330, h: 158, side: -1, of: [[0.5, 1], [0.38, 0.74], [0.27, 0.5], [0.15, 0.28], [0.64, 0.7], [0.78, 0.9], [0.92, 0.6]] },
     ] as const;
-    heaps.forEach(({ w, h, side, of }, i) => {
+    heaps.forEach(({ w, h: low, side, of }, i) => {
+      const h = low * (day ? 1 : 1.46);
       // The nearer group takes the last light all over, the other the sky's, and both turn rose at the foot.
-      const lit = day ? mixs(k.cloudLit, k.lampLight, 0.3) : i ? mixs(k.cloudLit, k.paper, 0.12) : mixs(k.cloud, k.skyMid, 0.16),
-        base = day ? mixs(mixs(k.cloud, k.cloudLit, 0.3), k.skyMid, 0.24) : mixs(k.cloud, k.cloudLit, i ? 0.52 : 0.16);
+      const lit = day ? mixs(k.cloudLit, k.lampLight, 0.3) : i ? mixs(k.cloudLit, k.paper, 0.14) : mixs(k.cloud, k.cloudLit, 0.42),
+        base = day ? mixs(mixs(k.cloud, k.cloudLit, 0.3), k.skyMid, 0.24) : mixs(k.cloud, k.cloudLit, i ? 0.5 : 0.2);
       this.clouds.push(
         bakeAt(
           w,
@@ -171,17 +172,20 @@ export function paintQuay(c: C2, R: Rig, w: number, h: number, seed = 2, garden 
     firMark(firs, rnd, (rnd() - 0.5) * w * 0.74, -0.1 * h, h * (0.9 + 0.75 * rnd()), h * (0.3 + 0.16 * rnd()));
   c.fillStyle = mixs(planting(R, 0).base, k.leafNear, 0.3);
   c.fill(firs);
-  for (const near of [false, true]) {
-    for (const u of planted(rnd, r * 0.9, h * (near ? 0.42 : 0.56))) {
+  // A tree stays a tree: a deeper bank has more ranks of them, hardly larger ones.
+  const tree = h > 36 ? 36 + (h - 36) * 0.3 : h, ranks = h > 60 ? [0.38, 0.2, 0] : h > 46 ? [0.26, 0] : [0.16, 0];
+  for (const back of ranks) {
+    const near = !back;
+    for (const u of planted(rnd, r * (0.9 - 0.24 * back), tree * (near ? 0.4 : 0.52))) {
       const v = Math.sqrt(Math.max(0, 1 - (u / r) ** 2)),
-        size = h * v * (near ? 0.2 + 0.2 * rnd() : 0.34 + 0.3 * rnd());
-      garden.crown(u, near ? v * d * 0.5 : -0.16 * h * v, size, rnd() * 997, planting(R, Math.round(3 * (near ? rnd() ** 1.4 : 0.5 * rnd())) / 3));
+        size = tree * Math.min(1, v * 1.1) * (near ? 0.2 + 0.2 * rnd() : 0.3 + 0.3 * rnd());
+      garden.crown(u, near ? v * d * 0.5 : -back * h * v, size, rnd() * 997, planting(R, Math.round(2 * (near ? rnd() ** 1.3 : 0.5 * rnd())) / 2));
     }
     garden.set(c);
     // The lamps stand between the two ranks, so they light the back one and draw the front one's edge.
-    for (let i = 0; i < (day || near ? 0 : w / 60); i++) {
+    for (let i = 0; i < (near ? 0 : w / 60); i++) {
       const u = (rnd() - 0.5) * w * 0.8;
-      pool(c, u, -0.08 * h, h * 0.4, h * 0.34, k.windowWarm, 0.5);
+      if (!day) pool(c, u, -0.5 * back * h, tree * 0.44, tree * 0.36, k.windowWarm, 0.5);
     }
   }
   c.restore();
@@ -247,14 +251,15 @@ export function paintTerrace(
     ink = mixs(k.towerSide, k.tower, 0.4);
   const garden = (y: number, a: number, ry: number, j: number) => {
     const rng = mulberry32(seed + 27 * j),
-      p = Math.min(0.3 * dy, 0.24 * a);
+      room = Math.min(0.3 * dy, 0.24 * a),
+      p = room > 24 ? 24 + (room - 24) * 0.3 : room;
     if (p < 3) return;
     // From the back rim to the front, so the near leaves overlap the far ones.
     for (const front of [false, true])
       for (const x of planted(rng, a * 0.98, p * (front ? 0.8 : 1))) {
         const d = ry * Math.sqrt(Math.max(0, 1 - (x / (a * 1.02)) ** 2)),
           size = p * (front ? 0.34 + 0.4 * rng() : 0.5 + 0.62 * rng());
-        beds.crown(x, y + (front ? d * 0.94 : -d * 0.2), size, rng() * 997, planting(R, Math.round(3 * (front ? rng() : 0.4 * rng())) / 3));
+        beds.crown(x, y + (front ? d * 0.94 : -d * 0.2), size, rng() * 997, planting(R, Math.round(2 * (front ? rng() : 0.6 * rng())) / 2));
       }
     beds.set(c);
     if (day) return;
@@ -409,7 +414,7 @@ export function paintTerrace(
       // The lamps under it light its lower half from below.
       c.save();
       c.clip(lip);
-      for (const wide of [1.5, 1, 0.55]) rim(y + thick, Math.max(3.1, thick * wide), css(warm ? mixs(k.skyLow, k.windowWarm, 0.4) : k.slot, 0.2));
+      for (const wide of thick > 6 ? [1.5, 1, 0.55] : [1.1]) rim(y + thick, Math.max(3.1, thick * wide), css(warm ? mixs(k.skyLow, k.windowWarm, 0.4) : k.slot, thick > 6 ? 0.2 : 0.4));
       c.restore();
     }
     rim(y, Math.max(0.7, thick * 0.05), css(mixs(pale, k.paper, 0.5), 0.8));
@@ -815,18 +820,18 @@ export class Vista {
         });
         c.restore();
         for (let i = 0; i < 2; i++) {
-          const high = i ? 74 : 112, hills: Pt[] = [];
-          for (let u = 0, n = 0; ; n++) {
-            // Lower where the view opens.
-            const open = clamp(Math.abs(u - v) / 0.16);
-            hills.push([u, 1 - (0.3 + 0.66 * open) * (n % 2 ? 0.42 + 0.2 * rnd() : 0.8 + 0.2 * rnd())]);
-            if (u === 1) break;
-            u = Math.min(1, u + 0.03 + 0.045 * rnd());
+          // They stand only in the opening, and run out at both ends behind the first towers.
+          const high = i ? 74 : 112, wide = i ? 1180 : 1500, hills: Pt[] = [[0, 1]];
+          for (let u = 0.05, n = 0; u < 0.97; n++) {
+            const out = clamp(Math.min(u, 1 - u) / 0.2), open = clamp(Math.abs(u - 0.5) / 0.3);
+            hills.push([u, 1 - out * (0.34 + 0.62 * open) * (n % 2 ? 0.42 + 0.2 * rnd() : 0.8 + 0.2 * rnd())]);
+            u += (0.03 + 0.045 * rnd()) * (2880 / wide);
           }
+          hills.push([1, 1]);
           c.save();
-          c.translate(-480, y - high + 4);
+          c.translate(x - wide * 0.5, y - high + 4);
           const body = day ? mixs(rock, k.leafMid, 0.1 + 0.14 * i) : mixs(rock, k.hill, 0.12 + 0.24 * i);
-          paintRidge(c, 2880, high, R, { seed: seed + 11 * i + 3, knots: hills, base: body, lit: mixs(body, glow, 0.3), sun: 0.9, forest: 5 + 4 * i });
+          paintRidge(c, wide, high, R, { seed: seed + 11 * i + 3, knots: hills, base: body, lit: mixs(body, glow, 0.3), sun: 0.9, forest: i ? 10 : 0 });
           c.restore();
         }
       },
@@ -987,7 +992,7 @@ export class Vista {
             }
             for (const { tone, at } of bars) at.forEach((p, j) => { c.fillStyle = css(tone, 0.068 * (j + 0.5) * shine); c.fill(p); });
             // By night the far gardens sink into the blue, and only the near ones keep their green.
-            const sink = day ? 0 : 0.62 - 0.12 * i,
+            const sink = day ? 0 : i < 2 ? 0.52 : 0.26,
               grove = { ...R, c: { ...k, plant: mixs(k.plant, k.towerSide, sink * 0.7), plantLit: mixs(k.plantLit, k.leafTealLit, sink), leafTealLit: mixs(k.leafTealLit, k.tower, sink * 0.6) } };
             const height = 39 + 14 * i;
             const d = quayInset(w, height);
@@ -996,22 +1001,21 @@ export class Vista {
               w + 34,
               151 + 76 * i,
               (c) => {
-                // One house to a garden, a second one on the wide near quays. Low and broad, or a stack of floors.
-                const count = i > 2 && rnd() < 0.6 ? 2 : 1,
-                  low = (i + (side > 0 ? 1 : 0)) % 2 === 0;
-                for (let j = 0; j < count; j++) {
-                  const slot = (w * 0.93) / count,
-                    anchor = (j + 0.5 - count / 2) * slot,
-                    slide = rnd() - 0.5,
-                    radius = low ? 52 + rnd() * (16 + 14 * i) : 27 + rnd() * (16 + 9 * i);
-                  const r = Math.min(radius, slot * 0.378);
-                  const tx = side * (anchor + slide * (slot - r * 2.61));
-                  const h = height + (low ? 14 + 16 * rnd() : 44 + rnd() * (10 + 40 * i)); // clear of its own trees
+                // A small district to a garden: a tall house of round floors, a broad low one beside it, and a third on the
+                // wide near quays. Which of them stands in front changes from one to the next.
+                const lead = rnd() < 0.5 ? -1 : 1, tall = 27 + 7 * i + 7 * rnd(), clear = height * (i > 1 ? 0.62 : 0.8);
+                const homes = [
+                  { at: lead * -0.16 - 0.1 * (rnd() - 0.5), r: tall, h: clear + 46 + 15 * i + 22 * rnd(), n: i > 1 ? 4 : 3, back: 5 },
+                  { at: lead * 0.12 + 0.06 * (rnd() - 0.5), r: tall * (1.45 + 0.3 * rnd()), h: clear + 15 + 5 * i + 9 * rnd(), n: 2, back: 0 },
+                  ...(i ? [{ at: lead * -0.33 + 0.05 * (rnd() - 0.5), r: tall * (1.05 + 0.3 * rnd()), h: clear + 6 + 8 * rnd(), n: i > 1 ? 2 : 1, back: 2 }] : []),
+                  ...(i > 2 ? [{ at: lead * 0.31, r: tall * 0.86, h: clear + 40 + 18 * rnd(), n: 3, back: 4 }] : []),
+                ];
+                homes.sort((a, b) => b.back - a.back).forEach(({ at, r, h, n, back }, j) => {
                   c.save();
-                  c.translate(tx, -14);
-                  paintTerrace(c, grove, r, h, { floors: Math.ceil(h / (28 + r * 0.49)), seed: seed + side * i * 11 + j, garden });
+                  c.translate(at * w, -13 - back);
+                  paintTerrace(c, grove, r, h, { floors: n, seed: seed + side * i * 11 + 5 * j, garden });
                   c.restore();
-                }
+                });
                 paintQuay(c, grove, w, height, seed + side * 14 + i, garden);
               },
               { seed: seed + 11 * i + side, alpha: 0.689, stretch: 0.79, ripple: 1.86, inset: d }
