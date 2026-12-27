@@ -4665,6 +4665,48 @@ try {
   assert.equal(round.ends, 0, 'a front view turned into profile is not the side view');
   assert.ok(round.through[1] < 60, 'something shows through on the way into profile: ' + round.through);
   assert.ok(round.guide[1] < 2.5, 'the guides lose the legs on the way into profile: ' + round.guide);
+  // Behind what has to read a gallery's wall keeps to the blue: no lit room there, and nobody passing.
+  const wall = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { W, H, makeRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), R = N.rig('hub');
+    renderer.autoClear = false;
+    const st = new N.Stage({ renderer, params: {}, W, H, id: 'wall' }, R), out = makeRT(W, H, { pxScale: .25 });
+    const w = 122, h = 95, px = new Uint16Array(4 * w * h), seen = { kept: [0, 0], any: [0, 0] };
+    try {
+      for (const [wall, seed] of [['racks', 1], ['racks', 6], ['offices', 4], ['offices', 8]]) {
+        for (const name of ['kept', 'any']) {
+          const g = new N.Gallery(R, { wall, seed, pitch: 470, cx: 968, folk: 4, clear: name === 'kept' ? [[760, 1250]] : [] });
+          const look = (t) => {
+            st.cam = N.cam();
+            st.begin(out);
+            g.draw(st, t, { depth: 1 });
+            st.end();
+            renderer.readRenderTargetPixels(out, 190, out.height - 140, w, h, px);
+            return Float32Array.from(px, T.DataUtils.fromHalfFloat);
+          };
+          const count = (test) => Array.from({ length: w * h }, (_, i) => 4 * i).filter(test).length;
+          const first = look(0), warm = count((i) => first[i] > .12 && first[i] > 1.1 * first[i + 2]) / (w * h);
+          let passing = 0;
+          for (let t = 1; t < 40; t += 1.5) {
+            const now = look(t);
+            passing = Math.max(passing, count((i) => Math.abs(now[i] - first[i]) > .06));
+          }
+          seen[name] = [Math.max(seen[name][0], warm), Math.max(seen[name][1], passing)];
+        }
+      }
+      return seen;
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log({ wall });
+  assert.ok(wall.any[0] > .4 && wall.any[1] > 300, 'nothing to keep out of a stretch of wall: ' + wall.any);
+  assert.ok(wall.kept[0] < .12, 'a lit room stands where a wall was to stay clear: ' + wall.kept);
+  assert.ok(wall.kept[1] < 90, 'someone passes where a wall was to stay clear: ' + wall.kept);
   // A single sample can tip a palette vote and recolour a whole layer.
   // Draw at the same grid size in a preview and an export context.
   const grid = () =>

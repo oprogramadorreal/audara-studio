@@ -404,7 +404,7 @@ function bubbles(st: N.DepthStage) {
 }
 export function reef(st: N.DepthStage) {
   const rise = bubbles(st);
-  const b = N.bake(3480, 1176, far, { anchor: [0.5, 0.697], res: 0.62 });
+  const b = N.bake(3480, 1176, far, { anchor: [0.5, 0.697], res: 0.585 });
   st.place(b, 39, [0, 0, -16.3], { backdrop: true, facing: 'fixed' });
   // The light comes down in sheets of its own, at several depths: they brighten and drift with the swell overhead.
   const shafts = [67, 71].map((seed) =>

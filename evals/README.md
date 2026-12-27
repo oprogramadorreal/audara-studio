@@ -679,7 +679,10 @@ A look moves the head with the eyes, a gesture starts in the hips at an even pac
 a hand that holds something or a head the pose has set. A second hand on its way, a second look or a blend
 between two poses may not throw the head or an elbow, at steps far finer than a frame. One hand goes from any act
 to any other (pressing, pointing, waving, holding, lifting, a palm on a desk, a finger on a wall) without falling to
-its rest on the way. `perform` has to give back a
+its rest on the way. Turned past three quarters the front view has to end as the side view, with no joint moving far
+in a small step and every hand still on its mark. `fromSide` brings a pose of the side view round with its joints and its
+face where they were, on a slope too, and `turnTo` leaves the pose before its steps and after them alone.
+`perform` has to give back a
 held pose exactly, trail a start, run past a stop and leave every hand and foot alone. It takes lists and records as
 they are, and says when an act reads something it doesn't set itself. A camera on `hover` stays within a
 few pixels of its frame.
@@ -755,13 +758,16 @@ It compares the same deck with and without the carriages and checks a short flar
 The whole cast turns, waves and blinks in each view while the test watches for a gradient painted
 under a fading `globalAlpha`, which stopped the preview on the first turn of a head.
 One windy instant is drawn over two different pictures, and after two different cameras. It has to
-match exactly, so nothing of the frame before can stay in it. A green plant lies beside a red panel in one atlas, and
+match exactly, so nothing of the frame before can stay in it. The same goes for a nebula painted by the graphics card,
+which also has to stay round its path and leave the renderer as it was. A green plant lies beside a red panel in one atlas, and
 no wind may bring any red in. A layer that ends inside the frame shows the
 sky's colour whatever was there before, and the console names the side and the depth of the gap once.
 A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
 the chest keeps turning in the same direction. The haunch across the body goes behind the belly on the way,
 with no gap between the two at any lean and no frame in which it changes hands. The painted edge is checked against the
-body at fractions of a millionth of a turn from the endpoint. A sweep of discs checks the
+body at fractions of a millionth of a turn from the endpoint. On to profile the whole figure is watched at every step,
+in black fur on a white wall, for anything seen through anything else and for a part that comes or goes at once. His feet
+keep their depth and their footprints as he comes round, on a floor and on a stair. A sweep of discs checks the
 shadow along a tapered limb. The same cast in a single call and split at every point checks
 the light and bent texture across batch boundaries. A rotating glass panel checks for flashes
 at grazing angles. A moving doorpost covers a real change of scene on eight headings.
@@ -770,6 +776,9 @@ The 2D camera test checks backdrop margins against a tilted moving window and th
 cropped painting, including padding, magnification and negative scales.
 It looks for gaps under a wide footing over the crown of an arch and on a broken
 ridgeline at five scales in both directions.
+Behind what has to read, a wall may show no lit room and nobody passing. An ordinary first frame has to find every shader
+already started. A render rehearses before its first frame. The preview shows the picture first, goes through every
+sample all the same, and what it finds comes up at that scene's next frame.
 A custom pass requests hidden costume drawings during a second scene to check who pays for them.
 Two renderers use the same entry name during a replacement. The test reads the old
 drawing during palette extraction and nested offscreen draws in setup. It checks

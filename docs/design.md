@@ -1211,7 +1211,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   since a file with a broken contact in it is worth nothing.
   The rest is paint. A far hillside wore tens of thousands of trees, each painted lobe by lobe. A tree, a flower or a
   tuft of grass is painted a few times and stamped, thousands of marks in one tone go down as one path, and a nebula is
-  worked out on the graphics card. The examples hold more than they did in 0.30.0 and open in about half the time.
+  worked out on the graphics card. The examples hold more than they did in 0.30.0, and most open in half to two thirds
+  of the time.
 - **Painted in the order the references are painted.** Enlarged, they put down a lit silhouette first and then
   the same lobes in the body tone, moved off the light. Light is left only on the sunny side, in two or three
   tones. The kit had painted the body first and lit each lobe on its own. Lobes of one size at even steps read
@@ -1232,15 +1233,20 @@ the user's own library. They wanted it repeatable without a session reading the 
   pink. Each place now starts from the older one's values and hues, compared at the same size, and what is new comes
   on top of them. `vivid` gives a colour more of itself without making it lighter. A blue mixed with an orange loses
   its colour, so a lamp's reach has a clear edge there and doesn't fade across the whole wall.
-- **A place is made of what someone keeps in it.** A wall of equal books and a row of equal windows read as a
-  pattern, however well each is painted. The references fill a room with its owner's things and a view with other
-  people's lives. The kit paints those too: shelves with uneven rows, a globe, an hourglass, a jar of nuts, a ladder
-  and the window's light across the floor (`room.ts`), columns, an inlaid floor and a watchtower of stone
-  (`stone.ts`), birds and petals on the wind (`aloft.ts`), and a bay with lived-in terraces, ferries and searchlights
-  (`vista.ts`). All of them take the setting's light, so a new room is a choice of pieces. The six gestures had acted on
-  an empty backdrop and now each has a room. The rover went back to the compact shape it had in 0.30.0, which the
-  director preferred to a larger one with more machinery, and is drawn with more care instead. Turned down: butterflies,
-  whose outlined wings read as clip art at every size tried.
+- **A place is made of what someone keeps in it.** A wall of equal books and a row of equal windows read as a pattern,
+  however well each is painted. The references fill a room with its owner's things and a view with other people's
+  lives. The kit paints those too: shelves with uneven rows, a globe, an hourglass, a jar of nuts, a ladder and the
+  window's light across the floor (`room.ts`), columns, an inlaid floor and a watchtower of stone (`stone.ts`), birds
+  and petals on the wind (`aloft.ts`), and a bay with lived-in terraces, ferries and searchlights (`vista.ts`). All of
+  them take the setting's light, so a new room is a choice of pieces. A copy beside its original gives the trick away:
+  four clocks one above another, or the same print at both sides of a window. A shelf goes through eight things and a
+  frame through five prints before one comes again, and neighbours start at different ones. Warm light and movement
+  draw the eye wherever they are. An office with its lamp on had stood right behind the gold contacts of the starter's
+  processor, and they were lost in it. A gallery is told which stretches of its wall have something before them that
+  has to read (`clear`), and keeps those blue and empty. The six gestures had acted on an empty backdrop and now each
+  has a room. The rover went back to the compact shape it had in 0.30.0, which the director preferred to a larger one
+  with more machinery, and is drawn with more care instead. Turned down: butterflies, whose outlined wings read as
+  clip art at every size tried.
 - **A load is one thing to ask for.** Holding something in both arms took two marks, a clearance under the chin, a
   lean and the sway of the walk, each solved by the scene. A session new to the kit found four helpers and none that
   did all of it, and its load hung from one paw. `carry` takes the picture of the load and the pose, and finds a hold
