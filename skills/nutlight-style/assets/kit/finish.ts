@@ -552,7 +552,8 @@ export function paintRays(
 
 /** Recessed shelves. Paint each compartment from the centre of its
  * bottom edge, upward (-Y), or leave it closed. The rails, contact
- * edge and falloff from the shelf above go over the contents. */
+ * edge and falloff from the shelf above go over the contents. A
+ * `lamp` colour hangs a slim light under every board instead. */
 export function paintCabinet(
   c: C2,
   R: Rig,
@@ -564,10 +565,11 @@ export function paintCabinet(
     frame?: string;
     back?: string;
     lip?: string;
+    lamp?: string;
     fill?: (c: C2, cell: { row: number; col: number; w: number; h: number; random: () => number }) => void;
   } = {}
 ) {
-  const { rows = 4, cols = 3, frame = R.c.wood, back = R.c.woodDark, lip = R.c.metalLit, seed = 281 } = o;
+  const { rows = 4, cols = 3, frame = R.c.wood, back = R.c.woodDark, lip = o.lamp ?? R.c.metalLit, lamp, seed = 281 } = o;
   if (!(Number.isInteger(rows) && Number.isInteger(cols) && Math.min(rows, cols, w, h) > 0))
     throw Error('Give positive cabinet dimensions and whole rows and columns');
   const unit = Math.min(w / cols, h / rows),
@@ -590,6 +592,16 @@ export function paintCabinet(
       const opening = rr(x0, y0, cw, ch, 0.41 * rail);
       relief(c, R, opening, [x0, y0, cw, ch], back, { inset: true, edge: 0.69 * rail, gloss: 0.12 });
       c.clip(opening);
+      if (lamp) {
+        // The back of the shelf takes the light first.
+        c.fillStyle = lgrad(c, 0, y0, 0, 0, [
+          [0, mixs(back, lamp, 0.62)],
+          [0.3, mixs(back, R.c.warmLight, 0.4)],
+          [0.72, mixs(back, frame, 0.5)],
+          [1, back],
+        ]);
+        c.fillRect(x0, y0, cw, ch);
+      }
       if (o.fill) {
         c.save();
         o.fill(c, { row: j, col: i, w: cw, h: ch, random });
@@ -616,14 +628,32 @@ export function paintCabinet(
           { gloss: 0.56 }
         );
       }
-      c.fillStyle = lgrad(c, 0, y0, 0, 0, [
-        [0, css(dark, 0.79)],
-        [0.23, css(dark, 0.15)],
-        [0.64, css(dark, 0)],
-        [0.934, css(dark, 0.082)],
-        [1, css(dark, 0.65)],
-      ]);
+      c.fillStyle = lamp
+        ? lgrad(c, 0, y0, 0, 0, [
+            [0, css(lamp, 0.62)],
+            [0.12, css(lamp, 0.3)],
+            [0.44, css(R.c.warmLight, 0.1)],
+            [0.7, css(dark, 0)],
+            [1, css(dark, 0.56)],
+          ])
+        : lgrad(c, 0, y0, 0, 0, [
+            [0, css(dark, 0.79)],
+            [0.23, css(dark, 0.15)],
+            [0.64, css(dark, 0)],
+            [0.934, css(dark, 0.082)],
+            [1, css(dark, 0.65)],
+          ]);
       c.fillRect(x0, y0, cw, ch);
+      if (lamp) {
+        c.fillStyle = lgrad(c, x0, 0, -x0, 0, [
+          [0, css(dark, 0.6)],
+          [0.07, css(dark, 0)],
+          [0.93, css(dark, 0)],
+          [1, css(dark, 0.6)],
+        ]);
+        c.fillRect(x0, y0, cw, ch);
+        strip(c, x0 + cw * 0.06, y0 + rail * 0.16, cw * 0.88, rail * 0.2, lamp, R.c.paper);
+      }
       c.restore();
     }
     const t = base + rail * 0.016;

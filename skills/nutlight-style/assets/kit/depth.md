@@ -37,16 +37,16 @@ export default class Library extends Scene {
     const st = this.st
     const tile = N.bake(1024, 1024, c => {
       N.paving(c, R, [0, 0, 1024, 1024], R.c.rack, { cols: 16, rows: 21 })
-      N.pool(c, 529, 354, 124, 475, R.c.sunEdge, .52)
+      N.paintWindowLight(c, R, [413, 258, 200, 440], { drift: -96 })
     })
     const floor = st.place(tile, 20, [0, 0, 0], { facing: 'ground' })
     const arch = N.bake(1440, 600, c => N.paintArchWall(c, R, {
-      x: 0, y: 0, w: 1440, h: 600, ox0: 562, ox1: 878, spring: 354, obottom: 567
+      x: 0, y: 0, w: 1440, h: 600, ox0: 562, ox1: 878, spring: 354, obottom: 567,
+      panes: [3, 2], sun: R.c.warmLight, slots: 0
     }), { anchor: [.5, 1] })
     st.place(arch, 18, [0, 0, -5], { facing: 'fixed' })
     const shelf = N.bake(1080, 700, c => N.paintCabinet(c, R, [0, 0, 1080, 700], {
-      rows: 5, cols: 4, fill(g, { w, h, row, col, random }) {
-        if (random() < .21) return N.paintBooks(g, R, w * .59)
+      rows: 5, cols: 4, lamp: R.c.lampLight, fill(g, { w, h, row, col }) {
         g.translate(-w / 2, 0)
         N.paintBookRow(g, R, w, .93 * h, 10 * row + col)
       }
@@ -57,11 +57,27 @@ export default class Library extends Scene {
       return bookcase
     }))
     const rays = N.bake(820, 534, c =>
-      N.paintRays(c, R, [521, 47], [216, 518], 256, { endWidth: 523, dust: 99, alpha: .44 }))
-    st.place(rays, 7.1, [-.27, 2.08, -3.1], { soft: true, facing: 'fixed' })
+      N.paintRays(c, R, [521, 47], [216, 518], 256, { endWidth: 523, dust: 99, alpha: .4, color: R.c.warmLight }))
+    st.place(rays, 7.1, [-.27, 2.4, -3.1], { soft: true, facing: 'fixed' })
     const plant = N.bakeAt(320, 286, 160, 279, c => N.paintPottedPlant(c, R))
-    for (const at of [[-3.1, 0, -2.9], [4.92, 0, -2.9], this.leaves.at(.5, 0, .5)] as const)
+    for (const at of [[-3.1, 0, -2.9], this.leaves.at(.5, 0, .5)] as const)
       st.footprint(st.place(plant, 2.16, at, { facing: 'fixed' }), 1.14)
+    // The reading corner.
+    const rug = N.bake(640, 640, c => {
+      c.translate(320, 320)
+      N.paintRug(c, R, 270, { colors: [R.c.book2, R.c.rack, R.c.warmLight] })
+    })
+    st.place(rug, 4.4, [4.3, .001, -2.2], { facing: 'ground', order: -18, soft: true })
+    const chair = N.bakeAt(320, 240, 160, 224, c => N.paintReadingChair(c, R))
+    st.footprint(st.place(chair, 2.5, [4.5, 0, -2.5], { facing: 'fixed' }), 2.3)
+    const ladder = N.bakeAt(220, 720, 110, 710, c => N.paintLadder(c, R, 690))
+    st.place(ladder, 1.32, [2.72, 0, -3.95], { facing: 'fixed' }).rotation.z = -.05
+    const lamp = N.bakeAt(420, 560, 210, 330, c => {
+      c.fillStyle = R.c.lampShade
+      c.fillRect(-2, -330, 4, 334)
+      N.paintKeepsake(c, R, 'lamp', 130)
+    })
+    for (const at of [[-4.4, 2.75, -2.6], [4.9, 2.62, -2.1]] as const) st.place(lamp, 2.1, at, { soft: true })
     st.shadows([0, 0, 0], 12, { direction: [.34, .86, -.74] })
     st.mirror(this.card, floor, { opacity: .21, fade: .91 })
   }
@@ -73,7 +89,7 @@ export default class Library extends Scene {
     st.arc(
       { from: [-.5, 1.74, 5.52], at: [-1.59, 1.04, -1] },
       { from: [2.35, 1.14, 5.89], at: [2.11, 1.04, 0], fov: 33 }, k).hover(t)
-    st.air(7, 15)
+    st.air(10, 26)
     const pose = card.walk(reader, this.path, st.eye, t, .29, 5.31, { gait: 'walk' })
     const [x, y] = card.project(st.eye, this.sun)
     const turn = N.smootherstep(3.21, 5.12, t)
@@ -82,6 +98,8 @@ export default class Library extends Scene {
     }, t, 31, 1, [1.28, 4.83])
     card.draw(st, reader, p, { sources: [{ x, y, r: 1230, color: R.c.lampLight, backlight: true, rim: 2.4 }] })
     st.show()
+    const { x: u, y: v } = st.focusAt([-.4, 1.7, -2.6])
+    N.drawMotes(st, R, u, v, 760, 620, t, { screen: true, n: 24 })
     return st.end()
   }
 

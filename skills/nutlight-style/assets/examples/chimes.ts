@@ -167,6 +167,7 @@ export default class Chimes extends Scene {
   });
   actor = this.card.actor({ ...N.CAST.golden, fur: N.FUR.amber, darkTip: 'roll', gear: { vest: true } });
   back!: Drawing;
+  birds = new N.Flock(this.st, sky, { n: 6, seed: 12 });
   pipes: Drawing[] = [];
   down = !!this.ctx.params?.down;
   flight = N.stairs(Array(this.down ? n - 1 : n).fill(this.down ? -26 : 26));
@@ -176,7 +177,7 @@ export default class Chimes extends Scene {
   lights: N.Source[] = [];
   override init() {
     const st = this.st;
-    const art = N.valley(3280, 1690, sky, { sun: 0.139, horizon: 0.454, islands: 16, radius: 69, relief: 246, res: 0.8 });
+    const art = N.valley(3280, 1690, sky, { sun: 0.139, horizon: 0.454, islands: 16, radius: 69, relief: 246, sky: 0.3, res: 0.8 });
     this.back = st.panorama(art, 149, { level: 0.454, yaw: -0.075 });
     const faces = blocks(),
       { pipe, pillar, pulse, spark, flare } = parts(),
@@ -354,6 +355,7 @@ export default class Chimes extends Scene {
     this.lights.length = 0;
     for (const cue of this.play) cue(t, x, y);
     card.draw(st, actor, p, { sources: this.lights });
+    this.birds.draw(t, [-9 + 0.5 * t, 7.4 + 0.06 * t, -30]);
     st.show();
     return st.end();
   }

@@ -68,6 +68,8 @@ export default class Breeze extends Scene {
     st.cam = f.tout ? N.matchCam(m, bridge(t, f.tout)) : drift(t);
     st.begin(out);
     hill.back(st, t);
+    // The gust is seen before it is felt: it carries petals off the slope, behind him.
+    N.drawAdrift(st, sky, t, { petals: true, box: [-120, 420, 2400, 430], n: 22, size: 19, speed: 520, fall: -20, seed: 4, alpha: N.window01(t, 0.05, 2.6, 0.4, 1) });
     hill.stand(st, this.actor, root[0], pose, opts);
     st.sprite(this.pins.rotor, m.x, m.y, { rot: spin(t), scale: m.r / 400, rim: 0 });
     st.sprite(this.pins.axle, m.x, m.y, { scale: m.r / 400, rim: 0 });

@@ -2,6 +2,7 @@
 // reflected light and the rim on the leaves all share the same sun.
 import { clamp, lerp, mulberry32, smoothstep } from '../engine/util';
 import type { Rig } from './light';
+import { drawFlock } from './aloft';
 import { bake, bakeTiles, layered, pack, type Art, type Illustration, type Layered, type Pt } from './art';
 import type { Stage } from './stage';
 import type { Squirrel, SqPose, SqDrawOpts } from './squirrel';
@@ -23,6 +24,8 @@ export interface ValleyOptions {
   islands?: number;
   /** Height of the peaks in drawing units. */
   relief?: number;
+  /** 0..1, how much of the sky lies on the water (default 1, or 0 in shade). Less of it for a deep lake that keeps its own colour. */
+  sky?: number;
 }
 type Part = 'sky' | 'sun' | 'high' | 'clouds' | 'land';
 
@@ -168,7 +171,7 @@ const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed
   pool(c, x, y, r * 5.17, r * 0.98, sun ? k.sunGlow : k.haze, sun ? 0.28 : 0.2);
   c.save();
   c.translate(0, y);
-  paintLake(c, w, water, R, { seed: seed + 82, sun: sun ? d : null, path: r * 0.52 });
+  paintLake(c, w, water, R, { seed: seed + 82, sun: sun ? d : null, path: r * 0.52, sky: o.sky });
   // Keep the glint open. Stagger long wooded points, a low skerry,
   // then the two near banks. Change shore with the sun, including an
   // off-centre view, so a panning camera never uncovers an empty join.
@@ -208,7 +211,7 @@ const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed
       base: vivid(mixs(mixs(k.leafTeal, k.leafMid, 0.3 + 0.5 * far), k.hill, far * 0.3), 1.12),
       lit: mixs(mixs(k.leafWarm, k.sunGlow, 0.6), mixs(k.hillLit, k.haze, 0.5), 0.1 + far * 0.8),
       reflection: 0.69 + 0.29 * t,
-      water: lakeTone(R, 0.1 + 0.62 * t ** 1.377),
+      water: lakeTone(R, 0.1 + 0.62 * t ** 1.377, o.sky),
       light: [-side, -0.2],
       crest: side < 0 ? 1 : -1,
     }, grove);
@@ -532,6 +535,8 @@ export interface HillsideOptions {
   breeze?: number;
   /** Multiplier for the wildflowers. */
   flowers?: number;
+  /** Birds far over the water, flying toward the sun (default 6; none at night). */
+  birds?: number;
   seed?: number;
   res?: number;
 }
@@ -560,11 +565,13 @@ export class Hillside {
   private angle: number;
   private dusk: boolean;
   private sunlight: number;
+  private birds: number;
+  private seed: number;
   /** The wind on this slope by time and x, −1..1. For a kite, a scarf or whatever else it reaches. */
   readonly wind: Wind;
   private stems: { art: Art; x: number; y: number; scale: number; phase: number; turn: number }[] = [];
   private blades: { x: number; y: number; rot: number; scale: number; phase: number }[] = [];
-  constructor(R: Rig, o: HillsideOptions = {}) {
+  constructor(private R: Rig, o: HillsideOptions = {}) {
     const k = R.c,
       seed = o.seed ?? 47,
       rnd = mulberry32(seed),
@@ -576,6 +583,8 @@ export class Hillside {
     this.gleam = mixs(k.waterLit, k.sun, 0.49);
     this.key = mixs(k.windowWarm, k.sunEdge, 0.624);
     const day = R.night < 0.48;
+    this.birds = o.birds ?? (o.view !== false && (day || this.dusk) ? 6 : 0);
+    this.seed = seed;
     const straw = day ? mixs(k.plantLit, k.leafWarm, 0.29) : mixs(k.fieldLit, k.leafWarm, 0.27);
     const green = day ? k.plant : mixs(k.meadow, k.fieldShade, 0.18);
     const greenLow = day ? k.leafTeal : mixs(k.plant, k.leafTeal, 0.28);
@@ -879,6 +888,7 @@ export class Hillside {
         });
       }
     }
+    if (this.birds > 0) drawFlock(st, this.R, 960 + this.side * (200 + 21 * t), 168 - 4 * t, t, { n: this.birds, size: 23, toward: this.side as 1 | -1, depth: 5.28, haze: 0.08, seed: this.seed });
     if (this.ridge) st.sprite(this.ridge, 960, this.y - 119, { depth: 1.79, haze: 0.011 });
     if (this.tree)
       st.sprite(this.tree, 960 - 1010 * this.side, -24, {

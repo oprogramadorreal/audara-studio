@@ -103,6 +103,7 @@ export default class Mills extends Scene {
   override handlesTransition = true;
   st = new N.DepthStage(this.ctx, sky);
   valley = N.valley(3248, 1232, sky, { seed: 19, sun: 0.642, radius: 98, relief: 417, horizon: 0.524 });
+  birds = new N.Flock(this.st, sky, { seed: 21 });
   sheet = field();
   mills = (
     [
@@ -174,7 +175,9 @@ export default class Mills extends Scene {
     st.begin(out).stir(t, wind);
     st.sky();
     const focus = this.action(t, f.tin);
+    this.birds.draw(t, [-7 + 0.34 * t, 8.6 + 0.05 * t, -29]);
     st.show();
+    N.drawAdrift(st, sky, t, { screen: true, petals: true, box: [-80, 380, 2080, 560], n: 16, size: 21, speed: 360, fall: -12, seed: 6, alpha: N.window01(t, 4.4, 6.9, 0.7, 1.4) });
     N.worldUnder(st, f, { kind: 'match', focus, feather: 16 });
     return st.end();
   }

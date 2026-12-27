@@ -941,6 +941,10 @@ export interface ArchWallOpts {
   reveal?: number;
   /** lit slots in the wall (default 0.5: about half its bays carry one; 0 none) */
   slots?: number;
+  /** thin bars across the opening: [columns, rows] of panes, and a fan in the arch over them */
+  panes?: readonly [number, number];
+  /** the colour of a low light outside: it fills the wall's thickness, lies along the sill and catches the bars */
+  sun?: string;
   /** a far wall's foot fades into the rig's pale mist, by `far` (default false) */
   mist?: boolean;
   seed?: number;
@@ -1019,6 +1023,38 @@ export function paintArchWall(c: C2, R: Rig, o: ArchWallOpts) {
   c.restore();
   c.strokeStyle = css(T.steelLit, 0.6); c.lineWidth = 1.8; c.stroke(hole);
   c.restore();
+  if (o.sun) {
+    const sun = o.sun, warm = mixs(sun, R.c.spark, 0.4);
+    c.save(); c.clip(wall);
+    // round the opening the face takes a little of it
+    c.save(); c.clip(solid, 'evenodd');
+    c.strokeStyle = css(warm, 0.16);
+    for (const by of [34, 20, 9]) { c.lineWidth = 2 * by; c.stroke(hole); }
+    c.restore();
+    c.save(); c.clip(hole);
+    c.fillStyle = lgrad(c, 0, o.spring - r, 0, o.obottom, [[0, mixs(T.body, warm, 0.62)], [0.45, mixs(T.body, sun, 0.82)], [1, mixs(T.body, warm, 0.7)]]); c.fill(both, 'evenodd');
+    c.fillStyle = mixs(T.body, warm, 0.4); c.fillRect(o.ox0, o.obottom - rv * 0.62, w, rv);
+    c.fillStyle = mixs(warm, sun, 0.7); c.fillRect(o.ox0, o.obottom - rv * 0.62, w, rv * 0.2);
+    c.restore();
+    c.strokeStyle = mixs(sun, R.c.paper, 0.3); c.lineWidth = 3; c.stroke(hole);
+    c.restore();
+  }
+  if (o.panes) {
+    // They stand at the far side of the wall, so its thickness covers their ends.
+    const [cols, rows] = o.panes, t = Math.max(3, w * 0.017), bars = new Path2D(), foot = o.obottom - (o.sun ? rv * 0.62 : 0), ring = r * 0.42, left = o.ox0 - rv, mid = cx - rv;
+    for (let i = 1; i < cols; i++) bars.rect(left + (i * w) / cols - t / 2, o.spring, t, foot - o.spring);
+    for (let i = 0; i < rows; i++) bars.rect(left, o.spring + (i * (foot - o.spring)) / rows - t / 2, w, t);
+    c.save(); c.clip(hole); c.clip(holeAt(-rv));
+    const dark = mixs(T.deep, face, 0.42), lit = o.sun ?? T.steelLit;
+    for (const [tone, dx, dy, k] of [[lit, 0, -t * 0.3, 1.5], [dark, 0, 0, 1]] as const) {
+      c.save(); c.translate(dx, dy); c.fillStyle = c.strokeStyle = tone; c.fill(bars); c.lineWidth = t * k * 0.9;
+      // the fan: a half ring on the spring line, and spokes from it to the arch
+      c.beginPath(); c.arc(mid, o.spring, ring, Math.PI, TAU);
+      for (let i = 1; i < 5; i++) { const a = Math.PI * (1 + i / 5); c.moveTo(mid + ring * Math.cos(a), o.spring + ring * Math.sin(a)); c.lineTo(mid + r * Math.cos(a), o.spring + r * Math.sin(a)); }
+      c.stroke(); c.restore();
+    }
+    c.restore();
+  }
   for (const fn of lights) fn();
   c.restore();
 }

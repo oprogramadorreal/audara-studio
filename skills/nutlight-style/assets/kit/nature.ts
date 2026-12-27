@@ -1355,15 +1355,15 @@ export interface LakeOptions {
 /** The water's colour from the horizon (0) to us (1), away from the light. */
 type Depths = [number, string][];
 function waterTones(R: Rig, own = R.c.water, sky = 1): Depths {
-  const k = R.c, base = vivid(own, 1.2), deep = vivid(mixs(own, k.leafMid, 0.46), 1.22), far = mixs(base, mixs(k.hill, k.haze, 0.34), 0.62);
-  // Seen flat, far water is a mirror and near water is a window.
-  const air = mixs(k.haze, k.skyMid, 0.5), low = vivid(mixs(air, k.hill, 0.28), 1.06), high = vivid(mixs(air, k.skyTop, 0.6), 1.12), near = vivid(mixs(base, k.skyTop, 0.42), 1.12);
+  const k = R.c, base = vivid(own, 1.34), deep = vivid(mixs(own, k.leafMid, 0.46), 1.22), far = mixs(base, mixs(k.hill, k.haze, 0.34), 0.62);
+  // Seen flat, far water is a mirror and near water is a window: from halfway in, the lake's own colour, at its fullest.
+  const air = mixs(k.haze, k.skyMid, 0.5), low = vivid(mixs(air, k.hill, 0.28), 1.06), high = vivid(mixs(air, mixs(k.skyTop, base, 0.42), 0.68), 1.12), near = vivid(mixs(base, k.skyTop, 0.2), 1.2);
   // The far shore stands in it upside down, a thin band under the horizon.
-  return ([[0, far, mixs(low, k.hill, 0.62)], [0.02, mixs(far, base, 0.14), mixs(low, k.hill, 0.4)], [0.05, mixs(far, base, 0.35), low], [0.1, mixs(far, base, 0.6), mixs(low, high, 0.24)], [0.24, base, high], [0.56, mixs(base, deep, 0.5), near], [1, deep, mixs(base, near, 0.3)]] as const).map(([v, shade, open]) => [v, mixs(shade, open, sky)]);
+  return ([[0, far, mixs(low, k.hill, 0.62)], [0.02, mixs(far, base, 0.14), mixs(low, k.hill, 0.4)], [0.05, mixs(far, base, 0.35), low], [0.1, mixs(far, base, 0.6), mixs(low, high, 0.34)], [0.24, base, high], [0.5, mixs(base, deep, 0.5), near], [1, deep, mixs(base, deep, 0.25)]] as const).map(([v, shade, open]) => [v, mixs(shade, open, sky)]);
 }
 const waterAt = (tones: Depths, v: number) => { let i = 1; while (i < tones.length - 1 && tones[i]![0] < v) i++; const [a, from] = tones[i - 1]!, [b, to] = tones[i]!; return mixs(from, to, clamp((v - a) / (b - a))); };
-/** The water's colour where something stands in it, `v` of the way from the horizon to us (0..1). */
-export const lakeTone = (R: Rig, v: number) => waterAt(waterTones(R), v);
+/** The water's colour where something stands in it, `v` of the way from the horizon to us (0..1), under that much `sky`. */
+export const lakeTone = (R: Rig, v: number, sky = 1) => waterAt(waterTones(R, R.c.water, sky), v);
 /**
  * Still water (0..w, 0..h), its horizon along the top edge (07). It is painted with the sky's own colours: the low sky's
  * along the horizon, the upper sky's further in, and near us the lake's. Under the sun lies a pool of its fire, wide at
@@ -1401,11 +1401,11 @@ export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = 
     const mid = ((b + 0.5) / bands) ** 1.45, here = waterAt(tones, mid), v = () => ((b + rnd()) / bands) ** 1.45;
     const line = (p: Path2D) => { const at = v(); dash(p, rnd, w * rnd(), h * at, m * (0.016 + 0.09 * at) * (0.3 + 1.5 * rnd() ** 2), h * (0.0014 + 0.004 * at)); };
     if (sky > 0) {
-      strokes(7, mixs(here, rose, 0.5), 0.5 * sky, (p) => { const at = v(); sheet(p, w * rnd(), h * at, m * (0.05 + 0.2 * at) * (0.5 + rnd()), h * (0.004 + 0.016 * at)); });
+      strokes(7, mixs(here, rose, 0.5 - 0.3 * mid), 0.5 * sky, (p) => { const at = v(); sheet(p, w * rnd(), h * at, m * (0.05 + 0.2 * at) * (0.5 + rnd()), h * (0.004 + 0.016 * at)); });
       if (shine) strokes(8, mixs(here, ember, 0.74), 0.66 * glare * sky, (p) => { const at = v(); sheet(p, sun + (rnd() + rnd() - 1) * W * (7 + 11 * at), h * at, m * (0.03 + 0.12 * at) * (0.5 + rnd()), h * (0.003 + 0.011 * at)); });
     }
     strokes(52, mixs(here, deep, 0.62), 0.5, line);
-    strokes(40, mixs(here, mixs(k.haze, k.hill, 0.3), 0.5), 0.44, line);
+    strokes(40, mixs(here, mixs(k.haze, k.hill, 0.3), 0.5 - 0.22 * mid), 0.44, line);
   }
   // Threads of the low sky lie across all of it, gathered toward the light.
   const thread = shine ? mixs(k.haze, k.skyLow, 0.5) : mixs(k.haze, k.hill, 0.3);

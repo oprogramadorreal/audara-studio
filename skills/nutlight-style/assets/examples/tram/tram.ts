@@ -71,6 +71,7 @@ export default class Tram extends Scene {
   });
   origin = this.key.position.clone();
   friend = this.st.cutout(1.465, [8.89, -0.05, 0.21], { facing: 'fixed', res: 1.49, size: [636, 624], origin: [239, 603] });
+  birds = new N.Flock(this.st, R, { n: 6, seed: 5 });
   scout = this.friend.actor({ ...N.CAST.coral, head: 1.1, plume: 0.82, creamCheeks: 1 });
   override init() {
     const { st, car, seat, card, art } = this;
@@ -234,6 +235,7 @@ export default class Tram extends Scene {
     this.friend.mesh.visible = f.lt > 5.3;
     if (this.friend.mesh.visible)
       this.friend.draw(st, this.scout, hail, { ...greet, ...this.sun.on(this.friend, 0.88) });
+    this.birds.draw(f.lt, [5 + 1.2 * f.lt, 5.7, -34]);
     st.show();
     return st.end();
   }

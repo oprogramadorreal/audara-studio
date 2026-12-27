@@ -251,6 +251,7 @@ export default class Signal extends Scene {
     res: 0.89,
     order: 2,
   });
+  birds = new N.Flock(this.st, R, { seed: 9 });
   keeper = this.watch.actor(N.CAST.coral);
   amber = this.messenger.actor(N.CAST.amber);
   lamp = N.bakeAt(120, 259, 60, 166, lantern);
@@ -638,6 +639,7 @@ export default class Signal extends Scene {
       obj.mesh.visible = a > 0;
       if (a > 0) obj.paint(st, (x, y) => this.flame.draw(st, x, y, 139 * a, t, { seed: i + 11, wind: 0.29 }));
     }
+    this.birds.draw(t, [-3 + 0.75 * t, 6.9 + 0.05 * t, -31]);
     st.show();
     return st.end();
   }

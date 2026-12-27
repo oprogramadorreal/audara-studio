@@ -7,7 +7,8 @@ import { css, mixs } from './color';
 import { pool, strip, type C2 } from './finish';
 import { hallAir, paintFolk } from './folk';
 import type { Rig } from './light';
-import { ell, lgrad, paintBookRow, paintLeaf } from './props';
+import { ell, lgrad, paintLeaf } from './props';
+import { paintBookRow } from './room';
 import { paintReadout } from './readout';
 import { paintOpening, paintWorkstation } from './worktop';
 
