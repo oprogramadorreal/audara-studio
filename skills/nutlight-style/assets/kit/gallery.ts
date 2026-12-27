@@ -45,9 +45,11 @@ export interface GalleryOptions {
   bays?: number;
   /** Stair on the right (+1) or left (-1). */
   stairs?: 1 | -1 | false;
-  /** How many small squirrels go about their work along the first gallery (default 2, none in an open colonnade), or
-   * the x each sets out from, away from the middle, to keep them clear of an actor's ears and tail. */
-  folk?: number | readonly number[];
+  /** How many small squirrels go about their work along the first gallery (default 2, none in an open colonnade). */
+  folk?: number;
+  /** Stretches of the wall, each from x to x, with something before them that has to read: a machine, a board, an actor
+   * with ears and tail. They keep to the blue, without a lit room or a passer-by. */
+  clear?: readonly (readonly [number, number])[];
   seed?: number;
   /** Magnification of the baked art for a close-up. */
   res?: number;
@@ -73,8 +75,9 @@ type Plan = ReturnType<typeof plan>;
 const airAt = (g: Plan, x: number) => Math.exp(-(((x - g.cx) / 640) ** 2));
 
 /** What fills a storey, in runs of two to four bays: a room is as wide as its run, and the openings between them show
- * the deep hall. The middle stays blue, behind whoever stands there. Warm rooms keep to the sides. */
-function storey(wall: Bay, row: number, count: number, seed: number) {
+ * the deep hall. The middle stays blue, behind whoever stands there. Warm rooms keep to the sides, and out of the bays
+ * the scene wants `clear`. */
+function storey(wall: Bay, row: number, count: number, seed: number, clear: (bay: number) => boolean) {
   const cells: { kind: Bay; end: boolean }[] = [];
   if (wall === 'window' || wall === 'view') {
     for (let i = 0; i < count; i++) cells.push({ kind: wall, end: i % 3 === 0 });
@@ -96,9 +99,25 @@ function storey(wall: Bay, row: number, count: number, seed: number) {
     let pick = rnd() * open.reduce((sum, [, much]) => sum + much, 0);
     const kind = (open.find(([, much]) => (pick -= much) <= 0) ?? open[0] ?? (['view', 1] as const))[0];
     if (kind === 'racks' && row === 0) n++;
-    for (let j = 0; j < n; j++) cells.push({ kind, end: j === 0 });
+    for (let j = 0; j < n; j++) cells.push({ kind: kind === 'offices' && clear(at + j) ? 'view' : kind, end: false });
   }
+  cells.forEach((cell, i) => (cell.end = cell.kind !== cells[i - 1]?.kind));
   return cells;
+}
+
+/** A walk along the gallery to one `side` of its middle, as two distances from it: about `near` to it and `long`, further
+ * out than `past`, and off what has to stay clear by half a squirrel's length. */
+function openWalk(cx: number, side: number, near: number, long: number, past: number, clear: readonly (readonly [number, number])[]): [number, number] {
+  const shut = clear.map(([a, b]) => side > 0 ? [a - cx - 70, b - cx + 70] : [cx - b - 70, cx - a + 70]).filter(([, b]) => b! > past).sort((p, q) => p[0]! - q[0]!);
+  for (const [a, b] of shut) {
+    if (a! - past >= 200) {
+      const from = Math.max(past, Math.min(near, a! - long));
+      return [from, Math.min(from + long, a!)];
+    }
+    past = Math.max(past, b!);
+  }
+  const from = Math.max(past, near);
+  return [from, from + long];
 }
 
 /** Draw a curving ribbon between two heights, following the wall even
@@ -800,8 +819,7 @@ export class Gallery {
       this.deep = bakeAt(2840, g.floor + 340, 460, 300, (c) => paintDepths(c, R, { from: -460, to: 2380, top: -300, foot: g.floor + 40, cx: g.cx, seed }), {
         res: 0.5 * res,
       });
-    const first = g.floor - g.pitch, places = typeof o.folk === 'object' ? o.folk : undefined;
-    const walkers = which === 'open' || first < 60 ? 0 : clamp(places?.length ?? Math.round((o.folk as number | undefined) ?? 2), 0, 4);
+    const first = g.floor - g.pitch, walkers = which === 'open' || first < 60 ? 0 : clamp(Math.round(o.folk ?? 2), 0, 4);
     if (walkers) {
       const high = Math.min(g.project(-460, first - 44), g.project(2380, first - 44), first - 44) - 6, rnd = mulberry32(seed + 71);
       this.rail = bakeAt(2840, Math.max(first, g.project(2380, first)) + 8 - high, 460, -high, (c) => rail(c, R, g, first), { res: 0.71 * res });
@@ -809,11 +827,13 @@ export class Gallery {
         amber: [148, 134, (c) => paintFolk(c, R, 0, 0, 1, { pose: 'stand', fur: 'amber', far: 0.05 }), { origin: [90, 128] }],
         coral: [148, 134, (c) => paintFolk(c, R, 0, 0, 1, { pose: 'stand', fur: 'coral', far: 0.05 }), { origin: [90, 128] }],
       }, 0.8 * res);
+      const gone = [0, 0];
       for (let i = 0; i < walkers; i++) {
         // One to each side of the middle, where the action stands, and the next ones further out.
-        const own = places?.[i], side = (own === undefined ? i % 2 : own > g.cx) ? 1 : -1;
-        const near = g.cx + side * (230 + 380 * Math.floor(i / 2) + 120 * rnd()), from = own ?? near;
-        this.folk.push({ art: i % 2 ? cast.coral : cast.amber, from, to: from + side * (190 + 200 * rnd()), phase: 40 * rnd(), stay: 2.4 + 3 * rnd(), at: (x) => [g.project(x, first) - 2, Math.sqrt(1 + ((x - g.cx) / g.radius) ** 2)] });
+        const side = i % 2 ? 1 : -1, near = 230 + 380 * Math.floor(i / 2) + 120 * rnd(), long = 190 + 200 * rnd();
+        const [from, to] = openWalk(g.cx, side, near, long, gone[i % 2]!, o.clear ?? []);
+        gone[i % 2] = to;
+        this.folk.push({ art: i % 2 ? cast.coral : cast.amber, from: g.cx + side * from, to: g.cx + side * to, phase: 40 * rnd(), stay: 2.4 + 3 * rnd(), at: (x) => [g.project(x, first) - 2, Math.sqrt(1 + ((x - g.cx) / g.radius) ** 2)] });
       }
     }
     this.wall = bakeAt(
@@ -826,7 +846,9 @@ export class Gallery {
         else {
           const n = Math.ceil(1.15 / g.step),
             rows = Math.ceil((g.floor + 330) / g.pitch),
-            plan = Array.from({ length: rows + 1 }, (_, row) => storey(which, row, 2 * n + 1, seed));
+            // (a room may stand up to a quarter behind what has to read)
+            clear = (bay: number) => { const l = g.edge(bay - n), r = g.edge(bay - n + 1); return (o.clear ?? []).some(([a, b]) => Math.min(r, b) - Math.max(l, a) > 0.25 * (r - l)); },
+            plan = Array.from({ length: rows + 1 }, (_, row) => storey(which, row, 2 * n + 1, seed, clear));
           const kindAt = (row: number) => (x: number) => plan[row]?.[Math.floor(Math.atan((x - g.cx) / g.radius) / g.step + 0.5) + n]?.kind;
           if (!this.deep && which !== 'window') paintDepths(c, R, { from: -460, to: 2380, top: -300, foot: g.floor + 40, cx: g.cx, seed });
           for (let row = 0; row < rows; row++) {

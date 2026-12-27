@@ -80,7 +80,8 @@ const opening = (t: number) => N.smootherstep(1.1, 1.95, t);
 export default class Stack extends Scene {
   override handlesTransition = true;
   st = new N.Stage(this.ctx, R);              // first, so it owns the art below
-  hall = new N.Gallery(R, { wall: 'racks', pitch: 470, seed: 21, folk: [420, 1720] });
+  // (blue behind the processor and behind the squirrel, and a lit office between the two)
+  hall = new N.Gallery(R, { wall: 'racks', pitch: 470, cx: 968, seed: 21, clear: [[0, 500], [760, 1650]] });
   tower = new N.Exhibit(R, { kind: 'stack', brass: true, span: 1.08, light: R.c.windowWarm, glass: R.c.holo });
   pip = new N.Squirrel(N.CAST.amber);
   dais = N.bakeAt(1740, 300, 870, 108, c =>
@@ -582,8 +583,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `ripple` and `seed`. For a rounded edge set `inset` to the distance up from the front to
   the mirror line, e.g. `quayInset(width,height)` for `paintQuay`. For live action use `st.reflect`.
 - `new Gallery(R,{wall,stairs,cx,floor,horizon,pitch,bays,res})` makes a curved interior.
-  Two small squirrels walk its first gallery. `folk` sets how many, or gives the x each sets out from, away from the
-  middle, so that none passes behind an actor's ears and tail.
+  Two small squirrels walk its first gallery. `folk` sets how many. Give `clear` the stretches of wall behind whatever
+  has to read, each from x to x: a machine, a board, an actor with ears and tail. They stay blue, with no lit room and
+  nobody passing. Gold on an amber wall is lost, and `cx` slides a lit room out from behind it.
   For a fixed focus add `defocus: 2` at setup. It softens the far wall by two drawing units
   and the floor by about one, once. The same option on `bake` or `bakeAt` works on custom art.
   Use `draw(st,t,{depth,blur,lights})`. The optional `blur` adds mip bias during playback.
