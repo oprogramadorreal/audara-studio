@@ -1,13 +1,13 @@
 // A cylindrical wall of bays, its galleries and the floor. One projection
 // places the cabinets, ceilings, landings and the posts of the glass rail.
 import { clamp, hash, lerp, mulberry32, smootherstep } from '../engine/util';
-import { polyPath, rr, type Art, type Pt } from './art';
+import { pack, polyPath, rr, type Art, type Pt } from './art';
 import { mixs, css } from './color';
 import { bakeAt, ell, lgrad, paintLeaf, paintSmallPlant } from './props';
 import { paintCrown } from './nature';
 import { paintBalcony } from './structures';
 import { paintWorkstation } from './worktop';
-import { hallAir, paintBay, paintDepths, type Bay, type Lamp } from './hall';
+import { hallAir, paintBay, paintDepths, paintFolk, type Bay, type Lamp } from './hall';
 import { band, metal, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import { hazeAt, type Stage } from './stage';
@@ -44,6 +44,8 @@ export interface GalleryOptions {
   bays?: number;
   /** Stair on the right (+1) or left (-1). */
   stairs?: 1 | -1 | false;
+  /** How many small squirrels go about their work along the first gallery. Default 2, none in an open colonnade. */
+  folk?: number;
   seed?: number;
   /** Magnification of the baked art for a close-up. */
   res?: number;
@@ -81,7 +83,7 @@ function storey(wall: Bay, row: number, count: number, seed: number) {
   const share: Partial<Record<Bay, number>> =
     wall === 'racks'
       ? row === 0 ? { racks: 1, lab: 0.24 } : row % 2 ? { view: 1, racks: 0.4, offices: 0.7 } : { racks: 1, view: 0.6, offices: 0.4 }
-      : row === 0 ? { [wall]: 1, racks: 0.8 } : { [wall]: 1, view: 0.86, racks: 0.4 };
+      : row === 0 ? { [wall]: 1, racks: wall === 'lab' ? 0.4 : 0.8 } : { offices: 0.7, [wall]: 0.8, view: 0.9, racks: 0.7 };
   while (cells.length < count) {
     const at = cells.length,
       last = cells[at - 1]?.kind;
@@ -99,7 +101,8 @@ function storey(wall: Bay, row: number, count: number, seed: number) {
 
 /** Draw a curving ribbon between two heights, following the wall even
  * between the projected bay corners. */
-function ribbon(c: C2, g: Plan, y: number, h: number, col: string | CanvasGradient, a = -480, b = 2400) {
+const ribbon = (c: C2, g: Plan, y: number, h: number, col: string | CanvasGradient, a = -480, b = 2400) => { c.fillStyle = col; c.fill(along(g, y, h, a, b)); };
+function along(g: Plan, y: number, h: number, a = -480, b = 2400) {
   const p = new Path2D(),
     steps = Math.max(1, Math.ceil((b - a) / 32));
   for (let i = 0; i <= steps; i++) {
@@ -111,23 +114,22 @@ function ribbon(c: C2, g: Plan, y: number, h: number, col: string | CanvasGradie
     p.lineTo(x, g.project(x, y + h));
   }
   p.closePath();
-  c.fillStyle = col;
-  c.fill(p);
+  return p;
 }
 
 const underside = (g: Plan, y: number) => clamp((g.horizon - y) / 14, 0, 52);
 
 /** The slab between two storeys: a lit lip, a plain face that turns away with the wall, an underside in the light of
  * the rooms below, and a thin dark rail in front of whoever stands behind it. */
-function slab(c: C2, R: Rig, g: Plan, y: number, above: (x: number) => Bay | undefined, below: (x: number) => Bay | undefined) {
+function slab(c: C2, R: Rig, g: Plan, y: number, seed: number, above: (x: number) => Bay | undefined, below: (x: number) => Bay | undefined) {
   const k = R.c,
     depth = 35,
     under = underside(g, y) * 0.84,
     haze = hallAir(R);
   const grade = (col: string, keep = 0.62) =>
     lgrad(c, -480, 0, 2400, 0, Array.from({ length: 13 }, (_, i) => [i / 12, mixs(col, haze, keep * airAt(g, -480 + 240 * i))]));
-  const body = mixs(k.struct, k.metal, 0.78),
-    edge = mixs(k.metalLit, k.structLit, 0.4);
+  const body = mixs(k.struct, k.metal, 0.7),
+    edge = mixs(k.metalLit, k.structLit, 0.3);
   const lightOf = (kind: Bay | undefined) => (kind === 'offices' ? k.windowWarm : kind === 'lab' ? k.slot : kind === 'view' ? k.deckLit : null);
   const n = Math.ceil(1.2 / g.step),
     bays: [number, number][] = [];
@@ -136,9 +138,10 @@ function slab(c: C2, R: Rig, g: Plan, y: number, above: (x: number) => Bay | und
       b = g.edge(i + 1);
     if (b > a && a < 2390 && b > -470) bays.push([Math.max(a, -480), Math.min(b, 2400)]);
   }
-  ribbon(c, g, y + depth - 1, under + 1, grade(mixs(k.structDeep, k.struct, 0.62)));
-  ribbon(c, g, y, depth, grade(mixs(body, k.structLit, 0.17)));
-  ribbon(c, g, y + depth * 0.64, depth * 0.36, grade(body));
+  ribbon(c, g, y + depth - 1, under + 1, grade(mixs(k.structDeep, k.struct, 0.4)));
+  ribbon(c, g, y, depth, grade(mixs(body, k.structLit, 0.3)));
+  ribbon(c, g, y + 9, depth - 9, grade(body));
+  ribbon(c, g, y + depth * 0.72, depth * 0.28, grade(mixs(body, k.structDeep, 0.4)));
   // A lit room spills along the slab and thins out past its ends.
   const spill = (at: (x: number) => Bay | undefined, paint: (a: number, b: number, light: string, fade: (col: string) => CanvasGradient) => void) => {
     for (let i = 0; i < bays.length; ) {
@@ -166,23 +169,43 @@ function slab(c: C2, R: Rig, g: Plan, y: number, above: (x: number) => Bay | und
     ribbon(c, g, y + depth - 2.4, 2.8, fade(mixs(edge, warm ? mixs(light, k.paper, 0.24) : light, warm ? 0.86 : 0.5)), a, b);
   });
   spill(above, (a, b, light, fade) => ribbon(c, g, y - 2, 3.2, fade(mixs(edge, mixs(light, k.paper, 0.2), 0.8)), a, b));
-  for (const [a] of bays) {
+  // A lamp set in its face at each bay, long or short, and what it throws up and down the metal.
+  const lamp = mixs(k.windowWarm, k.led, 0.3);
+  c.save();
+  c.clip(along(g, y, depth + under));
+  bays.forEach(([a, b], i) => {
     c.fillStyle = css(k.structDeep, 0.5);
     c.fillRect(a, g.project(a, y + 2), 1.8, g.project(a, y + depth - 3) - g.project(a, y + 2));
+    const w = b - a, long = hash(seed, i + 61) < 0.5, u = a + w * (long ? 0.16 : 0.34), v = a + w * (long ? 0.84 : 0.66), m = (u + v) / 2;
+    pool(c, m, g.project(m, y + 17), (v - u) * 0.72, depth * 1.05, lamp, 0.42);
+    ribbon(c, g, y + 11, 13, css(k.structDeep, 0.66), u - 4, v + 4);
+    ribbon(c, g, y + 13, 9, lamp, u, v);
+    ribbon(c, g, y + 14.4, 4, mixs(k.lampLight, k.paper, 0.3), u + 2, v - 2);
+    if (hash(seed, i) > 0.5) ribbon(c, g, y + 15, 5, k.slot, a + 0.05 * w, a + 0.09 * w);
+  });
+  c.restore();
+}
+/** The rail along the edge of a slab. Every thing on it follows the curve, so it closes up toward the middle. */
+function rail(c: C2, R: Rig, g: Plan, y: number) {
+  const k = R.c, n = Math.ceil(1.2 / g.step), haze = hallAir(R), dark = mixs(k.struct, k.metal, 0.3);
+  const tone = lgrad(c, -480, 0, 2400, 0, Array.from({ length: 13 }, (_, i) => [i / 12, mixs(dark, haze, 0.5 * airAt(g, -480 + 240 * i))]));
+  c.fillStyle = tone;
+  for (let i = -3 * n; i <= 3 * n; i++) {
+    const a = g.edge(Math.floor(i / 3)), b = g.edge(Math.floor(i / 3) + 1), x = lerp(a, b, (((i % 3) + 3) % 3) / 3);
+    if (!(b > a) || x < -470 || x > 2390) continue;
+    c.fillRect(x, g.project(x, y - 41), 3.6, g.project(x, y) - g.project(x, y - 41));
+    c.fillRect(x - 1.8, g.project(x, y - 5), 7.2, 4);
   }
-  if (y >= g.floor) return;
-  // Every thing on the rail follows the curve, so it closes up toward the middle.
-  const rail = grade(mixs(k.struct, k.metal, 0.3), 0.5);
-  for (const [a, b] of bays)
-    for (let j = 0; j < 3; j++) {
-      const x = lerp(a, b, j / 3);
-      c.fillStyle = rail;
-      c.fillRect(x, g.project(x, y - 41), 3.6, g.project(x, y) - g.project(x, y - 41));
-      c.fillRect(x - 1.8, g.project(x, y - 5), 7.2, 4);
-    }
-  ribbon(c, g, y - 24, 2.2, rail);
-  ribbon(c, g, y - 42, 3.8, rail);
-  ribbon(c, g, y - 43, 1.3, css(edge, 0.55));
+  ribbon(c, g, y - 24, 2.2, tone);
+  ribbon(c, g, y - 42, 3.8, tone);
+  ribbon(c, g, y - 43, 1.3, css(mixs(k.metalLit, k.structLit, 0.3), 0.55));
+}
+/** Someone going along a gallery in hops of about 46, `from` … `to` and back, with a stop to look about at each end:
+ * how far along (0..1), how high off the floor, which way they face and lean. */
+function beat(t: number, long: number, stay: number) {
+  const hop = 0.44, n = Math.max(1, Math.round(long / 46)), leg = n * hop + stay, u = ((t % (2 * leg)) + 2 * leg) % (2 * leg), back = u >= leg, v = u - (back ? leg : 0);
+  const done = Math.min(n, v / hop), i = Math.floor(done), s = Math.min(1, (done - i) / 0.74), along = (i + s * s * (3 - 2 * s)) / n, turned = v > n * hop + stay * 0.6;
+  return { along: back ? 1 - along : along, up: 4 * s * (1 - s) * 13, face: back === turned ? 1 : -1, lean: i < n ? 0.16 * Math.sin(2 * Math.PI * s) : 0 };
 }
 
 function landing(c: C2, R: Rig, g: Plan, y: number, open: boolean, seed: number) {
@@ -752,6 +775,9 @@ export class Gallery {
    * there the depths are painted into the wall. */
   private deep?: Art;
   private lights: Lamp[] = [];
+  /** Who walks the first gallery, and its rail, which stands in front of them. */
+  private folk: { art: Art; from: number; to: number; phase: number; stay: number; at: (x: number) => Pt }[] = [];
+  private rail?: Art;
   private floor: number;
   private blur: number;
   constructor(
@@ -772,6 +798,20 @@ export class Gallery {
       this.deep = bakeAt(2840, g.floor + 340, 460, 300, (c) => paintDepths(c, R, { from: -460, to: 2380, top: -300, foot: g.floor + 40, cx: g.cx, seed }), {
         res: 0.5 * res,
       });
+    const first = g.floor - g.pitch, walkers = which === 'open' || first < 60 ? 0 : clamp(Math.round(o.folk ?? 2), 0, 4);
+    if (walkers) {
+      const high = Math.min(g.project(-460, first - 44), g.project(2380, first - 44), first - 44) - 6, rnd = mulberry32(seed + 71);
+      this.rail = bakeAt(2840, Math.max(first, g.project(2380, first)) + 8 - high, 460, -high, (c) => rail(c, R, g, first), { res: 0.71 * res });
+      const cast = pack({
+        amber: [148, 134, (c) => paintFolk(c, R, 0, 0, 1, { pose: 'stand', fur: 'amber', far: 0.05 }), { origin: [90, 128] }],
+        coral: [148, 134, (c) => paintFolk(c, R, 0, 0, 1, { pose: 'stand', fur: 'coral', far: 0.05 }), { origin: [90, 128] }],
+      }, 0.8 * res);
+      for (let i = 0; i < walkers; i++) {
+        // One to each side of the middle, where the action stands, and the next ones further out.
+        const side = i % 2 ? 1 : -1, from = g.cx + side * (230 + 380 * Math.floor(i / 2) + 120 * rnd());
+        this.folk.push({ art: i % 2 ? cast.coral : cast.amber, from, to: from + side * (190 + 200 * rnd()), phase: 40 * rnd(), stay: 2.4 + 3 * rnd(), at: (x) => [g.project(x, first) - 2, Math.sqrt(1 + ((x - g.cx) / g.radius) ** 2)] });
+      }
+    }
     this.wall = bakeAt(
       2840,
       1660,
@@ -794,7 +834,8 @@ export class Gallery {
               const cell = plan[row]![i + n]!;
               fillBay(c, R, g, o, cell.kind, x, w, row, i, seed + row * 131 + i, this.lights, cell.end);
             }
-            slab(c, R, g, g.floor - row * g.pitch, kindAt(row), kindAt(row - 1));
+            slab(c, R, g, g.floor - row * g.pitch, seed + row, kindAt(row), kindAt(row - 1));
+            if (row && !(row === 1 && walkers)) rail(c, R, g, g.floor - row * g.pitch);
           }
           ribbon(c, g, g.floor + 34, 300, k.structDeep);
         }
@@ -807,12 +848,12 @@ export class Gallery {
       },
       { res: 0.71 * res, defocus: o.defocus }
     );
-    const first = g.floor - (o.furnish ? 570 : 205);
+    const above = g.floor - (o.furnish ? 570 : 205);
     this.deck = bakeAt(
       2840,
-      g.floor - first + (o.floorDepth ?? 650),
+      g.floor - above + (o.floorDepth ?? 650),
       460,
-      -first,
+      -above,
       (c) => {
         paintFloor(c, R, g.floor, o);
         this.mirror(c, g.floor);
@@ -839,7 +880,7 @@ export class Gallery {
       s = 0.5;
     sheet.width = Math.ceil(a.w * s);
     sheet.height = Math.ceil(tall * s);
-    const q = sheet.getContext('2d')!;
+    const q = sheet.getContext('2d', { willReadFrequently: true })!;
     q.setTransform(s, 0, 0, -s, 0, tall * s);
     const u = (a.u1 - a.u0) * from.width / (a.w + 2 * a.pad);
     const v = (a.v1 - a.v0) * from.height / (a.h + 2 * a.pad);
@@ -879,6 +920,11 @@ export class Gallery {
       const a = (o.lights ?? 1) * Math.max(0, Math.sin(2.3 * t + q.seed)) ** 6;
       if (a > 0.01) st.glow(q.x, q.y, 8, q.warm ? k.led : k.slot, { depth, alpha: a * 0.77 });
     }
+    for (const q of this.folk) {
+      const { along, up, face, lean } = beat(t + q.phase, Math.abs(q.to - q.from), q.stay), x = lerp(q.from, q.to, along), [y, s] = q.at(x), dir = face * Math.sign(q.to - q.from);
+      st.sprite(q.art, x, y - up * s, { depth, blur, haze, sx: dir * 0.9 * s, sy: 0.9 * s, rot: lean * dir, rim: 0 });
+    }
+    if (this.rail) st.sprite(this.rail, 0, 0, { depth, blur, haze });
     st.sprite(this.deck, 0, 0, { depth: 1 + (depth - 1) * 0.46, blur: blur * 0.63 });
     st.glow(904, this.floor - 32, 890, k.holo, { ry: 174, depth, alpha: 0.13 });
   }

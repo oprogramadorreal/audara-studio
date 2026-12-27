@@ -396,21 +396,21 @@ export function paintChip(c: C2, R: Rig, size: number,
           c.fillRect(.073, u, .024, .024); c.fillRect(.9, u, .024, .024);
         }
       } else if (depth > .05) {
-        // A plain thick side. Its edges catch the light, a groove runs along it and a few contacts sit in the groove.
-        const bright = i % 2 === 1;
-        c.fillStyle = lgrad(c, 0, 0, 1, 0, bright
-          ? [[0, mixs(front, light, .62)], [.09, mixs(front, light, .2)], [.34, mixs(front, k.metalLit, .2)], [.38, front], [.8, front], [1, mixs(front, light, .34)]]
-          : [[0, mixs(front, k.rackGroove, .5)], [.52, front], [.56, mixs(front, k.metalLit, .13)], [.9, mixs(front, k.metalLit, .13)], [1, mixs(front, light, .5)]]);
+        // Gold plate on the side the lamp reaches and dark enamel on the other, a row of contacts down a groove in both.
+        const gold = o.brass && i % 2 === 1;
+        c.fillStyle = lgrad(c, 0, 0, 1, .03, gold
+          ? [[0, glint], [.12, light], [.38, mixs(k.metal, light, .5)], [.6, glint], [.65, light], [.86, k.windowWarm], [1, glint]]
+          : [[0, mixs(front, light, .5)], [.05, mixs(front, k.metalLit, .1)], [.46, mixs(front, k.metalLit, .34)], [.5, front], [.86, front], [.95, mixs(front, light, .16)], [1, mixs(front, light, .6)]]);
         c.fillRect(0, 0, 1, 1);
-        c.fillStyle = css(k.ink, .5); c.fillRect(.06, .4, .88, .2);
-        c.fillStyle = css(k.metalLit, .3); c.fillRect(.06, .59, .88, .05);
-        for (const [u, n] of [[.13, 3], [.47, 2], [.76, 4]] as const) for (let j = 0; j < n; j++) {
-          c.fillStyle = j ? css(light, .86) : glint;
-          c.fillRect(u + j * .031, .43, j ? .015 : .021, .14);
+        c.fillStyle = css(k.ink, gold ? .46 : .62); c.fillRect(.03, .22, .94, .5);
+        for (let j = 0; j < 23; j++) {
+          const u = .05 + j * .0392, w = [.013, .027, .013, .02][j % 4]!;
+          c.fillStyle = !gold && j % 7 === 5 ? k.slot : j % 3 ? light : glint;
+          c.fillRect(u, j % 6 === 4 ? .44 : .33, w, j % 6 === 4 ? .18 : .32);
         }
-        c.fillStyle = light; c.fillRect(0, .9, 1, .1);
-        c.fillStyle = glint; c.fillRect(0, 0, 1, .1);
-        c.fillStyle = css(light, .34); c.fillRect(0, .1, 1, .12);
+        for (let j = 0; j < 6; j++) { c.fillStyle = css(gold ? glint : light, .7); c.fillRect(.057 + j * .156, .79, .114, .06); }
+        c.fillStyle = light; c.fillRect(0, .91, 1, .09);
+        c.fillStyle = glint; c.fillRect(0, 0, 1, .11);
       } else {
         c.fillStyle = css(k.ink, .4); c.fillRect(.05, .3, .9, .4);
         c.fillStyle = light; c.fillRect(0, 0, 1, .16);
@@ -421,7 +421,7 @@ export function paintChip(c: C2, R: Rig, size: number,
     c.fillStyle = col; c.fill(q);
     c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
   };
-  const depth = o.core ? .866 : o.brass ? .087 : .067;
+  const depth = o.core ? .866 : o.brass ? .1 : .078;
   c.lineJoin = 'round';
   // Gold pins stand on the hidden face, tall over the middle and thinning out before the corners.
   const pinShade = mixs(light, k.rackGroove, .5), pin = size * .0135;
@@ -429,8 +429,8 @@ export function paintChip(c: C2, R: Rig, size: number,
   for (let j = 0; j < 4; j++) for (const [r, n] of [[.47, 21], [.37, 15]] as const) for (let i = 0; i < n; i++) {
     const q = edge(j, ((i + .5) / n - .5) * 2 * r * .96, r), [x, y] = p(...q, depth);
     const g = hash(i + 37 * j, n), tall = Math.exp(-((x / size / .3) ** 2));
-    if (g < .2 + .5 * (1 - tall)) continue;
-    pins.push([x, y, size * (.018 + .062 * tall * (.55 + .45 * hash(n + j, i))), i % 3 === 0]);
+    if (r < .4 && g < .3 + .5 * (1 - tall)) continue;
+    pins.push([x, y, size * (.03 + .054 * tall * (.5 + .5 * hash(n + j, i))), i % 3 === 0]);
   }
   for (const [x, y, high, bright] of o.core ? [] : pins.sort((a, b) => b[1] - a[1])) {
     c.fillStyle = lgrad(c, x - pin / 2, 0, x + pin / 2, 0, [[0, pinShade], [.4, light], [.62, bright ? glint : light], [1, pinShade]]);

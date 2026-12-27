@@ -423,8 +423,29 @@ function flowerHead(
   c.restore();
 }
 
+// A tall spike of florets, as a lupin's: big and open low on the stem, closed buds at its tip. `at` runs along the stem.
+function spire(c: C2, at: (t: number) => Pt, r: number, rnd: () => number, o: { lx: number; petal: string; lit: string; shade: string; bud: string }) {
+  const rows = 11 + Math.floor(rnd() * 5), from = 0.3 + 0.12 * rnd(), wide = r * (0.62 + 0.2 * rnd());
+  const size = (u: number) => wide * lerp(1, 0.2, u ** 1.25) * smoothstep(-0.12, 0.08, u);
+  // The deep colour between the florets first, then the florets, each with its upper lip in the light.
+  const left: Pt[] = [], right: Pt[] = [];
+  for (let i = 0; i <= 8; i++) { const [x, y] = at(lerp(from, 1, i / 8)), s = size(i / 8) * 0.92; left.push([x - s, y]); right.unshift([x + s, y]); }
+  c.fillStyle = o.shade; c.fill(polyPath([...left, ...right]));
+  for (let i = 0; i < rows; i++) {
+    const u = i / (rows - 1), [x, y] = at(lerp(from, 1, u)), s = size(u), f = s * 0.5;
+    for (const q of i % 2 ? [-0.98, 0.98, 0] : [-0.52, 0.52]) {
+      const v = clamp(0.5 + 0.55 * q * o.lx + 0.24 * (u - 0.4) + 0.2 * (rnd() - 0.5)), fx = x + q * s, fy = y - Math.abs(q) * 0.3 * s;
+      const tone = v < 0.5 ? mixs(o.shade, o.petal, 0.3 + v * 1.4) : mixs(o.petal, o.lit, (v - 0.5) * 1.5);
+      c.fillStyle = u > 0.82 ? mixs(tone, o.bud, (u - 0.82) * 3) : tone;
+      c.fill(ell(fx, fy, f * 0.92, f * 0.72, q * -0.5));
+      if (f > 2.2 && v > 0.36) { c.fillStyle = css(o.lit, 0.3 + 0.5 * v); c.fill(ell(fx + 0.2 * f * o.lx, fy - 0.3 * f, f * 0.56, f * 0.3, q * -0.5)); }
+    }
+  }
+}
+
 /** A small drift of flowers, from the foot at the origin. Leave half
  * the width on either side. Vary the petal and heart for new species.
+ * `form: 'spire'` grows tall spikes of small florets, as lupins, in place of open heads.
  * Shade (0..1) cools the flowers under a large plant or tree. `size` scales the heads
  * alone: many small ones read as further away than a few big ones. */
 export function paintWildflowers(
@@ -442,9 +463,10 @@ export function paintWildflowers(
     light?: Pt;
     shade?: number;
     size?: number;
+    form?: 'open' | 'spire';
   } = {}
 ) {
-  const n = Math.round(o.n ?? 5);
+  const n = Math.round(o.n ?? 5), tall = o.form === 'spire';
   if (!(w > 0 && h > 0 && n > 0 && Number.isFinite(n))) return;
   const rnd = mulberry32(o.seed ?? 47),
     k = R.c,
@@ -483,10 +505,15 @@ export function paintWildflowers(
     }
     const petal = mixs(o.petal ?? mixs(k.paper, k.lampLight, 0.47), R.hex.fill, exposure);
     const heart = mixs(o.heart ?? k.warmLight, base, exposure * 0.58);
-    flowers.push({ x, y, r, petal, heart });
+    flowers.push({ x, y, r, petal, heart, start, bow });
   }
   flowers.sort((a, b) => a.y - b.y);
-  for (const { x, y, r, petal, heart } of flowers) {
+  for (const { x, y, r, petal, heart, start, bow } of flowers) {
+    if (tall) {
+      const at = (t: number): Pt => [lerp(lerp(start, bow, t), lerp(bow, x, t), t), y * t];
+      spire(c, at, r, rnd, { lx, petal, lit: mixs(petal, R.hex.key, 0.58), shade: mixs(petal, k.leafNear, 0.46), bud: mixs(base, lit, 0.5) });
+      continue;
+    }
     c.save();
     c.translate(x, y);
     c.rotate((0.42 * x) / w + 0.94 * (rnd() - 0.5));
@@ -2198,18 +2225,19 @@ export function paintWaterline<T>(
   src.width = Math.ceil(w * scale);
   src.height = Math.ceil(h * scale);
   const ink = src.getContext('2d', { willReadFrequently: true })!;
+  // Exactly the caller's scale, so stamps set down in here land on whole texels.
   ink.translate(src.width / 2, src.height);
-  ink.scale(src.width / w, src.height / h);
-  const value = draw(ink);
+  ink.scale(scale, scale);
+  const value = draw(ink), wide = src.width / scale, tall = src.height / scale;
   if (k > 0 && depth > 0) {
     const rnd = mulberry32(o.seed ?? 46);
     c.save();
     c.translate(0, -inset * (1 + depth / h));
     c.scale(1, -1);
-    ripples(c, src, w, depth, rnd, rnd() * TAU, k, drift);
+    ripples(c, src, wide, (depth * tall) / h, rnd, rnd() * TAU, k, drift);
     c.restore();
   }
-  c.drawImage(src, -w / 2, -h, w, h);
+  c.drawImage(src, -wide / 2, -tall, wide, tall);
   src.width = src.height = 1;
   return value;
 }

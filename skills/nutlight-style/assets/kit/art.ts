@@ -104,7 +104,7 @@ export function spare(parts: object, name: string, paint: () => Art) {
   });
 }
 // A palette and its layer need the same source pixels in preview and export.
-const paintScale = () => OWNER?.paintScale ?? SCALE;
+export const paintScale = () => OWNER?.paintScale ?? SCALE;
 
 function makeCanvas(pw: number, ph: number) {
   const cv = document.createElement('canvas');

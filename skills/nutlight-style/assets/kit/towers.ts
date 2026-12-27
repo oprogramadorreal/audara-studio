@@ -4,7 +4,7 @@
 // make the skyline, so each kind has its own outline.
 import { clamp, lerp, mulberry32, noise2, smoothstep } from '../engine/util';
 import { css, mixs } from './color';
-import { pool, type C2 } from './finish';
+import { band, pool, type C2 } from './finish';
 import type { Rig } from './light';
 import { ell, lgrad } from './props';
 
@@ -95,7 +95,8 @@ export function paintTower(c: C2, R: Rig, x: number, y: number, w: number, h: nu
     }
     // Two of three towers burn warm, the third cool. Far off a pane is a speck, and fewer of them reach us.
     const glow = tone !== pane || spark() < 0.68 ? mixs(tone, k.paper, 0.34) : mixs(cool, k.paper, 0.5),
-      strong = 1 - 0.3 * far;
+      strong = 1 - 0.3 * far,
+      sets = [new Path2D(), new Path2D(), new Path2D()];
     for (let j = spark() < 0.5 ? 1 : 0; j < n; ) {
       const group = 1 + Math.floor(2.4 * spark()),
         on = spark() < 0.5 + 0.6 * much,
@@ -106,11 +107,11 @@ export function paintTower(c: C2, R: Rig, x: number, y: number, w: number, h: nu
           const run = on && v >= a && v <= b,
             one = spark();
           if (one > (run ? 0.86 : 0.05 + 0.12 * much)) continue;
-          c.fillStyle = css(glow, strong * (run ? 0.7 + 0.35 * one : 0.45 + 3 * one));
-          c.fillRect(x0 + gap + j * dx, v, dx * 0.56, dy * 0.44);
+          sets[run ? (one < 0.43 ? 1 : 2) : 0]!.rect(x0 + gap + j * dx, v, dx * 0.56, dy * 0.44);
         }
       j += spark() < 0.7 ? 1 : 2;
     }
+    sets.forEach((p, i) => { c.fillStyle = css(glow, strong * [0.55, 0.78, 0.96][i]!); c.fill(p); });
   };
 
   // One straight-sided volume, with its foot sunk in the air and in the light of the street.
@@ -357,6 +358,186 @@ export function paintTower(c: C2, R: Rig, x: number, y: number, w: number, h: nu
   c.restore();
 }
 
+/** A tower of glass with its lights on, centred at its foot (x, y): a narrow bright face, lit floors and a glazed crown
+ * under a mast. `uplight` lights it from the street in that colour. Stand it among the darker towers of `paintTower`. */
+export function paintHighrise(
+  c: C2,
+  R: Rig,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  o: { seed?: number; far?: number; crown?: boolean; lantern?: boolean; uplight?: string } = {}
+) {
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c,
+    far = clamp(o.far ?? 0.18),
+    rnd = mulberry32(o.seed ?? Math.round(x + 5 * h));
+  const day = R.night < 0.45,
+    fog = (col: string) => mixs(col, k.towerHaze, far);
+  const shade = fog(k.towerSide),
+    edge = fog(k.towerEdge),
+    body = fog(k.tower);
+  const lamp = fog(mixs(k.lampLight, k.cloudLit, 0.24)),
+    glass = fog(day ? k.paper : k.slot);
+  c.save();
+  c.translate(x, y);
+  const r = w / 2,
+    shoulder = -h + Math.min(0.18 * h, w * 0.85),
+    crown = o.crown ?? rnd() < 0.52;
+  const foot = new Path2D();
+  foot.moveTo(-r, 0);
+  foot.lineTo(-r, shoulder + w * 0.43);
+  if (crown) foot.bezierCurveTo(-r, shoulder, 0.1 * r, shoulder - 0.17 * w, 0.5 * r, shoulder);
+  else {
+    foot.lineTo(-0.81 * r, shoulder + 0.15 * w);
+    foot.lineTo(r * 0.47, shoulder);
+  }
+  foot.lineTo(r, shoulder + w * 0.27);
+  foot.lineTo(r, 0);
+  foot.closePath();
+  c.save();
+  c.clip(foot);
+  c.fillStyle = lgrad(c, -r, 0, r, 0, [
+    [0, edge],
+    [0.04, body],
+    [0.26, shade],
+    [0.57, body],
+    [0.71, body],
+    [0.72, edge],
+    [0.75, shade],
+    [0.9, body],
+    [1, edge],
+  ]);
+  c.fillRect(-r, -h, w, h);
+  const variant = Math.abs(o.seed ?? Math.round(x)) % 6;
+  const pane = crown || variant === 3 ? glass : edge;
+  c.fillStyle = lgrad(c, 0, shoulder, 0, 0, [
+    [0, pane],
+    [0.36, css(pane, 0.93)],
+    [0.42, css(pane, 0.68)],
+    [1, css(pane, 0.22)],
+  ]);
+  c.fillRect(0.46 * r, shoulder, 0.41 * r, h);
+  c.fillStyle = css(k.paper, 0.34);
+  c.fillRect(0.49 * r, shoulder, 0.042 * w, h);
+  const n = Math.max(2, Math.floor(w / 13)),
+    dy = Math.max(5, w * 0.136);
+  const lit = rnd() * 0.38 + 0.43;
+  const highlight = mixs(glass, k.paper, 0.37);
+  // Panes of one tone and strength go down as one shape: a tower has hundreds.
+  const dark = new Path2D(), seams = new Path2D(), panes = [lamp, highlight].map((tone) => ({ tone, at: [new Path2D(), new Path2D(), new Path2D()] }));
+  for (let j = 0; j < n; j++) {
+    const u = -r + (0.09 + (j * 0.58) / n) * w,
+      { at } = panes[rnd() < 0.43 ? 0 : 1]!;
+    for (let v = shoulder + w * 0.27; v < -3; v += dy) {
+      const on = rnd() < lit;
+      (on ? at[Math.floor(rnd() * 3)]! : dark).rect(u, v, (0.356 * w) / n, dy * (variant === 4 ? 0.52 : 0.31));
+      if (j === 0) seams.rect(r * 0.51, v, r * 0.41, 0.65);
+    }
+  }
+  c.fillStyle = css(shade, 0.7);
+  c.fill(dark);
+  for (const { tone, at } of panes) at.forEach((p, i) => { c.fillStyle = css(tone, 0.6 + 0.2 * i); c.fill(p); });
+  c.fillStyle = css(shade, 0.28);
+  c.fill(seams);
+  // Some buildings catch a continuous reflection. Others break
+  // into bands of light on the curved landings between floors.
+  if (variant === 2 || variant === 3) {
+    const x = variant === 2 ? -0.71 * r : -0.54 * r;
+    c.fillStyle = lgrad(c, 0, shoulder, 0, 0, [
+      [0, highlight],
+      [0.3, glass],
+      [0.87, css(edge, 0.13)],
+    ]);
+    c.fillRect(x, shoulder, w * 0.157, h);
+    c.fillStyle = css(k.paper, 0.64);
+    c.fillRect(x, shoulder, w * 0.034, h);
+    c.fillStyle = shade;
+    c.fillRect(x + w * 0.16, shoulder, w * 0.041, h);
+  } else if (variant === 0 || variant === 5) {
+    const line = new Path2D(), core = new Path2D(), glow = new Path2D();
+    for (let z = shoulder + w * 0.49; z < -dy; z += dy * (variant === 0 ? 6 : 3)) {
+      const h = dy * 0.92;
+      band(c, 0, z, r, 0.63 * h, h, shade, body, edge);
+      glow.rect(-r, z - h * 0.4, w * 0.92, h * 1.1);
+      line.rect(-r, z, w * 0.88, h * 0.26);
+      core.rect(-r * 0.92, z + h * 0.03, w * 0.8, h * 0.12);
+    }
+    c.fillStyle = css(highlight, 0.24);
+    c.fill(glow);
+    c.fillStyle = highlight;
+    c.fill(line);
+    c.fillStyle = css(k.paper, 0.6);
+    c.fill(core);
+  }
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [
+    [0, css(edge, 0)],
+    [0.61, css(edge, 0)],
+    [1, css(edge, 0.36)],
+  ]);
+  c.fillRect(-r, -h, w, h);
+  if (o.uplight) {
+    // Spill from the doors and a narrow reflection up the glass.
+    c.fillStyle = lgrad(c, 0, -0.71 * h, 0, 0, [
+      [0, css(o.uplight, 0)],
+      [0.58, css(o.uplight, 0.22)],
+      [0.88, css(o.uplight, 0.81)],
+      [1, k.paper],
+    ]);
+    c.fillRect(-r, -0.71 * h, w, 0.71 * h);
+    c.fillStyle = lgrad(c, 0, -h, 0, 0, [
+      [0, css(k.paper, 0)],
+      [0.28, css(k.paper, 0.83)],
+      [0.72, css(k.paper, 0.37)],
+      [1, k.paper],
+    ]);
+    c.fillRect(-r, -h, w * 0.086, h);
+    c.fillRect(r * 0.31, -h, w * 0.044, h);
+  }
+  if (o.lantern) {
+    // A glazed spine that tapers with the roof. A wide slot of
+    // reflected sky beside it breaks up the grid of lit floors.
+    const u = r * 0.18;
+    c.beginPath();
+    c.moveTo(-u, -h + w * 0.26);
+    c.lineTo(u, shoulder + w * 0.24);
+    c.lineTo(r * 0.34, 1);
+    c.lineTo(-r * 0.52, 1);
+    c.lineTo(-r * 0.39, shoulder + w * 0.31);
+    c.closePath();
+    c.fillStyle = lgrad(c, -r * 0.52, 0, r * 0.34, 0, [
+      [0, shade],
+      [0.12, edge],
+      [0.23, k.paper],
+      [0.29, glass],
+      [0.73, edge],
+      [0.81, glass],
+      [1, shade],
+    ]);
+    c.fill();
+    c.fillStyle = css(k.paper, 0.89);
+    for (let v = shoulder + w * 0.32; v < 0; v += dy) c.fillRect(-r * 0.19, v, r * 0.24, dy * 0.62);
+    pool(c, 0.09 * w, shoulder + w * 0.33, w * 0.77, w * 0.38, glass, 0.72);
+    pool(c, -w * 0.13, 0, w * 0.79, h * 0.33, k.lampLight, 0.94);
+  }
+  c.restore();
+  c.strokeStyle = css(edge, 0.7);
+  c.lineWidth = Math.max(0.75, w * 0.012);
+  c.stroke(foot);
+  if (crown) {
+    c.fillStyle = css(pane, 0.76);
+    c.fillRect(w * 0.23, shoulder + w * 0.3, w * 0.112, Math.min(w * 1.6, h * 0.22));
+    c.fillStyle = css(k.paper, 0.5);
+    c.fillRect(w * 0.25, shoulder + w * 0.32, w * 0.05, Math.min(w * 1.5, h * 0.2));
+    c.fillStyle = shade;
+    c.fillRect(-0.12 * w, -h, 0.023 * w, h + shoulder + 0.05 * w);
+    c.fillStyle = lamp;
+    c.fill(ell(-0.1 * w, -h, 1.28, 1.28));
+  }
+  c.restore();
+}
+
 export interface SkylineOptions {
   /** The ends of the street and the line it stands on. */
   from: number;
@@ -375,11 +556,35 @@ export interface SkylineOptions {
   glow?: number;
 }
 
+/** What a lit building lays on the water in front of it: where it stands, how wide and tall, and its light. */
+export interface Shine { x: number; w: number; h: number; tone: string }
+/** The lights of a city in the water at its foot (y): under each one a broken column that opens and thins on its way here.
+ * Give it what `paintSkyline` returns. */
+export function paintShine(c: C2, y: number, shines: readonly Shine[], o: { seed?: number; alpha?: number; long?: number } = {}) {
+  const rnd = mulberry32(o.seed ?? 91), alpha = o.alpha ?? 1, long = o.long ?? 0.8, steps = 5;
+  // Strokes of one tone and strength go down as one shape.
+  const inks = new Map<string, Path2D[]>();
+  for (const { x, w, h, tone } of shines) {
+    const paths = inks.get(tone) ?? Array.from({ length: steps }, () => new Path2D()), tall = h * long;
+    inks.set(tone, paths);
+    c.fillStyle = lgrad(c, 0, y, 0, y + tall * 0.7, [[0, css(tone, 0.34 * alpha)], [0.4, css(tone, 0.13 * alpha)], [1, css(tone, 0)]]);
+    c.fillRect(x - w * 0.3, y, w * 0.6, tall * 0.7);
+    for (let i = 0, n = 16 + tall * 0.24; i < n; i++) {
+      const v = rnd() ** 1.25, at = y + v * tall, l = w * (0.24 + 0.6 * rnd()) * (0.8 + 0.7 * v), t = 0.8 + 2.4 * v * rnd(), u = x + w * (rnd() - 0.5) * (0.5 + 0.8 * v);
+      const p = paths[Math.min(steps - 1, Math.floor((1 - v) * steps * (0.6 + 0.6 * rnd())))]!;
+      p.moveTo(u - l / 2, at);
+      p.quadraticCurveTo(u, at - t, u + l / 2, at);
+      p.quadraticCurveTo(u, at + t, u - l / 2, at);
+    }
+  }
+  for (const [tone, paths] of inks) paths.forEach((p, i) => { c.fillStyle = css(tone, (0.12 + (0.72 * i) / (steps - 1)) * alpha); c.fill(p); });
+}
+
 /** A city street seen across water or land. Towers stand in small groups with sky between them, low where the view
- * opens and tall at the sides, and every one takes its light from the opening. */
-export function paintSkyline(c: C2, R: Rig, o: SkylineOptions) {
-  const { from, to, y, height } = o;
-  if (!(to > from && height > 0)) return;
+ * opens and tall at the sides, and every one takes its light from the opening. Returns the lights it would throw on water. */
+export function paintSkyline(c: C2, R: Rig, o: SkylineOptions): Shine[] {
+  const { from, to, y, height } = o, shines: Shine[] = [];
+  if (!(to > from && height > 0)) return shines;
   const k = R.c,
     centre = o.centre ?? (from + to) / 2,
     gap = o.gap ?? (to - from) * 0.12,
@@ -390,11 +595,11 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions) {
   const lamps = mixs(k.windowWarm, k.lampLight, 0.5);
   const rows = [
     // far off: a carpet of small roofs that crosses the opening too
-    { far: 0.86, w: [8, 17], h: [0.06, 0.26], low: 0.55, join: 0.5, space: 0.5, group: 5, glass: 0.24 },
-    { far: 0.56, w: [13, 26], h: [0.16, 0.5], low: 0.42, join: 0.4, space: 1.5, group: 3, glass: 0.42 },
-    { far: 0.26, w: [20, 38], h: [0.3, 0.74], low: 0.4, join: 0.32, space: 2.2, group: 3, glass: 0.22 },
-    { far: 0.03, w: [30, 56], h: [0.44, 1], low: 0.42, join: 0.24, space: 3.4, group: 2, glass: 0 },
-    { far: 0, w: [74, 118], h: [1.06, 1.36], low: 0, join: 0.2, space: 4.2, group: 2, glass: 0 },
+    { far: 0.8, w: [8, 17], h: [0.06, 0.28], low: 0.55, join: 0.5, space: 0.34, group: 6, glass: 0.4 },
+    { far: 0.5, w: [13, 27], h: [0.18, 0.54], low: 0.42, join: 0.4, space: 0.7, group: 4, glass: 0.5 },
+    { far: 0.22, w: [20, 40], h: [0.32, 0.78], low: 0.4, join: 0.3, space: 1.1, group: 3, glass: 0.54 },
+    { far: 0.03, w: [30, 58], h: [0.44, 1], low: 0.42, join: 0.2, space: 1.9, group: 2, glass: 0.5 },
+    { far: 0, w: [74, 118], h: [1.06, 1.36], low: 0, join: 0.16, space: 3, group: 2, glass: 0.5 },
   ].slice([3, 1, 0, 0][ranks - 1], ranks === 4 ? 5 : 4);
   rows.forEach((row, n) => {
     const rnd = mulberry32(seed + 71 * n);
@@ -415,15 +620,19 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions) {
           bright = rnd(),
           bay = rnd(),
           tone = rnd();
-        paintTower(c, R, u, y, w, tall, {
+        // Every other tower is glass with its lights on. The dark ones between them give those their shine.
+        if (glass < row.glass && tall > w * 2.4) {
+          paintHighrise(c, R, u, y, w, tall, { seed: seed + Math.round(u * 3) + n, far: row.far * 0.8, crown: bright < 0.6, lantern: glow > 0 && row.far < 0.4 && bay < 0.24, uplight: glow > 0 && tone < 0.3 ? (tone < 0.18 ? k.slot : k.lampLight) : undefined });
+          if (glow > 0) pool(c, u, y, w * 0.9, tall * 0.2, tone < 0.6 ? k.lampLight : k.slot, 0.6 * glow);
+          if (glow > 0 && row.far < 0.7) shines.push({ x: u, w: w * 0.8, h: tall, tone: tone < 0.24 ? k.windowWarm : tone < 0.8 ? k.slot : k.metalLit });
+        } else paintTower(c, R, u, y, w, tall, {
           kind,
           seed: seed + Math.round(u * 3) + n,
           far: row.far * lerp(1, 0.86 + 0.28 * rnd(), 0.7),
           sun: u < centre ? 1 : -1,
           glow: glow * lerp(0.4, 1, rnd()) * (row.far > 0.4 ? 1 : 0.7),
-          // Some of the far ones are glass from top to bottom and stand pale among the rest.
-          model: glow && glass < row.glass ? 0.5 + 0.5 * bright : 0,
-          bay: glow && row.far < 0.7 && w > 14 && bay < 0.28 ? (tone < 0.66 ? 'cool' : 'warm') : undefined,
+          model: glow && bright < 0.3 ? 0.4 + bright : 0,
+          bay: glow && row.far < 0.7 && w > 14 && bay < 0.5 ? (tone < 0.72 ? 'cool' : 'warm') : undefined,
         });
       } else left = 0;
       if (--left > 0) u += w * (1 - row.join * rnd());
@@ -481,4 +690,5 @@ export function paintSkyline(c: C2, R: Rig, o: SkylineOptions) {
       u += wide * (0.9 + 0.7 * rnd());
     }
   }
+  return shines;
 }

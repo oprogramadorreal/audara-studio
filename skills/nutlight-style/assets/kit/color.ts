@@ -72,20 +72,20 @@ function fromLch([L, C, H]: RGB): RGB {
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 }
 /**
- * A surface with a coloured light on it, `k` of the way from its own colour to the light's. It brightens in its own hue
- * first and turns to the light's near the end, through violet and rose and never through green, the way things turn at
- * dusk. A straight mix of a navy wall and a lamp's yellow goes grey half way. Use it wherever paint meets light.
+ * A surface with a coloured light on it, `k` of the way from its own colour to the light's. Where the two are far apart in
+ * hue it keeps its own at first, then goes over quickly: a navy panel under a lamp turns bronze and then gold. A straight
+ * mix of the two is grey half way, and a turn round the colour wheel is pink. Use it wherever paint meets light.
  */
 export function litBy(base: Col, light: Col, k: number): string {
-  const a = lch(base), b = lch(light), t = clamp(k);
-  let turn = ((b[2] - a[2] + 540) % 360) - 180;
-  const green = ((150 - a[2] + 540) % 360) - 180;
-  if (turn && green / turn > 0 && green / turn < 1) turn -= Math.sign(turn) * 360;
-  const h = a[1] < 0.02 ? b[2] : b[1] < 0.02 ? a[2] : a[2] + turn * (Math.abs(turn) < 60 ? t : t ** 2.4);
-  return hex(fromLch([lerp(a[0], b[0], t), lerp(a[1], b[1], t), h]));
+  const a = lch(base), b = lch(light), t = clamp(k), rad = Math.PI / 180;
+  const apart = Math.abs(((b[2] - a[2] + 540) % 360) - 180);
+  const quick = lerp(t, smoothstep(0, 0.69, t), smoothstep(50, 110, apart) * clamp(a[1] / 0.05));
+  const u = lerp(a[1] * Math.cos(a[2] * rad), b[1] * Math.cos(b[2] * rad), quick), v = lerp(a[1] * Math.sin(a[2] * rad), b[1] * Math.sin(b[2] * rad), quick);
+  return hex(fromLch([lerp(a[0], b[0], t), Math.hypot(u, v), Math.atan2(v, u) / rad]));
 }
-/** The same colour with `k` times as much colour in it. Its lightness and hue stay. Mixing a blue with an orange loses it. */
-export const vivid = (c: Col, k: number): string => { const [L, C, H] = lch(c); return hex(fromLch([L, C * k, H])); };
+/** The same colour with `k` times as much colour in it. Its lightness and hue stay. Mixing a blue with an orange loses it.
+ * One that is already full gains nothing: past that a deep blue turns electric. */
+export const vivid = (c: Col, k: number): string => { const [L, C, H] = lch(c); return hex(fromLch([L, C * (k > 1 ? 1 + (k - 1) * (1 - smoothstep(0.13, 0.2, C)) : k), H])); };
 /** What a light looks like where it is nearly gone: a lamp's yellow sinks to amber, a cyan to blue, both richer. An orange
  * stays orange: sent on toward rose it turns every floor and sky it falls on pink. */
 export function ebb(light: Col): string {

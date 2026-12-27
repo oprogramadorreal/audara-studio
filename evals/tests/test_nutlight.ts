@@ -23,7 +23,7 @@ export const makeRT = (w, h, { pxScale }) => ({ texture: {}, width: Math.round(w
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
-export const smooth = null, rr = null, polyPath = null, BUDGET = { texels: 0 };
+export const smooth = null, rr = null, polyPath = null, BUDGET = { texels: 0 }, paintScale = () => 2;
 export function spare(parts, name, paint) { parts[name] = paint(); }
 export function bake(w, h, _, { origin, anchor, pad = 6, rim } = {}) {
   const [ox, oy] = origin ?? [];
@@ -46,7 +46,7 @@ export class Atlas {
 }
 `);
 await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintTerrace = null');
-await Bun.write(path.join(dir, 'kit/towers.ts'), 'export const paintTower = null');
+await Bun.write(path.join(dir, 'kit/towers.ts'), 'export const paintTower = null, paintHighrise = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx,look) {this.ctx = ctx;this.look = look;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, wavePaw, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));

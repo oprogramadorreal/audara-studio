@@ -3,7 +3,7 @@
 // lobes of very unequal size, one flat body tone with a slow gradient in it, and the light as a second shape that shows
 // only on the side toward the sun. Detail gathers there and at the skyline. The rest stays quiet.
 import { clamp, hash, lerp, mulberry32, smootherstep, TAU } from '../engine/util';
-import { polyPath, type Pt } from './art';
+import { paintScale, polyPath, type Pt } from './art';
 import { css, mixs, vivid } from './color';
 import type { C2 } from './finish';
 import type { Rig } from './light';
@@ -412,7 +412,7 @@ export class Grove {
   tree(fir: boolean, n: number, size: number, T: TreeTones): number {
     const key = `${fir ? 'f' : 'l'}${n} ${size.toFixed(2)} ${T.body}${T.shade}${T.lit}${T.k}${T.k > 0.3 ? T.s : ''}`, had = this.made.get(key);
     if (had !== undefined) return had;
-    const { stamps } = this, rnd = mulberry32(this.seed + n * 77 + (fir ? 5 : 0)), tall = fir ? size : size * (1.16 + 0.44 * rnd()), px = tall * stamps.density;
+    const { stamps } = this, rnd = mulberry32(this.seed + n * 77 + (fir ? 5 : 0)), tall = fir ? size : size * (1.16 + 0.44 * rnd()), px = (tall * stamps.density) / paintScale();
     const i = fir ? stamps.add(size * 0.72, tall * 1.04, size * 0.36, tall * 1.02, (g) => woodFir(g, rnd, tall, T, px)) : stamps.add(size * 1.2, tall * 1.12, size * 0.6, tall * 1.06, (g) => broadleaf(g, rnd, size, tall, T, px));
     this.made.set(key, i);
     return i;
@@ -1183,23 +1183,25 @@ function leafy(p: Path2D, rnd: Rnd, x: number, y: number, rx: number, ry: number
 /** A rounded bush or tree crown of radius `r` standing on the origin: masses of leaves in shade, and on each of those that face the light a smaller, brighter mass. */
 function foliage(c: C2, rnd: Rnd, r: number, L: Pt, shade: string, body: string, lit: string) {
   const all: { x: number; y: number; q: number }[] = [{ x: 0.08 * (rnd() - 0.5), y: -0.52, q: 0.5 }];
-  const n = 6 + Math.floor(3 * rnd());
+  // A crown a few texels wide needs no single leaves. Told by the size in the finished film, so a sketch of it has the same.
+  const fine = clamp((r * densityOf(c)) / paintScale() / 24, 0.3, 1), few = (n: number) => Math.max(4, Math.round(n * fine));
+  const n = Math.round((6 + Math.floor(3 * rnd())) * (0.5 + 0.5 * fine)), low = fine < 0.6 ? 3 : 4;
   for (let i = 0; i < n; i++) {
-    const a = Math.PI * (1.06 + (0.88 * (i + 0.3 + 0.4 * rnd())) / n), q = 0.24 + 0.16 * rnd();
+    const a = Math.PI * (1.06 + (0.88 * (i + 0.3 + 0.4 * rnd())) / n), q = (0.24 + 0.16 * rnd()) * (1.22 - 0.22 * fine);
     all.push({ x: Math.cos(a) * (0.98 - q), y: -0.34 + Math.sin(a) * (0.86 - q), q });
   }
-  for (let i = 0; i < 4; i++) { const q = 0.2 + 0.12 * rnd(); all.push({ x: (i / 1.5 - 1) * 0.66 + 0.16 * (rnd() - 0.5), y: -q * 0.72, q }); }
+  for (let i = 0; i < low; i++) { const q = (0.2 + 0.12 * rnd()) * (1.22 - 0.22 * fine); all.push({ x: ((2 * i) / (low - 1) - 1) * 0.66 + 0.16 * (rnd() - 0.5), y: -q * 0.72, q }); }
   c.save(); c.scale(r, r);
   // Where the light falls has draws of its own, so turning it leaves every leaf in place.
   const p = new Path2D(), mid = new Path2D(), sun = new Path2D(), glint = mulberry32(Math.floor(rnd() * 2 ** 31));
   for (const { x, y, q } of all) {
-    leafy(p, rnd, x, y, q * 1.08, Math.min(q, -y + 0.04), Math.round(9 + 9 * q));
+    leafy(p, rnd, x, y, q * 1.08, Math.min(q, -y + 0.04), few(9 + 9 * q));
     // How far this mass faces the light, from its place in the crown.
     const f = x * L[0] + (y + 0.5) * L[1] * 1.15 + 0.3 * (glint() - 0.5);
-    leafy(mid, glint, x + L[0] * q * 0.3, y + L[1] * q * 0.32, q * 0.92, q * 0.86, 11);
+    leafy(mid, glint, x + L[0] * q * 0.3, y + L[1] * q * 0.32, q * 0.92, q * 0.86, few(11));
     if (f > 0.02) {
       const k = 0.44 + 0.46 * clamp(f * 1.4);
-      leafy(sun, glint, x + L[0] * q * (1.12 - k * 0.72), y + L[1] * q * (1.1 - k * 0.7), q * k, q * k * 0.8, 9);
+      leafy(sun, glint, x + L[0] * q * (1.12 - k * 0.72), y + L[1] * q * (1.1 - k * 0.7), q * k, q * k * 0.8, few(9));
     }
   }
   c.fillStyle = shade; c.fill(p);
@@ -1222,6 +1224,46 @@ export function paintCrown(c: C2, R: Rig, radius: number, o: { seed?: number; ba
 export function planting(R: Rig, u: number) {
   const k = R.c, cool = mixs(k.leafTealLit, k.leafTeal, 0.42);
   return { base: mixs(cool, mixs(k.plant, k.leafTealLit, 0.15), u), lit: mixs(mixs(k.leafTealLit, k.plantLit, 0.4), k.plantLit, u) };
+}
+/** Beds of crowns set down from a few painted ones, so that a hundred cost little more than a dozen. `crown` notes one with
+ * its foot at (x, y), in the tones `planting` gives, and `set` puts down on `c` those noted since the last time, in that
+ * order, from where its origin is now. Every bed of one painting can share a garden. */
+export class Garden {
+  private readonly stamps: Stamps;
+  private readonly made = new Map<string, number>();
+  private marks: Mark[] = [];
+  constructor(density: number, private readonly R: Rig, private readonly light?: Pt) { this.stamps = new Stamps(density); }
+  /** `tall` stretches it upward. */
+  crown(x: number, y: number, r: number, seed: number, tone: { base: string; lit: string }, tall = 1) { this.plant(x, y, r, seed, tone, tall, 0); }
+  /** A small tree: such a crown, `r` to a side, on a forked stem. */
+  tree(x: number, y: number, r: number, seed: number, tone: { base: string; lit: string }) { this.plant(x, y, r, seed, tone, 1.4, 0.55); }
+  private plant(x: number, y: number, r: number, seed: number, tone: { base: string; lit: string }, stretch: number, stem: number) {
+    if (!(r > 0)) return;
+    // The smaller they are, the fewer sizes and shapes tell them apart.
+    const small = r < 20, step = small ? 1.3 : 1.17, size = step ** Math.round(Math.log(r) / Math.log(step)), n = Math.abs(Math.floor(seed)) % (small ? 4 : 7), key = `${size.toFixed(2)} ${n} ${stretch}${stem}${tone.base}${tone.lit}`;
+    let i = this.made.get(key);
+    if (i === undefined) {
+      const tall = stretch * [1, 0.88, 1.12, 1.26, 0.95, 1.05, 1.18][n]!, foot = stem * size, lean = n % 2 ? 1 : -1;
+      i = this.stamps.add(size * 2.3, size * 1.36 * tall + foot, size * 1.15, size * 1.26 * tall + foot, (g) => {
+        g.fillStyle = this.R.c.leafNear;
+        if (stem) g.fillRect(-0.07 * size, -foot - 0.3 * size, 0.14 * size, foot + 0.3 * size);
+        g.save();
+        g.translate(0, -foot); g.scale(1, tall);
+        paintCrown(g, this.R, size, { seed: 31 + n * 7, ...tone, light: this.light });
+        g.restore();
+        if (!stem) return;
+        g.strokeStyle = css(this.R.c.leafNear, 0.85); g.lineWidth = 0.085 * size; g.lineCap = 'round'; g.lineJoin = 'round';
+        g.beginPath();
+        g.moveTo(-0.32 * lean * size, -foot - 0.62 * size); g.lineTo(0, -foot - 0.12 * size); g.lineTo(0.27 * lean * size, -foot - 0.84 * size);
+        g.moveTo(0, -foot * 0.7); g.lineTo(0.02 * lean * size, -foot - 1.1 * size);
+        g.stroke();
+      });
+      this.made.set(key, i);
+    }
+    this.marks.push({ i, x, y });
+  }
+  set(c: C2) { this.stamps.put(c, this.marks); this.marks = []; }
+  done() { this.stamps.done(); this.made.clear(); }
 }
 /** Places for a row of plants across -r..r, about `pitch` apart: bunched here and open there, never evenly spaced. */
 export function planted(rnd: Rnd, r: number, pitch: number): number[] {

@@ -59,7 +59,8 @@ function tower(): N.Illustration {
 const arrive = (t: number, x: number) => t - 0.14 * x;
 const wind = N.breeze({ span: 15, seed: 19, gust: (t, x) => 0.62 * N.window01(arrive(t, x), 4.47, 5.94, 0.642, 0.8) });
 function field() {
-  const tuft = (seed: number, n: number, base: string, petal?: string): N.Illustration => [
+  type Bloom = { n: number; petal?: string; size?: number; form?: 'spire' };
+  const tuft = (seed: number, base: string, bloom?: Bloom): N.Illustration => [
     364,
     188,
     (c) => {
@@ -75,7 +76,7 @@ function field() {
         flowers: 0,
       });
       c.restore();
-      if (n) N.paintWildflowers(c, sky, 330, 176, { n, petal, seed, size: 0.52 });
+      if (bloom) N.paintWildflowers(c, sky, 330, 176, { seed, size: 0.52, ...bloom });
     },
     { anchor: [0.5, 182 / 188], flex: { root: [0, 182], tip: [0, 32], sway: 27, leaf: 44 } },
   ];
@@ -85,13 +86,14 @@ function field() {
       linen: wheel(true),
       house: tower(),
       axle,
-      clover: tuft(322, 6, k.meadow),
-      wood: tuft(223, 0, N.mixs(k.leafTeal, k.fieldShade, 0.42)),
-      grass: tuft(56, 0, k.field),
-      straw: tuft(91, 0, N.mixs(k.field, k.meadow, 0.5)),
-      marigold: tuft(564, 7, k.meadow, k.windowWarm),
-      leaf: tuft(28, 0, k.fieldShade),
-      poppy: tuft(44, 5, N.mixs(k.leafTeal, k.fieldShade, 0.5), N.FUR.coral.light),
+      clover: tuft(322, k.meadow, { n: 5, size: 0.74 }),
+      wood: tuft(223, N.mixs(k.leafTeal, k.fieldShade, 0.2)),
+      grass: tuft(56, k.field),
+      straw: tuft(91, N.mixs(k.field, k.meadow, 0.5)),
+      marigold: tuft(564, k.meadow, { n: 6, petal: k.windowWarm, size: 0.7 }),
+      leaf: tuft(28, N.mixs(k.fieldShade, k.leafTeal, 0.3)),
+      poppy: tuft(44, N.mixs(k.leafTeal, k.fieldShade, 0.4), { n: 5, petal: N.FUR.coral.light, size: 0.72 }),
+      lupin: tuft(71, N.mixs(k.leafTeal, k.plant, 0.6), { n: 7, petal: N.mixs(k.hill, k.skyTop, 0.5), size: 0.9, form: 'spire' }),
     },
     1.06
   );
@@ -134,14 +136,14 @@ export default class Mills extends Scene {
     });
     this.st.place(ground, 64, [0, 0, -5], { facing: 'ground' }).scale.y = 36;
     const avoid = this.mills.map(({ base }) => ({ a: [base.position.x, base.position.z] as N.Pt, r: 0.93 }));
-    const { clover, wood, grass, straw, marigold, leaf, poppy } = this.sheet;
+    const { clover, wood, grass, straw, marigold, leaf, poppy, lupin } = this.sheet;
     // A few big ones carry the field on to the water.
     const bunches = [...N.scatter(550, 700, -11, -13, 22, 21, { radius: 0.312, avoid }), ...N.scatter(64, 41, -17, -19, 34, 5.6, { radius: 0.66 })];
     const beds = bunches.map(([x, z], i) => {
       // Light and shade cross the field in broad bands, and flowers grow in drifts inside them.
       // One plant of each kind after another would be static at this distance.
-      const u = N.hash(i), sun = N.noise2(x * 0.15 + 3, z * 0.42) + 0.24 * (u - 0.5), drift = N.noise2(x * 0.34 - 5, z * 0.52 + 9);
-      const plant = sun < -0.16 ? (drift > 0.3 ? poppy : u < 0.5 ? wood : leaf) : drift > 0.34 ? marigold : drift < -0.42 ? clover : u < 0.62 ? grass : straw;
+      const u = N.hash(i), sun = N.noise2(x * 0.2 + 3, z * 0.55) + 0.34 * (u - 0.5), drift = N.noise2(x * 0.34 - 5, z * 0.52 + 9);
+      const plant = sun < -0.06 ? (drift > 0.24 ? poppy : drift < -0.3 ? lupin : u < 0.6 ? wood : leaf) : drift > 0.34 ? marigold : drift < -0.36 ? clover : u < 0.55 ? grass : straw;
       return this.st.place(plant, (z < -13 ? 2.3 : 1.1) + N.hash(i, 5) ** 2 * 1.5, [x, 0, z], { castShadow: true });
     });
     // One atlas, one batch.
@@ -157,7 +159,7 @@ export default class Mills extends Scene {
       travel = N.sweep(u, 0.46);
     const focus = tin < 1 ? bridge(t, tin) : N.matchAt(u, aim, { x: 761, y: 413, r: 202 }, { bow: -21 });
     const hero = this.mills[0]!.rotor.position;
-    this.st.frameOn(hero, 1.5, focus, { yaw: 0.291 * travel, pitch: 0.096 * travel }).hover(t, N.smootherstep(4.6, 7.4, t)).air(hero, 25, air);
+    this.st.frameOn(hero, 1.5, focus, { yaw: 0.291 * travel, pitch: 0.096 * travel }).hover(t, N.smootherstep(4.6, 7.4, t)).air(hero, 38, air);
     // The first mill continues the toy's rotation. In the world +Y is up, so reverse the sign.
     const angle = spin(t);
     for (const [i, { rotor, rate }] of this.mills.entries()) {

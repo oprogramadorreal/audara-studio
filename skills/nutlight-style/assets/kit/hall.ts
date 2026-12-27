@@ -3,12 +3,13 @@
 // matter of colour: the middle of the hall sinks into blue air and its sides stay dark and clear.
 import { lerp, mulberry32 } from '../engine/util';
 import { polyPath, rr } from './art';
-import { css, litBy, mixs } from './color';
-import { pool, type C2 } from './finish';
+import { css, mixs } from './color';
+import { pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import { FUR } from './palette';
-import { ell, lgrad, paintLeaf } from './props';
+import { ell, lgrad, paintBookRow, paintLeaf } from './props';
 import { paintReadout } from './readout';
+import { paintOpening, paintWorkstation } from './worktop';
 
 /** `view` is an open bay: the deep hall shows between its pillars. `window` leaves the glass clear for the scene. */
 export type Bay = 'racks' | 'offices' | 'lab' | 'window' | 'view';
@@ -35,7 +36,7 @@ export function paintFolk(c: C2, R: Rig, x: number, y: number, s: number, o: Fol
   const f = FUR[o.fur ?? 'amber'],
     pose = o.pose ?? 'sit',
     air = o.air ?? hallAir(R),
-    sink = 0.12 * R.night + (o.far ?? 0) * 0.8;
+    sink = 0.05 * R.night + (o.far ?? 0) * 0.8;
   const [base, lit, shade, deep, cream] = [f.base, f.light, f.shade, f.deep, f.cream].map((q) => mixs(q, air, sink)) as [
     string, string, string, string, string,
   ];
@@ -118,96 +119,149 @@ export function paintFolk(c: C2, R: Rig, x: number, y: number, s: number, o: Fol
 function tones(R: Rig, air: number) {
   const k = R.c,
     haze = hallAir(R),
-    sink = (col: string, keep = 1) => mixs(col, haze, 0.62 * air * keep);
-  const body = mixs(k.struct, k.metal, 0.5);
+    sink = (col: string, keep = 1) => mixs(col, haze, 0.46 * air * keep);
+  const body = mixs(k.struct, k.metal, 0.42);
   return {
     air,
     haze,
     sink,
-    deep: sink(mixs(k.structDeep, k.struct, 0.3), 0.8),
-    rack: sink(mixs(k.struct, k.metal, 0.06)),
+    deep: sink(mixs(k.structDeep, k.struct, 0.35), 0.8),
+    rack: sink(mixs(k.struct, k.structDeep, 0.35)),
+    unit: sink(mixs(k.struct, k.metal, 0.46)),
     body: sink(body),
     face: sink(mixs(body, k.structLit, 0.2)),
     edge: sink(mixs(k.metalLit, k.structLit, 0.35), 0.8),
-    warm: mixs(mixs(k.led, k.windowWarm, 0.42), haze, 0.34 * air),
-    cool: mixs(k.slot, haze, 0.3 * air),
-    off: sink(mixs(k.slotOff, k.structLit, 0.3)),
+    warm: mixs(mixs(k.led, k.windowWarm, 0.36), haze, 0.16 * air),
+    cool: mixs(k.slot, haze, 0.16 * air),
+    dim: sink(mixs(k.slotDim, k.struct, 0.5)),
+    off: sink(mixs(k.slotOff, k.structLit, 0.36)),
   };
 }
 type Tones = ReturnType<typeof tones>;
 
-/** Three racks sunk between pilasters, each under one bright header. */
-function racks(c: C2, t: Tones, h: number, top: number, seed: number, lamps: Lamp[]) {
-  const rnd = mulberry32(seed);
-  c.fillStyle = lgrad(c, 0, top, 0, h, [
-    [0, mixs(t.body, t.deep, 0.42)],
-    [0.3, t.body],
-    [1, t.face],
-  ]);
-  c.fillRect(-1, 0, 302, h + 14);
-  const warm = rnd() < 0.62;
-  for (let j = 0; j < 3; j++) {
-    const x = j * 100;
-    c.fillStyle = lgrad(c, x, 0, x + 17, 0, [
-      [0, t.deep],
-      [0.74, t.deep],
-      [1, mixs(t.deep, t.body, 0.55)],
-    ]);
-    c.fillRect(x, 0, 15, h + 14);
-    c.fillStyle = css(t.edge, 0.42);
-    c.fillRect(x + 15, 0, 1.7, h + 14);
-    c.fillStyle = css(t.deep, 0.3);
-    c.fillRect(x + 88, 0, 12, h + 14);
-    const rx = x + 25,
-      ry = top + 19,
-      w = 57,
-      foot = h + 4;
-    if (foot - ry < 40) continue;
-    c.fillStyle = css(t.deep, 0.78);
-    c.fill(rr(rx - 3, ry - 3, w + 6, foot - ry + 14, 4));
-    c.fillStyle = t.rack;
-    c.fill(rr(rx, ry, w, foot - ry + 8, 2.4));
-    const head = rnd() < 0.86 ? t.cool : t.warm;
-    pool(c, rx + w / 2, ry + 8, w * 0.72, 17, head, 0.4);
-    c.fillStyle = head;
-    c.fillRect(rx + 4, ry + 5, w - 8, 6.4);
-    c.fillStyle = css(mixs(head, '#FFFFFF', 0.55), 0.8);
-    c.fillRect(rx + 4, ry + 5, w - 8, 1.8);
-    // Units, some at rest. Lights gather on the left with one or two at the right hand end.
-    const pitch = 14.6;
-    for (let i = 0, y = ry + 19; y < foot - 8; i++, y += pitch) {
-      c.fillStyle = css(t.deep, 0.72);
-      c.fillRect(rx + 1.5, y + pitch - 4, w - 3, 1.3);
-      const kind = rnd(),
-        on = rnd() < 0.78 ? (warm ? t.warm : t.cool) : warm ? t.cool : t.warm;
-      const mark = (u: number, v: number, a: number, b: number, col: string) => {
-        c.fillStyle = col;
-        c.fillRect(rx + u, y + v, a, b);
-      };
-      if (kind < 0.2) {
-        mark(5, 0, 11, 7.4, on);
-        mark(20, 2.4, 22, 2, t.off);
-      } else if (kind < 0.42) {
-        mark(5, 1, 4, 4, on);
-        mark(11, 1, 5, 4, on);
-        mark(20, 0.4, 18, 5, on);
-      } else if (kind < 0.6) {
-        for (let n = 0; n < 4; n++) if (n !== 2 || rnd() < 0.5) mark(6 + n * 7, 1.2, 3.8, 3.8, n % 3 ? on : t.cool);
-      } else if (kind < 0.74) {
-        mark(5, 0, 11, 3, on);
-        mark(5, 4.6, 11, 3, on);
-        mark(20, 1.6, 15, 2.6, t.off);
-      } else mark(5, 2, 13 + 20 * rnd(), 2.2, t.off);
-      if (rnd() < 0.72) {
-        const right = rnd() < 0.7 ? t.cool : t.warm;
-        mark(w - 8, 0, 3, 3.6, right);
-        if (rnd() < 0.4) mark(w - 8, 4.8, 3, 2.6, right);
-      }
-      if (rnd() < 0.06) lamps.push({ x: rx + w - 6.5, y: y + 2, seed: seed * 7 + i, warm: false });
+/** The lights of a wall of machines, gathered by colour: a bay has hundreds, and each tone goes down as one shape. */
+type Lights = Record<'unit' | 'groove' | 'edge' | 'off' | 'dim' | 'cool' | 'warm', Path2D>;
+const lightsOf = (): Lights => ({ unit: new Path2D(), groove: new Path2D(), edge: new Path2D(), off: new Path2D(), dim: new Path2D(), cool: new Path2D(), warm: new Path2D() });
+/** What can stand in a cabinet, 58 wide: how high it is and how it is drawn. A shelf holds two to four of a kind
+ * before the next one starts, as people fill them. */
+const UNITS: readonly (readonly [height: number, paint: (q: Lights, x: number, y: number, rnd: () => number, warm: boolean) => void])[] = [
+  // Blades standing side by side, a light on top of each.
+  [31, (q, x, y, rnd, warm) => {
+    for (let i = 0; i < 6; i++) {
+      const u = x + 3 + i * 8.9;
+      q.unit.rect(u, y + 1, 7.4, 28);
+      q.edge.rect(u, y + 1, 1, 28);
+      (rnd() < 0.72 ? (warm ? q.warm : q.cool) : q.off).rect(u + 1.8, y + 4, 4, 4.4);
+      q.groove.rect(u + 1.8, y + 13, 4, 11);
     }
-    c.fillStyle = css(t.edge, 0.34);
-    c.fillRect(rx, ry, 1.2, foot - ry);
+  }],
+  // A switch: two rows of ports.
+  [17, (q, x, y, rnd, warm) => {
+    q.unit.rect(x + 2, y + 1, 54, 14.6);
+    for (let i = 0; i < 16; i++) (rnd() < 0.62 ? (rnd() < 0.84 === warm ? q.warm : q.cool) : q.off).rect(x + 5 + (i % 8) * 6.2, y + 3.4 + (i > 7 ? 5.8 : 0), 4.3, 3.9);
+  }],
+  // Chunky status blocks, the light seen from across the hall.
+  [15, (q, x, y, rnd, warm) => {
+    q.unit.rect(x + 2, y + 1, 54, 12.6);
+    q.edge.rect(x + 2, y + 1, 54, 0.9);
+    const n = 1 + Math.floor(3 * rnd());
+    for (let i = 0; i < 4; i++) (i < n ? (warm ? q.warm : q.cool) : q.dim).rect(x + 5 + i * 9.4, y + 4.2, 7.6, 6.2);
+    q.cool.rect(x + 49, y + 4.2, 3.6, 2.6);
+    q.off.rect(x + 49, y + 8, 3.6, 2.6);
+  }],
+  // Drawers of disks, one light at the end of each.
+  [25, (q, x, y, rnd, warm) => {
+    for (let i = 0; i < 6; i++) {
+      const u = x + 2 + (i % 2) * 27.4, v = y + 1 + Math.floor(i / 2) * 7.8;
+      q.unit.rect(u, v, 26, 6.4);
+      q.off.rect(u + 3, v + 2.4, 13, 1.7);
+      (rnd() < 0.7 ? (warm ? q.warm : q.cool) : q.dim).rect(u + 20.4, v + 1.6, 3.6, 3.2);
+    }
+  }],
+  // A slim server at rest.
+  [10, (q, x, y, rnd) => {
+    q.unit.rect(x + 2, y + 1, 54, 8);
+    (rnd() < 0.7 ? q.cool : q.warm).rect(x + 5, y + 3.2, 3.6, 3.6);
+    q.off.rect(x + 11, y + 4.2, 12 + 20 * rnd(), 1.7);
+  }],
+];
+/** Cabinets of machines in their recess, each under one bright header, with now and then a tall display among them. */
+function racks(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number, lamps: Lamp[]) {
+  const rnd = mulberry32(seed), foot = h + 4, head = top + 16, tall = foot - head;
+  c.fillStyle = lgrad(c, 0, top, 0, h, [[0, t.deep], [0.3, mixs(t.deep, t.body, 0.5)], [1, t.body]]);
+  c.fillRect(-1, 0, 302, h + 14);
+  if (tall < 60) return;
+  const q = lightsOf(), x0 = 40, w = 58, step = 64.6, show = rnd() < 0.3 && tall > 180 ? (rnd() < 0.5 ? 0 : 2) : -1, heads: [number, string][] = [];
+  c.fillStyle = css(t.deep, 0.9);
+  c.fill(rr(x0 - 6, head - 7, 262, tall + 20, 5));
+  for (let j = 0; j < 4; j++) {
+    const x = x0 + j * step;
+    if (j === show) {
+      display(c, R, t, x, head, w + step, tall - 14, seed);
+      j++;
+      continue;
+    }
+    c.fillStyle = lgrad(c, x, 0, x + w, 0, [[0, mixs(t.rack, t.edge, 0.34)], [0.05, t.rack], [0.92, t.rack], [1, mixs(t.rack, t.edge, 0.16)]]);
+    c.fill(rr(x, head, w, tall + 8, 2.4));
+    let warm = rnd() < 0.4;
+    heads.push([x, rnd() < 0.78 ? t.cool : t.warm]);
+    for (let y = head + 17; y < foot - 12; ) {
+      // The same unit over and over for a shelf, then a gap for the air.
+      const [high, paint] = UNITS[Math.floor(rnd() ** 1.15 * UNITS.length)]!, n = high > 20 ? 1 + Math.floor(2.4 * rnd()) : 2 + Math.floor(3 * rnd());
+      if (rnd() < 0.3) warm = !warm;
+      for (let i = 0; i < n && y + high < foot - 4; i++, y += high) paint(q, x, y, rnd, warm);
+      if (rnd() < 0.12) lamps.push({ x: x + w - 6.5, y: y - 6, seed: seed * 7 + j + y, warm: false });
+      q.groove.rect(x + 2, y + 1.4, w - 4, 2.4);
+      y += 5.5;
+      if (y > foot - 24) break;
+    }
   }
+  for (const [tone, p] of [[t.unit, q.unit], [t.deep, q.groove], [css(t.edge, 0.4), q.edge], [t.off, q.off], [t.dim, q.dim], [t.cool, q.cool], [t.warm, q.warm]] as const) { c.fillStyle = tone; c.fill(p); }
+  for (const [x, tone] of heads) {
+    pool(c, x + w / 2, head + 8, w * 0.8, 24, tone, 0.5);
+    c.fillStyle = tone;
+    c.fillRect(x + 4, head + 5, w - 8, 6.4);
+    c.fillStyle = css(mixs(tone, '#FFFFFF', 0.6), 0.85);
+    c.fillRect(x + 4, head + 5.6, w - 8, 2.2);
+  }
+}
+/** A tall screen built in among the cabinets. */
+function display(c: C2, R: Rig, t: Tones, x: number, y: number, w: number, h: number, seed: number) {
+  const k = R.c;
+  c.fillStyle = k.bezel;
+  c.fill(rr(x, y, w, h, 7));
+  c.fillStyle = lgrad(c, 0, y, 0, y + h, [[0, k.screen], [1, mixs(k.screen, k.screenGlow, 0.24)]]);
+  c.fill(rr(x + 4, y + 4, w - 8, h - 8, 4));
+  c.save();
+  c.translate(x + 4, y + 4);
+  const tall = Math.min(h - 8, (w - 8) * 2);
+  paintReadout(c, R, w - 8, tall, { diagram: seed % 2 ? 'orbit' : 'network', seed });
+  c.restore();
+  pool(c, x + w / 2, y + h * 0.4, w * 0.85, h * 0.56, k.slot, 0.26);
+  c.strokeStyle = css(t.edge, 0.5);
+  c.lineWidth = 1.4;
+  c.stroke(rr(x, y, w, h, 7));
+}
+/** The pier between two bays, with a warm lamp down it on every other one. */
+function pier(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number) {
+  const k = R.c, rnd = mulberry32(seed * 13 + 5), wide = 30;
+  c.fillStyle = lgrad(c, 0, 0, wide + 4, 0, [[0, t.deep], [0.2, mixs(t.deep, t.body, 0.7)], [0.34, t.face], [0.74, t.body], [1, t.deep]]);
+  c.fillRect(-2, 0, wide + 6, h + 12);
+  c.fillStyle = css(t.edge, 0.55);
+  c.fillRect(8.6, 0, 1.8, h + 12);
+  c.fillStyle = mixs(t.deep, t.body, 0.3);
+  c.fillRect(-2, top + (h - top) * 0.78, wide + 6, 3.4);
+  if (rnd() > 0.62) return;
+  const y = top + 24, long = Math.min(52 + 86 * rnd(), (h - top) * 0.42), lamp = k.windowWarm;
+  // Its light stays off the bay before, which may be open to the hall.
+  c.save();
+  c.beginPath();
+  c.rect(-2, 0, 304, h + 14);
+  c.clip();
+  pool(c, 18, y + long * 0.4, 84, 40 + long * 0.8, lamp, 0.42);
+  c.restore();
+  strip(c, 3, y, 28, 7.6, mixs(k.led, k.lampLight, 0.46), k.paper);
+  strip(c, 13.4, y + 5, 7.4, long, mixs(k.led, k.lampLight, 0.46), k.paper);
 }
 
 /** A desk with a screen on it, from the side. Origin on the floor under the middle of the desk. */
@@ -277,179 +331,149 @@ function pot(c: C2, R: Rig, t: Tones, x: number, y: number, s: number, seed: num
   c.restore();
 }
 
-/** A lit room behind glass. Warm ones are offices, cool ones laboratories. */
-function room(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number, cool: boolean, above: boolean) {
+/** Who is in: a pale coat would melt into a warm wall, and a red one turns pink in the light of the screens. */
+const crew = (rnd: () => number, cool: boolean) => {
+  const furs = cool ? (['amber', 'golden', 'amber', 'chestnut', 'amber'] as const) : (['amber', 'coral', 'amber', 'chestnut', 'coral'] as const);
+  return furs[Math.floor(rnd() * furs.length)]!;
+};
+/** A console room behind a gold lit frame, its screens on and as a rule someone at them. */
+function lab(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number) {
   const k = R.c,
     rnd = mulberry32(seed * 31 + 7),
-    lamp = cool ? k.slot : k.windowWarm,
-    foot = h - 2;
-  // Light fills the room and thins toward the ceiling, by way of rose over the hall's blue.
-  const peach = mixs(mixs(lamp, k.paper, 0.2), litBy(k.hubBg, lamp, 0.8), 0.3);
-  const wall = cool ? litBy(t.body, k.slot, 0.23) : peach,
-    high = cool ? litBy(t.body, k.slot, 0.06) : mixs(peach, litBy(k.hubBg, lamp, 0.36), 0.52),
-    low = cool ? litBy(t.body, k.slot, 0.17) : mixs(peach, k.led, 0.22);
+    w = 292,
+    tall = h - top - 6,
+    frame = rnd() < 0.8 ? k.windowWarm : k.slot;
+  c.fillStyle = lgrad(c, 0, top, 0, h, [[0, t.deep], [0.4, t.body], [1, t.face]]);
+  c.fillRect(-1, 0, 302, h + 14);
+  c.save();
+  c.translate(4, top + 7);
+  pool(c, w / 2, 14, w * 0.62, 72, frame, 0.34);
+  paintOpening(c, R, w, tall, {
+    edge: 21,
+    radius: 54,
+    light: frame,
+    divisions: 2,
+    glass: 0.24,
+    inside: (q) => {
+      const back = mixs(k.module, k.slot, 0.1);
+      q.fillStyle = lgrad(q, 0, 0, 0, tall, [[0, k.structDeep], [0.2, mixs(k.structDeep, back, 0.6)], [0.62, back], [0.86, mixs(back, k.slot, 0.3)], [1, k.metal]]);
+      q.fillRect(0, 0, w, tall);
+      // Machines along the far wall, then a line of light under the ceiling.
+      const p = lightsOf(), foot = tall * 0.86;
+      for (let j = 0; j < 4; j++) {
+        const x = 24 + j * 63;
+        q.fillStyle = css(k.struct, 0.72);
+        q.fillRect(x, 66, 58, foot - 66);
+        for (let y = 76, i = Math.floor(rnd() * 5); y < foot - 34; i += 2) { const [high, paint] = UNITS[i % 5]!; paint(p, x, y, rnd, rnd() < 0.3); y += high + 4; }
+      }
+      q.globalAlpha *= 0.62;
+      for (const [tone, path] of [[k.metal, p.unit], [k.slotOff, p.off], [k.slotDim, p.dim], [k.slot, p.cool], [k.led, p.warm]] as const) { q.fillStyle = tone; q.fill(path); }
+      q.globalAlpha /= 0.62;
+      strip(q, 34, 46, w - 68, 5, mixs(k.slot, k.paper, 0.2), k.paper);
+      pool(q, w / 2, tall * 0.62, w * 0.5, tall * 0.4, k.slot, 0.32);
+      q.save();
+      q.translate(w * 0.5, tall - 6);
+      const seat = rnd();
+      paintWorkstation(q, R, 262, { seed, plant: rnd() > 0.5, shift: 12, chair: seat < 0.34 });
+      if (seat >= 0.34) paintFolk(q, R, seat < 0.7 ? 4 : -74, 2, 1.14, { pose: seat < 0.7 ? 'back' : 'stand', face: 1, fur: crew(rnd, true), far: 0.03, air: back });
+      q.restore();
+    },
+  });
+  c.restore();
+}
+/** An office in lamplight behind its glass: an amber wall, books, screens, a plant, someone at a desk. */
+function office(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number, above: boolean) {
+  const k = R.c,
+    rnd = mulberry32(seed * 31 + 7),
+    foot = h - 2,
+    lamp = k.windowWarm,
+    lit = mixs(k.wallLit, lamp, 0.5),
+    dark = mixs(k.woodDark, k.metal, 0.36),
+    shade = mixs(lit, dark, 0.46);
   c.save();
   c.beginPath();
   c.rect(0, top, 300, h - top + 14);
   c.clip();
-  c.fillStyle = lgrad(c, 0, top, 0, foot, [
-    [0, high],
-    [0.5, wall],
-    [0.8, wall],
-    [1, low],
-  ]);
+  c.fillStyle = lgrad(c, 0, top, 0, foot, [[0, mixs(lit, dark, 0.62)], [0.24, mixs(lit, k.lampLight, 0.16)], [0.66, mixs(lit, dark, 0.2)], [1, shade]]);
   c.fillRect(-1, top, 302, h - top + 14);
-  // Doors and partitions, a step off the wall.
-  const dark = mixs(wall, high, 0.62),
-    pale = mixs(wall, cool ? k.slot : k.lampLight, cool ? 0.16 : 0.34),
-    lintel = foot - Math.min(168, (foot - top) * 0.72);
-  let u = -20 + 60 * rnd();
-  for (let i = 0; i < 3 && u < 290; i++) {
-    const w = 38 + 58 * rnd();
-    c.fillStyle = css(i % 2 ? pale : dark, 0.72);
-    c.fillRect(u, lintel + (i % 2) * 13, w, foot - lintel);
-    c.fillStyle = css(i % 2 ? dark : pale, 0.6);
-    c.fillRect(u + 5, lintel + 7 + (i % 2) * 13, w - 10, foot - lintel);
-    u += w + 20 + 60 * rnd();
-  }
+  // The wall turns into shade past a corner, and a door stands open to a brighter room.
+  const corner = 196 + 40 * rnd(), lintel = foot - Math.min(170, (foot - top) * 0.7);
+  c.fillStyle = css(dark, 0.3);
+  c.fillRect(corner, top, 110, foot - top);
+  c.fillStyle = css(k.lampLight, 0.5);
+  c.fillRect(corner + 22, lintel, 48, foot - lintel);
+  c.fillStyle = css(dark, 0.5);
+  c.fillRect(corner + 18, lintel - 4, 56, 4);
+  c.fillRect(corner + 18, lintel, 4, foot - lintel);
+  // Lamps set in the ceiling, or hung from it when we look across.
   if (above) {
-    // Seen from below, the ceiling shows with its lamps set flat in it.
-    const rise = Math.min(46, (foot - top) * 0.2);
-    c.fillStyle = css(mixs(high, t.body, cool ? 0.3 : 0.16), 0.9);
+    const rise = Math.min(40, (foot - top) * 0.17);
+    c.fillStyle = css(mixs(dark, lit, 0.24), 0.92);
     c.fillRect(0, top, 300, rise);
-    c.fillStyle = css(pale, 0.5);
+    c.fillStyle = css(k.lampLight, 0.6);
     c.fillRect(0, top + rise, 300, 1.8);
-    for (const at of [64, 214]) {
-      const y = top + rise * 0.56;
-      pool(c, at, y + 6, 88, 46, cool ? k.slot : k.lampLight, cool ? 0.26 : 0.46);
-      c.fillStyle = cool ? mixs(k.slot, k.paper, 0.72) : mixs(k.lampLight, k.paper, 0.3);
-      if (cool) c.fill(rr(at - 38, y - 2.4, 76, 4.8, 2.4));
-      else c.fill(ell(at, y, 31, 6.6));
+    for (const at of [58, 150, 242]) {
+      pool(c, at, top + rise * 0.6, 84, 62, k.lampLight, 0.6);
+      c.fillStyle = k.lampLight;
+      c.fill(ell(at, top + rise * 0.55, 25, 5.4));
     }
-  } else for (const at of [78, 226]) {
-    const y = top + Math.min(90, (foot - top) * 0.3);
-    c.fillStyle = t.deep;
-    c.fillRect(at - 0.8, top, 1.6, y - top);
-    pool(c, at, y + 8, 92, 84, cool ? k.slot : k.lampLight, cool ? 0.24 : 0.42);
-    c.fillStyle = t.deep;
-    c.fill(polyPath([[at - 5, y - 11], [at + 5, y - 11], [at + 20, y], [at - 20, y]]));
-    c.fillStyle = cool ? mixs(k.slot, k.paper, 0.6) : k.lampLight;
-    c.fill(ell(at, y, 19, 3.4));
+  } else
+    for (const at of [66, 158, 246]) {
+      const y = top + Math.min(76, (foot - top) * 0.26);
+      c.fillStyle = dark;
+      c.fillRect(at - 0.9, top, 1.8, y - top);
+      pool(c, at, y + 12, 86, 96, k.lampLight, 0.62);
+      c.fill(polyPath([[at - 5, y - 12], [at + 5, y - 12], [at + 21, y], [at - 21, y]]));
+      c.fillStyle = k.lampLight;
+      c.fill(ell(at, y, 20, 3.6));
+    }
+  // Books on two shelves, or a pinned plan.
+  const shelf = foot - Math.min(150, (foot - top) * 0.6);
+  if (rnd() < 0.62)
+    for (const [u, v, long] of [[26, shelf, 128], [44, shelf - 48, 92]] as const) {
+      if (v < top + 60) continue;
+      c.save();
+      c.translate(u, v);
+      paintBookRow(c, R, long, 32, seed + v);
+      c.fillStyle = dark;
+      c.fillRect(-5, 0, long + 10, 5);
+      c.restore();
+    }
+  else {
+    c.fillStyle = css(k.paper, 0.5);
+    c.fillRect(34, shelf - 44, 108, 74);
+    c.fillStyle = css(dark, 0.42);
+    for (const [u, v, a] of [[44, -34, 60], [44, -24, 82], [44, -14, 46]] as const) c.fillRect(u, shelf + v, a, 3.4);
+    c.fillStyle = css(k.slot, 0.7);
+    c.fillRect(112, shelf - 2, 20, 22);
   }
-  // A pale coat would melt into a warm wall.
-  const furs = cool ? (['amber', 'coral', 'tan', 'chestnut', 'golden'] as const) : (['amber', 'coral', 'amber', 'chestnut', 'coral'] as const),
-    who = () => furs[Math.floor(rnd() * furs.length)]!;
-  // Someone is in for about half the desks.
-  const folk = (x: number, y: number, o: FolkOptions, likely = 0.5) => {
-    const fur = who();
-    if (rnd() < likely) paintFolk(c, R, x, y, 0.86, { fur, air: cool ? wall : t.haze, far: cool ? 0.2 : 0.03, ...o });
-  };
-  // Neighbours have odd and even seeds, so the same room never stands next to itself.
-  const at = 28 + 20 * rnd(),
-    set = (seed + (rnd() < 0.5 ? 2 : 0)) % 4;
-  if (cool && set % 2) {
-    // Something floating in a lit tube, and whoever looks after it.
-    const x = 92 + 40 * rnd(),
-      tall = Math.min(150, (foot - top) * 0.62),
-      y = foot - tall;
-    pool(c, x, y + tall * 0.5, 96, tall * 0.74, k.slot, 0.3);
-    c.fillStyle = lgrad(c, x - 27, 0, x + 27, 0, [
-      [0, css(k.slot, 0.4)],
-      [0.16, css(k.slot, 0.12)],
-      [0.72, css(k.slot, 0.09)],
-      [0.86, css(k.paper, 0.5)],
-      [1, css(k.slot, 0.3)],
-    ]);
-    c.fillRect(x - 27, y, 54, tall);
-    const mid = y + tall * 0.46,
-      s = 15;
-    c.fillStyle = mixs(k.slot, k.paper, 0.62);
-    c.fill(polyPath([[x, mid - s], [x + s * 0.87, mid - s / 2], [x, mid], [x - s * 0.87, mid - s / 2]]));
-    c.fillStyle = mixs(k.slot, k.paper, 0.22);
-    c.fill(polyPath([[x - s * 0.87, mid - s / 2], [x, mid], [x, mid + s], [x - s * 0.87, mid + s / 2]]));
-    c.fillStyle = mixs(k.slot, k.structDeep, 0.22);
-    c.fill(polyPath([[x + s * 0.87, mid - s / 2], [x, mid], [x, mid + s], [x + s * 0.87, mid + s / 2]]));
-    for (const [v, high] of [[y - 9, 14], [foot - 20, 20]] as const) {
-      c.fillStyle = t.deep;
-      c.fill(rr(x - 33, v, 66, high, 3));
-      c.fillStyle = mixs(k.slot, k.paper, 0.3);
-      c.fillRect(x - 26, v + (v < foot - 30 ? high - 2.4 : 2), 52, 2.2);
-      c.fillStyle = css(t.edge, 0.6);
-      c.fillRect(x + 31, v, 1.6, high);
-    }
-    folk(x + 84, foot, { pose: 'stand', face: -1 }, 0.62);
-    if (rnd() < 0.5) pot(c, R, t, x + 142, foot, 0.8, seed);
-  } else if (cool && set === 0) {
-    // A wall display, and someone taking it in.
-    const w = 172,
-      tall = Math.min(116, (foot - top) * 0.52),
-      y = foot - tall - Math.min(62, (foot - top) * 0.22);
-    pool(c, 120, y + tall / 2, w * 0.86, tall * 0.98, k.slot, 0.24);
-    c.fillStyle = k.bezel;
-    c.fill(rr(120 - w / 2 - 4, y - 4, w + 8, tall + 8, 6));
-    c.fillStyle = k.screen;
-    c.fill(rr(120 - w / 2, y, w, tall, 4));
-    c.save();
-    c.translate(120 - w / 2, y);
-    paintReadout(c, R, w, tall, { diagram: rnd() < 0.5 ? 'network' : 'orbit', seed });
-    c.restore();
-    folk(232, foot, { pose: 'stand', face: -1 }, 0.6);
-    if (rnd() < 0.6) pot(c, R, t, 281, foot, 0.8, seed);
-  } else if (set === 2) {
-    // Two at one long table, a screen each.
-    chair(c, t, at + 36, foot, 1);
-    folk(at + 40, foot - 20, { pose: 'sit', face: 1 }, 0.8);
-    desk(c, R, t, at + 98, foot, 1, k.slot);
-    if (rnd() < 0.6) {
-      chair(c, t, at + 218, foot, -1);
-      folk(at + 214, foot - 20, { pose: 'sit', face: -1 });
-      desk(c, R, t, at + 158, foot, -1, k.slot);
-    } else pot(c, R, t, at + 192, foot, 1.06, seed);
-  } else if (set === 0) {
-    pot(c, R, t, at, foot, 1.22, seed);
-    chair(c, t, at + 66, foot, 1);
-    folk(at + 70, foot - 20, { pose: 'sit', face: 1 });
-    desk(c, R, t, at + 128, foot, 1, k.slot);
-  } else {
-    // A bookcase and someone on the way past it.
-    const x = at + 118,
-      tall = Math.min(120, (foot - top) * 0.56);
-    c.fillStyle = mixs(k.woodDark, t.body, 0.3);
-    c.fill(rr(x, foot - tall, 104, tall, 3));
-    const spines = [k.book1, k.book2, k.book3, k.book4, k.pot];
-    for (let r = 0, y = foot - tall + 6; y < foot - 24; r++, y += 29) {
-      c.fillStyle = mixs(k.woodDark, k.structDeep, 0.4);
-      c.fillRect(x + 5, y, 94, 24);
-      for (let b = x + 8; b < x + 92; ) {
-        const w = 4 + 5 * rnd(),
-          g = 15 + 7 * rnd();
-        if (rnd() < 0.84) {
-          c.fillStyle = mixs(spines[Math.floor(rnd() * 5)]!, wall, 0.16);
-          c.fillRect(b, y + 24 - g, w - 0.8, g);
-        }
-        b += w;
-      }
-      c.fillStyle = css(k.lampLight, 0.4);
-      c.fillRect(x + 5, y + 24, 94, 1.6);
-    }
-    folk(at + 62, foot, { pose: 'stand', face: rnd() < 0.5 ? 1 : -1 });
-    pot(c, R, t, x + 130, foot, 0.94, seed + 3);
-  }
-  // Glass over it all: one broad reflection and a frame.
-  c.fillStyle = css(mixs(k.paper, lamp, 0.3), 0.075);
-  const s = 40 + 150 * rnd();
-  c.fill(polyPath([[s, top], [s + 62, top], [s + 62 - (h - top) * 0.34, h], [s - (h - top) * 0.34, h]]));
-  c.fill(polyPath([[s + 74, top], [s + 82, top], [s + 82 - (h - top) * 0.34, h], [s + 74 - (h - top) * 0.34, h]]));
+  // Two at one table, or one at the desk and a plant.
+  const at = 36 + 18 * rnd(), work = t.air > 0.4 ? t : tones(R, 0.1), two = rnd() < 0.5;
+  chair(c, work, at + 30, foot, 1);
+  paintFolk(c, R, at + 34, foot - 20, 0.92, { pose: 'sit', face: 1, fur: crew(rnd, false), far: 0.06, air: shade });
+  desk(c, R, work, at + 94, foot, 1, k.slot);
+  if (two) {
+    chair(c, work, at + 212, foot, -1);
+    if (rnd() < 0.7) paintFolk(c, R, at + 208, foot - 20, 0.92, { pose: 'sit', face: -1, fur: crew(rnd, false), far: 0.06, air: shade });
+    desk(c, R, work, at + 152, foot, -1, k.slot);
+  } else pot(c, R, work, at + 172, foot, 1.16, seed);
+  // The far end of the floor in shade, then the glass over it all.
+  c.fillStyle = lgrad(c, 0, foot - 40, 0, foot + 6, [[0, css(dark, 0)], [1, css(dark, 0.55)]]);
+  c.fillRect(0, foot - 40, 300, 50);
+  c.fillStyle = css(mixs(k.paper, lamp, 0.3), 0.1);
+  const s = 40 + 150 * rnd(), lean = (h - top) * 0.34;
+  c.fill(polyPath([[s, top], [s + 58, top], [s + 58 - lean, h], [s - lean, h]]));
+  c.fill(polyPath([[s + 70, top], [s + 78, top], [s + 78 - lean, h], [s + 70 - lean, h]]));
   if (t.air > 0) {
-    c.fillStyle = css(t.haze, 0.13 * t.air);
+    c.fillStyle = css(t.haze, 0.1 * t.air);
     c.fillRect(-1, top, 302, h - top + 14);
   }
   c.restore();
-  for (const x of [0, 150]) {
-    const w = x ? 4.4 : 8;
-    c.fillStyle = mixs(t.body, t.deep, 0.5);
+  for (const x of [0, 100, 200]) {
+    const w = x ? 4.2 : 9;
+    c.fillStyle = mixs(t.body, t.deep, 0.6);
     c.fillRect(x - w / 2, top, w, h - top + 14);
-    c.fillStyle = css(mixs(t.edge, lamp, 0.4), 0.7);
+    c.fillStyle = css(mixs(t.edge, lamp, 0.6), 0.8);
     c.fillRect(x + w / 2 - 1.4, top, 1.4, h - top + 14);
   }
 }
@@ -464,8 +488,11 @@ export function paintBay(
   const t = tones(R, o.air),
     lamps: Lamp[] = [],
     { h, top, seed } = o;
-  if (kind === 'racks') racks(c, t, h, top, seed, lamps);
-  else if (kind === 'offices' || kind === 'lab') room(c, R, t, h, top, seed, kind === 'lab', o.above);
+  if (kind === 'racks' || kind === 'lab') {
+    if (kind === 'racks') racks(c, R, t, h, top, seed, lamps);
+    else lab(c, R, t, h, top, seed);
+    pier(c, R, t, h, top, seed);
+  } else if (kind === 'offices') office(c, R, t, h, top, seed, o.above);
   else {
     if (kind === 'window') {
       // Clear the wall behind the glass. The floor hides the overlap at the bottom.
@@ -500,8 +527,9 @@ export function paintBay(
   return lamps;
 }
 
-/** The far end of a computing hall: bright blue air with towers of machines standing in it, each rank a step nearer
- * and darker than the one behind. For what shows past a balcony or behind anything that hangs in a hall. Returns the
+/** The far end of a computing hall: bright blue air with columns of machines standing in it from floor to roof, each rank
+ * nearer and darker than the one behind, galleries of the far wall between them with a room lit here and there, and
+ * modules hung on lines of light. For what shows past a balcony or behind anything that hangs in a hall. Returns the
  * shafts its lifts can run on. */
 export function paintDepths(
   c: C2,
@@ -511,97 +539,108 @@ export function paintDepths(
   const lifts: { x: number; top: number; foot: number }[] = [];
   const { from, to, top, foot } = o,
     k = R.c,
-    tall = foot - top;
-  if (!(to > from && tall > 0)) return { lifts };
+    tall = foot - top,
+    wide = to - from;
+  if (!(wide > 0 && tall > 0)) return { lifts };
   const cx = o.cx ?? (from + to) / 2,
     rnd = mulberry32(o.seed ?? 8),
     air = hallAir(R),
-    glow = mixs(air, k.deckLit, 0.8);
-  c.fillStyle = lgrad(c, 0, top, 0, foot, [
-    [0, mixs(k.hubBg, k.struct, 0.5)],
-    [0.26, k.hubBg],
-    [0.52, mixs(air, glow, 0.5)],
-    [0.74, glow],
-    [1, mixs(glow, k.slot, 0.14)],
-  ]);
-  c.fillRect(from, top, to - from, tall);
-  pool(c, cx, lerp(top, foot, 0.62), (to - from) * 0.34, tall * 0.44, mixs(k.deckLit, k.slot, 0.3), 0.5);
-  const cool = mixs(k.slot, air, 0.2),
-    warm = mixs(k.windowWarm, air, 0.22);
+    glow = mixs(k.deckLit, k.slot, 0.36),
+    at = (v: number) => lerp(top, foot, v);
+  c.fillStyle = lgrad(c, 0, top, 0, foot, [[0, mixs(k.hubBg, k.struct, 0.66)], [0.24, k.hubBg], [0.5, air], [0.74, mixs(air, glow, 0.62)], [1, mixs(glow, k.slot, 0.2)]]);
+  c.fillRect(from, top, wide, tall);
+  pool(c, cx, at(0.7), wide * 0.36, tall * 0.5, mixs(glow, k.slot, 0.3), 0.55);
+  // The galleries of the far wall bend with the near ones.
+  const bend = (x: number, y: number) => y + (y - at(0.72)) * 0.55 * ((x - cx) / (wide * 0.5)) ** 2;
+  const ring = (y: number, high: number, tone: string) => {
+    const p = new Path2D();
+    for (let i = 0; i <= 40; i++) { const x = from + (wide * i) / 40; p.lineTo(x, bend(x, y)); }
+    for (let i = 40; i >= 0; i--) { const x = from + (wide * i) / 40; p.lineTo(x, bend(x, y) + high); }
+    c.fillStyle = tone;
+    c.fill(p);
+  };
+  for (const [v, far] of [[0.3, 0.2], [0.47, 0.1], [0.63, 0]] as const) {
+    const y = at(v), rooms = [new Path2D(), new Path2D()], posts = new Path2D(), high = 34 - 60 * far;
+    ring(y - high, high, css(mixs(air, k.struct, 0.5), 0.62));
+    for (let x = from + 30 * rnd(); x < to; ) {
+      const w = 26 + 70 * rnd();
+      if (rnd() < 0.46) rooms[rnd() < 0.62 ? 0 : 1]!.rect(x, bend(x + w / 2, y) - high + 5, w, high - 5);
+      x += w + 8 + 60 * rnd() ** 2;
+    }
+    c.fillStyle = mixs(k.windowWarm, air, 0.22 + far); c.fill(rooms[0]!);
+    c.fillStyle = mixs(k.slot, air, 0.42 + far); c.fill(rooms[1]!);
+    ring(y, 13, mixs(air, k.struct, 0.3 - far));
+    ring(y - 1.6, 2.4, css(mixs(k.metalLit, k.slot, 0.4), 0.8));
+    ring(y + 9, 2, css(mixs(k.slot, air, 0.3), 0.6));
+    for (let x = from; x < to; x += 17) posts.rect(x, bend(x, y) - 15, 1.5, 15);
+    c.fillStyle = css(mixs(air, k.struct, 0.62), 0.8); c.fill(posts);
+    ring(y - 16, 1.8, css(mixs(air, k.struct, 0.62), 0.85));
+  }
   for (let rank = 0; rank < 3; rank++) {
     // Lift shafts stand between the ranks. The hall runs its cabins on them.
     if (rank)
       for (let i = 0; i < 2; i++) {
-        const x = cx + (rank * 2 + i * 4 - 5) * (to - from) * (0.05 + 0.012 * rnd()),
-          high = lerp(top, foot, 0.12 + 0.12 * rnd());
+        const x = cx + (rank * 2 + i * 4 - 5) * wide * (0.05 + 0.012 * rnd()), high = at(0.08 + 0.1 * rnd());
         c.fillStyle = css(mixs(air, k.struct, 0.3 * rank), 0.9);
         c.fillRect(x - 5, high, 10, foot - high);
-        c.fillStyle = css(glow, 0.5);
+        c.fillStyle = css(glow, 0.6);
         c.fillRect(x + 3.4, high, 1.6, foot - high);
-        lifts.push({ x, top: high + 26, foot: lerp(top, foot, 0.86) });
+        lifts.push({ x, top: high + 26, foot: at(0.86) });
       }
-    const dark = mixs(mixs(air, glow, 0.35 - 0.17 * rank), k.struct, [0.2, 0.44, 0.7][rank]!),
-      face = mixs(dark, glow, [0.36, 0.27, 0.17][rank]!),
-      rim = mixs(face, k.metalLit, 0.34);
-    for (let x = from + rnd() * 60, left = 2; x < to; ) {
-      const w = lerp(34, 66, rnd()) * (1 + 0.36 * rank),
-        near = Math.exp(-(((x - cx) / 420) ** 2)),
-        h = tall * lerp(0.36, 0.84, rnd()) * (1 - 0.3 * near) * (1 - 0.05 * rank),
-        toward = x < cx ? 1 : -1,
-        shape = rnd();
-      c.save();
-      c.translate(x + w / 2, foot);
-      c.scale(toward, 1);
-      const p = new Path2D(),
-        r = w / 2;
-      if (shape < 0.34) {
-        // A shoulder steps down on the side of the light.
-        const step = h * (0.72 + 0.14 * rnd());
-        p.addPath(polyPath([[-r, 6], [-r, -h], [r * 0.24, -h], [r * 0.24, -step], [r, -step], [r, 6]]));
-      } else if (shape < 0.62) p.addPath(polyPath([[-r, 6], [-r, -h + w * 0.2], [-r * 0.62, -h], [r * 0.62, -h], [r, -h + w * 0.2], [r, 6]]));
-      else p.addPath(polyPath([[-r, 6], [-r, -h], [r, -h + w * 0.16], [r, 6]]));
-      if (shape > 0.5 && shape < 0.8) {
-        c.fillStyle = dark;
-        c.fillRect(-r * 0.3, -h - w * 0.7, Math.max(1.6, w * 0.05), w * 0.8);
-      }
+    const dark = mixs(mixs(air, glow, 0.3 - 0.14 * rank), k.struct, [0.34, 0.62, 0.86][rank]!),
+      face = mixs(dark, glow, [0.34, 0.26, 0.2][rank]!),
+      rim = mixs(face, k.metalLit, 0.5),
+      sets = [new Path2D(), new Path2D(), new Path2D()],
+      s = 2.5 + rank;
+    for (let x = from - 20 + rnd() * 90; x < to; ) {
+      const w = lerp(40, 74, rnd()) * (1 + 0.42 * rank), r = w / 2, toward = x < cx ? 1 : -1, m = x + r,
+        // Most go right up out of sight. The rest stop short under a stepped head.
+        whole = rnd() < 0.6, y = whole ? top : at(0.2 + 0.3 * rnd()), step = w * (0.4 + 0.5 * rnd());
       c.fillStyle = dark;
-      c.fill(p);
-      c.save();
-      c.clip(p);
-      c.fillStyle = face;
-      c.fillRect(r * 0.24, -h, r, h + 6);
-      c.fillStyle = css(rim, 0.6);
-      c.fillRect(r - 1.8, -h, 1.8, h);
-      c.fillStyle = css(k.structDeep, 0.16);
-      for (let v = -h + w * (0.7 + rnd()); v < 0; v += w * (0.9 + rnd())) c.fillRect(-r, v, w, 2.2);
-      c.fillStyle = lgrad(c, 0, -h * 0.55, 0, 0, [
-        [0, css(glow, 0)],
-        [1, css(glow, [0.85, 0.7, 0.5][rank]!)],
-      ]);
-      c.fillRect(-r, -h * 0.55, w, h * 0.55 + 6);
-      c.restore();
-      // One line of lights down a dark face. Many towers have none.
-      if (rnd() < 0.62) {
-        const col = rnd() < 0.8 ? cool : warm,
-          s = 2.6 + 0.9 * rank,
-          at = lerp(-r * 0.7, 0, rnd());
-        c.fillStyle = css(col, 0.55 + 0.13 * rank);
-        c.fillRect(at, -h + w * 0.42, s, s * 3.4);
-        for (let i = 0; i < 6; i++) if (rnd() < 0.72) c.fillRect(at, -h + w * 0.42 + s * (5.4 + i * 3), s, s * 1.3);
+      if (whole) c.fillRect(m - r, y, w, foot - y + 6);
+      else { c.fillRect(m - r, y + step, w, foot - y); c.fillRect(m - r * (toward > 0 ? 1 : 0.3), y, r * 1.3, step + 2); c.fillRect(m - toward * r * 0.4, y - w * 0.6, Math.max(1.6, w * 0.05), w * 0.62); }
+      // The side toward the light, with its bright corner.
+      const u = toward > 0 ? m + r * 0.42 : m - r, side = r * 0.58, y1 = whole ? y : y + step;
+      c.fillStyle = face; c.fillRect(u, y1, side, foot - y1 + 6);
+      c.fillStyle = css(rim, 0.8); c.fillRect(toward > 0 ? m + r - 2 : m - r, y1, 2, foot - y1);
+      c.fillStyle = css(k.structDeep, 0.26);
+      for (let v = y1 + w * (0.5 + rnd()); v < foot; v += w * (1.1 + 0.9 * rnd())) c.fillRect(m - r, v, w, 2.6);
+      // Its machines light up in blocks, a header over each.
+      const left = toward > 0 ? m - r + w * 0.12 : m - r * 0.3, across = Math.max(1, Math.floor((w * 0.52) / (s * 2.1)));
+      for (let v = y1 + w * 0.4; v < foot - 40; ) {
+        const rows = 3 + Math.floor(9 * rnd());
+        if (rnd() < 0.66) {
+          const warm = rnd() < 0.3;
+          sets[warm ? 1 : 2]!.rect(left, v, across * s * 2.1 - s * 0.6, s * 0.9);
+          for (let i = 1; i <= rows; i++) for (let j = 0; j < across; j++) if (rnd() < 0.5) sets[rnd() < 0.8 === warm ? 1 : 0]!.rect(left + j * s * 2.1, v + i * s * 2.2, s * 1.4, s);
+        }
+        v += (rows + 2.5) * s * 2.2 + w * 0.3 * rnd();
       }
-      c.restore();
-      if (--left > 0) x += w * (0.76 + 0.3 * rnd());
-      else {
-        left = 1 + Math.floor(rnd() * 3);
-        x += w * (1.4 + (2.6 - 0.4 * rank) * rnd());
-      }
+      x += w * (rnd() < 0.55 ? 1.06 + 0.2 * rnd() : 2 + (2.2 - 0.3 * rank) * rnd());
     }
-    // Air between the ranks.
-    c.fillStyle = lgrad(c, 0, lerp(top, foot, 0.4), 0, foot, [
-      [0, css(air, 0)],
-      [1, css(glow, 0.3)],
-    ]);
-    c.fillRect(from, lerp(top, foot, 0.4), to - from, tall * 0.6);
+    [css(mixs(k.slot, air, 0.34 - 0.12 * rank), 0.85), mixs(k.led, air, 0.3 - 0.1 * rank), mixs(mixs(k.slot, k.paper, 0.3), air, 0.24 - 0.1 * rank)].forEach((tone, i) => { c.fillStyle = tone; c.fill(sets[i]!); });
+    // Air between the ranks, thick at the foot of the hall.
+    c.fillStyle = lgrad(c, 0, at(0.3), 0, foot, [[0, css(air, 0)], [0.6, css(glow, [0.3, 0.2, 0.08][rank]!)], [1, css(mixs(glow, k.slot, 0.3), [0.74, 0.6, 0.34][rank]!)]]);
+    c.fillRect(from, at(0.3), wide, tall * 0.7);
+    if (rank !== 1) continue;
+    // Modules hung on lines of light.
+    for (let i = 0; i < 11; i++) {
+      const x = from + (wide * (i + 0.2 + 0.6 * rnd())) / 11, y = at(0.24 + 0.34 * rnd()), warm = i % 4 === 1, tone = warm ? k.led : k.slot, e = 9 + 7 * rnd();
+      c.fillStyle = css(tone, 0.75);
+      c.fillRect(x - 1, top, 2, y - top);
+      pool(c, x, y, e * 4.4, e * 4.4, tone, 0.5);
+      paintCube(c, x, y, e, tone, k.paper, k.structDeep);
+    }
   }
   return { lifts };
+}
+/** A glowing cube seen from a corner. */
+function paintCube(c: C2, x: number, y: number, s: number, tone: string, light: string, dark: string) {
+  const a = s * 0.87;
+  c.fillStyle = mixs(tone, light, 0.62);
+  c.fill(polyPath([[x, y - s], [x + a, y - s / 2], [x, y], [x - a, y - s / 2]]));
+  c.fillStyle = mixs(tone, light, 0.24);
+  c.fill(polyPath([[x - a, y - s / 2], [x, y], [x, y + s], [x - a, y + s / 2]]));
+  c.fillStyle = mixs(tone, dark, 0.2);
+  c.fill(polyPath([[x + a, y - s / 2], [x, y], [x, y + s], [x + a, y + s / 2]]));
 }

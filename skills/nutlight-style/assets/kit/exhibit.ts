@@ -61,7 +61,7 @@ const CUBES = [
   [0, 0, 95],
 ] as const;
 const boardRise = (i: number, spread: number) =>
-  i === 0 ? -167 - 16 * spread : i === 1 ? -84 - 8 * spread : 89 + 33 * spread;
+  i === 0 ? -170 - 13 * spread : i === 1 ? -84 - 8 * spread : 89 + 33 * spread;
 
 /** Lathed bearing with a recessed lamp and a double crown of contacts.
  * The open end is centred at the origin. */
@@ -348,7 +348,7 @@ export class Exhibit {
       // between the pins even at the narrowest spacing.
       const specs = [
         [262, -0.126, -146, -24],
-        [177, -0.067, -77, -8],
+        [177, -0.067, -78, -7],
         [282, -0.086, 6, 8],
         [300, 0.119, 64, 24],
       ] as const;

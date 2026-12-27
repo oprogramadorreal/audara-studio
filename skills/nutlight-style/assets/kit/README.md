@@ -77,7 +77,7 @@ const opening = (t: number) => N.smootherstep(1.1, 1.95, t);
 export default class Stack extends Scene {
   override handlesTransition = true;
   st = new N.Stage(this.ctx, R);              // first, so it owns the art below
-  hall = new N.Gallery(R, { wall: 'racks', pitch: 400, seed: 11 });
+  hall = new N.Gallery(R, { wall: 'racks', pitch: 470, seed: 21 });
   tower = new N.Exhibit(R, { kind: 'stack', brass: true, span: 1.08, light: R.c.windowWarm, glass: R.c.holo });
   pip = new N.Squirrel(N.CAST.amber);
   dais = N.bakeAt(1740, 300, 870, 108, c =>

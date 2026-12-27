@@ -513,8 +513,8 @@ export function enamel(
   c.restore();
 }
 
-/** A fan of light through a window, canopy, haze or water surface: a few broad shafts of unequal width that start clear of
- * the opening, crisp there and softer the farther they reach. From and to are centres. The two widths set the beam's
+/** A fan of light through a window, canopy, haze or water surface: a few broad shafts of unequal width, each with a narrow
+ * blade beside it, that start clear of the opening, crisp there and softer the farther they reach. From and to are centres. The two widths set the beam's
  * spread. Paint in the appropriate layer so solids can pass in front. */
 export function paintRays(
   c: C2,
@@ -536,18 +536,19 @@ export function paintRays(
   c.globalAlpha *= alpha;
   c.fillStyle = lgrad(c, 0, 0, 0, len, [
     [0, css(color, 0)],
-    [0.1, css(color, 0.5)],
-    [0.42, css(mixs(color, far, 0.4), 0.3)],
+    [0.05, css(color, 0.82)],
+    [0.4, css(mixs(color, far, 0.35), 0.48)],
+    [0.72, css(mixs(color, far, 0.7), 0.17)],
     [1, css(far, 0)],
   ]);
   const strength = c.globalAlpha,
-    steps = 6;
+    steps = 5;
   const beam = (u: number, span: number, k: number) => {
     // Nested sheets. Their edges part company with distance, and that is the softness.
     for (let i = 0; i < steps; i++) {
       const q = (i + 0.5) / steps - 0.5,
         near = span * 0.05 * q,
-        off = span * 0.62 * q,
+        off = span * 0.34 * q,
         a = u - 0.5,
         b = a + span;
       const p = new Path2D();
@@ -560,10 +561,12 @@ export function paintRays(
       c.fill(p);
     }
   };
-  beam(0, 1, 0.3);
+  beam(0, 1, 0.16);
   for (let i = 0; i < shafts; i++) {
-    const b = (0.3 + 0.85 * rng() ** 1.4) / shafts;
-    beam(((i + rng() * 0.6) / shafts) * (1 - b), b, 0.4 + 0.6 * rng());
+    const b = (0.3 + 0.85 * rng() ** 1.4) / shafts, u = ((i + rng() * 0.6) / shafts) * (1 - b), k = 0.45 + 0.55 * rng();
+    beam(u, b, k);
+    // Something in the opening splits it: a narrow bright blade beside each broad shaft.
+    beam(u + b * 1.18, b * (0.08 + 0.12 * rng()), k * 0.85);
   }
   c.fillStyle = color;
   for (let i = 0; i < dust; i++) {
