@@ -112,7 +112,7 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
 - For a planted hand in `'front'` or `'away'`, ease `swivel` on `pin` from 0 towards .5 to turn
   the elbow towards the viewer. Continue to 1 to show the other side of the bend.
   The projected arm shortens as it turns. A close grip or planted palm limits the
-  turn to keep the wrist open. The hand takes the same way to its mark whatever the turn. With
+  turn to keep the wrist open. A free hand takes the same way to its mark whatever the turn. With
   `grasp`, `swivel` and `otherSwivel` control the two elbows separately. Let the moving surface
   or handle guide the wrist throughout.
 - An even speed along a line can still whip the elbow around. For a move that starts
@@ -161,8 +161,8 @@ use the point to locate a mark on its face, then use `surface` to meet it.
 ## Check between keys
 
 Here is a setup check for the spatial press above. Rehearse after building the actors and moving
-parts. If they follow the camera, run the camera function in the check too. Enter this block
-only during review, e.g. under `if (this.ctx.params?.rehearse)`.
+parts. If they follow the camera, run the camera function in the check too. Put it under
+`if (this.ctx.params?.rehearse)`, so that the timeline can turn it off for a final render.
 
 ```ts
 const { actor, card, button } = this
@@ -172,7 +172,7 @@ N.rehearse(0, 2.5, (t, check) => {
     card, margin: 12, against: { button: solid },
     lock: { tip: clock(t).press === 1 ? edge : undefined },
   })
-})
+}, { stage: this.st })
 ```
 
 - `rehearse` visits both ends and the interval at 240 Hz by default. On a failure it reports
@@ -180,11 +180,15 @@ N.rehearse(0, 2.5, (t, check) => {
   `draw` options as for paint. On Stage use `{ at: origin, draw: opts, against: { button: solid } }`
   with the flat solid. On a cutout the default origin is [0,0]. If one rig plays two characters,
   give each a different `key`. Skip a character while absent.
+- With `{ stage: this.st }` the preview shows the picture first and checks in its idle moments. A failure
+  comes up at that stage's next frame, among the preview's errors. A render still checks before its first frame.
+  `rehearse` returns the number of samples, or 0 when they were left for later. Without a stage it checks at once,
+  which is what a measurement needs, since the scene is built from its answer. `hz` there sets the rate.
 - `check` compares shoulder, forearm and wrist motion with the preceding sample, checks the
   requested foot plants, hands against face, and cropping on a card. To [measure the required
   crop](depth.md#size-the-live-surface), pass `measure` instead of checking the current margins.
-  Hands may overlap in profile and back views. Set `layeredHands: false` to separate them
-  there, or `true` for a deliberate overlap such as a clap. For a hand covering the mouth use the
+  Hands may overlap in profile and back views, and in front view past three quarters. Set
+  `layeredHands: false` to separate them there, or `true` for a deliberate overlap such as a clap. For a hand covering the mouth use the
   individual tests in [Paws on things](README.md#paws-on-things) and inspect the cover.
 - After `card.walk` on a solid deck add `floor: deck.solid` to the check options. This
   compares both ground marks with the actual top, even while a foot lifts. It also tests

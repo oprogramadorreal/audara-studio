@@ -127,7 +127,7 @@ if (id) {
   );
   writes.set(
     path.join(dest, 'timeline.ts'),
-    `// This silent example uses seconds. Turn off rehearsal after checking the move.
+    `// This silent example uses seconds. A rehearsal checks the move once. Take its \`true\` off for a final render.
 import type { TimelineEntry } from '../../src/engine/engine';
 
 const HERE = import.meta.url;

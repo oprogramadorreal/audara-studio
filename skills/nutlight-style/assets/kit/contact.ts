@@ -1198,7 +1198,8 @@ interface PoseCheck {
   measure?: DrawingBounds;
   /** When the same rig draws two actors in one shot, name each. */
   key?: string;
-  /** Paws may overlap in profile and back views. Still check each against the head. */
+  /** Paws may overlap in profile and back views, and from the front once he has turned past three quarters. Still check
+   * each against the head. */
   layeredHands?: boolean;
   /** Flag a sleeve crossing the cheek, even when the hand is clear. */
   clearForearms?: boolean | 'N' | 'F';
@@ -1239,7 +1240,7 @@ function checkSample(before: Tracks, now: Tracks, staged: boolean): CheckActor {
     }
     const issues = [
       ...checkArms(joints, last?.joints),
-      ...checkHands(guides.reach, o.layeredHands ?? !endOn(draw.view), o.clearForearms),
+      ...checkHands(guides.reach, o.layeredHands ?? (!endOn(draw.view) || pose.turn > 1), o.clearForearms),
       ...actor.checkFeet(...at, pose, draw, joints),
     ];
     if (o.floor) {

@@ -181,6 +181,7 @@ export interface ThreadOpts extends DrawOpts {
   ink?: boolean;
 }
 export interface PlanetOpts extends DrawOpts {
+  /** `atmosphere` is the air round it and `warm` its limb toward the light: blue on a world with a `surface`, else the setting's. */
   day?: Col; day2?: Col; night?: Col; atmosphere?: Col; warm?: Col;
   /** atmosphere glow thickness as a fraction of the radius (default 0.08) */
   atm?: number;
@@ -1494,7 +1495,9 @@ export class Stage implements ArtOwner {
     (u.Lxy!.value as THREE.Vector2).set(lm > 1e-4 ? L3[0]! / lm : 0, lm > 1e-4 ? L3[1]! / lm : -1);
     const hz = this.hazeOf(o), kp = airKeeps(o.depth ?? 1), hzc = (c: RGB) => this.inAir(c, hz, py, 0, 1, kp);
     set3('cDay', hzc(lin(o.day ?? l.ground))); set3('cDay2', hzc(lin(o.day2 ?? o.day ?? l.fill))); set3('cNight', hzc(lin(o.night ?? l.shadow)));
-    set3('cAtm', lin(o.atmosphere ?? l.horizon)); set3('cWarm', lin(o.warm ?? l.keyc));
+    // A living world has blue air of its own, whatever setting it is seen from.
+    const alive = sf && !sf.grid;
+    set3('cAtm', lin(o.atmosphere ?? (alive ? '#5ECBF5' : l.horizon))); set3('cWarm', lin(o.warm ?? (alive ? '#E6F7FF' : l.keyc)));
     u.alpha!.value = o.alpha ?? 1; u.rimK!.value = o.rimK ?? 1; u.glowK!.value = o.glowK ?? 1;
     u.meridians!.value = sf?.grid ? clamp(Math.round(sf.meridians ?? 20), 4, 96) : 0;
     if (sf?.grid) set3('gridInk', lin(sf.grid));

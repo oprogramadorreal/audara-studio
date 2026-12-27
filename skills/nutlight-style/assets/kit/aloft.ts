@@ -1,4 +1,4 @@
-// What is aloft over a landscape: birds that beat and glide, butterflies, leaves and petals on the wind. Live, each a
+// What is aloft over a landscape: birds that beat and glide, leaves and petals on the wind. Live, each a
 // plain function of time, and drawn as a few ribbons and discs with nothing baked, so a scene has them for almost nothing.
 import { hash, lerp, mod, smootherstep, TAU } from '../engine/util';
 import { mixs, type Col } from './color';
@@ -59,29 +59,6 @@ export class Flock {
     this.card.mesh.position.set(x, y, z);
     this.card.paint(this.st, (px, py) => drawFlock(this.st, this.R, px, py, t, { ...this.o, size: 30 }));
   }
-}
-
-/** A butterfly that wanders within `roam` px of (x, y), its wings quick for a moment and then held open. */
-export function drawButterfly(st: Stage, R: Rig, x: number, y: number, t: number, o: DrawOpts & { size?: number; roam?: number; color?: Col; seed?: number } = {}) {
-  const { size: s = 30, roam = 90, seed = 5, alpha = 1 } = o, k = R.c, layer = { ...layerOf(o), alpha }, color = o.color ?? k.lampLight;
-  const place = (t: number) => [
-    x + roam * (0.86 * drift1(t * 0.19, seed) + 0.14 * drift1(t * 0.83, seed + 1)),
-    y + roam * (0.5 * drift1(t * 0.23 + 5, seed + 2) + 0.13 * drift1(t * 1.1, seed + 3)),
-  ] as const;
-  const [px, py] = place(t), [ax] = place(t - 0.1), beats = burst(t * 0.43 + hash(seed, 7)), beat = Math.sin(TAU * 6.1 * t);
-  const open = lerp(0.8 + 0.12 * Math.sin(t * 1.7), 0.56 + 0.42 * beat, beats), lean = 0.5 * Math.max(-1, Math.min(1, (px - ax) / (0.02 * roam)));
-  const c = Math.cos(lean), q = Math.sin(lean), dark = mixs(k.leafNear, k.woodDark, 0.4), pale = mixs(color, k.paper, 0.55);
-  const lift = -0.1 * s * beats * beat;
-  const wing = (u: number, v: number, rx: number, ry: number, turn: number, tone: Col) => {
-    for (const d of [-1, 1]) st.disc(px + d * u * open * s * c - v * s * q, py + lift + d * u * open * s * q + v * s * c, rx * s * Math.max(0.12, open), tone, { ...layer, ry: ry * s, rot: lean + d * turn * open });
-  };
-  // A dark edge shows only on the outer side of each wing.
-  wing(0.3, -0.17, 0.35, 0.24, 0.72, dark);
-  wing(0.2, 0.17, 0.24, 0.19, -0.6, dark);
-  wing(0.27, -0.145, 0.31, 0.21, 0.72, color);
-  wing(0.175, 0.15, 0.2, 0.165, -0.6, color);
-  wing(0.2, -0.09, 0.17, 0.1, 0.72, pale);
-  st.line([{ x: px + 0.27 * s * q, y: py + lift - 0.27 * s * c, w: 0.5 }, { x: px, y: py + lift, w: 1 }, { x: px - 0.28 * s * q, y: py + lift + 0.28 * s * c, w: 0.4 }], 0.085 * s, dark, layer);
 }
 
 export interface AdriftOptions extends DrawOpts {

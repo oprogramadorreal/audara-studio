@@ -193,8 +193,12 @@ export default class Library extends Scene {
   and `card.draw(st,actor,pose,o)`. To wave back to our right, use
   `N.wavePaw({...pose, turn:N.smootherstep(1,1.8,t)},t,1.55)` as the drawing pose.
   Mirror with `face:-1`. A backlight on the bare arm follows the bend and fades out
-  before reaching the wrist. The view describes the drawing. For a change of view, cut or let an
-  obstacle cover the change. A reversed clock alone makes the character walk backwards.
+  before reaching the wrist. The view describes the drawing. To turn him to us at the
+  end of a walk in profile, or to set off from facing us, walk with `view: 'side'` and draw in front view
+  ([`fromSide` and `turnTo`](README.md#the-squirrels-squirrelts)):
+  `card.draw(st, actor, N.turnTo(N.fromSide(pose), t, end, 0), {view:'front', face})`. His feet, their depth on the
+  floor and their shadows follow. For any other change of view, cut or let an obstacle cover it. A reversed clock
+  alone makes the character walk backwards.
   For a new heading set `across` to a unit XZ vector for picture-right on the floor. Use
   `ground: (x,z) => ...` for a ramp matching the painted ground. For a solid deck, pass
   `ground: deck` where `deck` comes from [st.support](contacts.md). The support stands on
@@ -215,7 +219,9 @@ export default class Library extends Scene {
 - For a new moving character, instrument or effect use `st.drawing(width, at, { size: [w,h] })`
   and `drawing.paint(st, (x,y) => { ... })` every sample. Draw with Stage in those local pixels,
   using the supplied pivot (centre by default). A live backdrop takes `backdrop: true`.
-  Reserve the live surface for the parts that move. Bake the rest once.
+  Reserve the live surface for the parts that move. Bake the rest once. Paint it before `st.show()` and what
+  stands in front covers it. Screen art drawn after `show` lies over everything. Birds that pass behind a mast
+  are done this way, in [`Flock`](README.md#what-is-aloft-alofts).
 
 ## Light and overlaps
 
@@ -258,6 +264,8 @@ export default class Library extends Scene {
   same lake and wavelength (crest spacing in world units). Shift grows from zero at the
   waterline to a fraction of the image height. Leave at least that much clear space beside
   the ink in the original drawing. For a support, use a still reflection.
+- Paint that lies on the ground, such as a rug, a pool of light or a chalk mark, goes in just over the floor and under
+  the shadows: `{ facing: 'ground', order: -18, soft: true }` with its y at .001.
 - Let depth handle crossings. The solid ink of a live character hides what is behind it, leaving
   holes, fine edges and glows. Use `occlude: false` for a live veil. Give different `order` values
   only for neighbours whose order stays fixed. Include both sides of a window, as in
@@ -322,7 +330,7 @@ const line = st.cord(lead, .08, [-1, 1, 0], [1, 1, -3], { sag: .3 })
 ## Size the live surface
 
 Start with the default 1080 × 768 drawing and the foot at [540,703]. To measure a whole
-action in [rehearsal](contacts.md#check-between-keys), make `const measure = new N.DrawingBounds()`
+action in [rehearsal](contacts.md#check-between-keys), here without a `stage`, make `const measure = new N.DrawingBounds()`
 for each card before the loop. Pass it to `check(actor, pose, { card, draw: opts, measure })`
 after the camera and action. Include held art and gear in `extra`. For custom drawings call
 `measure.add(parts)` on the same guides you'd give to `card.clipped`.

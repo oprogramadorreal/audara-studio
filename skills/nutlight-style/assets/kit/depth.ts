@@ -1245,7 +1245,7 @@ export class DepthStage extends Stage {
     for (const { piece, owner, normal, card, mark, width, depth } of this.footprints) {
       let p: THREE.Object3D | null = owner;
       while (p && p.visible && p !== this.world) p = p.parent;
-      const fade = mark?.inset ? 14 : 30;
+      const stair = mark?.inset !== undefined, fade = stair ? 14 : 30;
       piece.visible = p === this.world && (!mark || mark.lift < fade);
       if (!piece.visible) continue;
       owner.getWorldPosition(piece.position);
@@ -1253,7 +1253,7 @@ export class DepthStage extends Stage {
       // own scale, which maps illustration pixels to those units.
       const deck = owner.parent === this.world ? null : owner.parent;
       const k = deck ? axis.setFromMatrixColumn(deck.matrixWorld, 0).length() : 1;
-      piece.scale.set(k * width * (mark?.inset ? .58 : 1), k * depth, 1);
+      piece.scale.set(k * width * (stair ? .58 : 1), k * depth, 1);
       if (mark) {
         piece.position.copy(mark.ground);
         // A narrower patch fits a stair. Move its centre from

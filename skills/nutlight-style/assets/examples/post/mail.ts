@@ -209,7 +209,7 @@ export default class Mail extends Scene {
     const g = card.walk(actor, this.road, st.eye, t, 1.99, 5.376, { ...o, gait: 'walk' });
     const tap = N.strike(t, 8.42, { lock: true, rest: 0.34, travel: 0.42, lift: 0.51 });
     const downward = slide(t, free, 7.471),
-      shut = slide(t, 7.42, 7.87);
+      shut = slide(t, 7.59, 8.03);
     platform.position.y = (seat - 12 - 101 * downward) * s;
     lid.position.z = V - 124 * s * (1 - shut);
     lid.scale.y = s * (31 - 15 * tap.sink);
@@ -219,7 +219,7 @@ export default class Mail extends Scene {
     const look = slide(t, 0.03, 0.45) * (1 - slide(t, 1.257, 1.816)) + slide(t, 5.084, 5.704) * (1 - slide(t, 8.71, 9.325));
     const joy = slide(t, 9.41, 9.95),
       lift = slide(t, 9.01, 9.49);
-    const face = 0.71 + 0.265 * reach + 0.211 * arm + 0.208 * lift - 0.139 * brace;
+    const face = 0.7 + 0.235 * reach + 0.2 * (1 - (1 - arm) * (1 - lift)) - 0.139 * brace;
     const p = N.alive(
       N.express(
         {

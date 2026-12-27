@@ -19,9 +19,10 @@ const sky = N.relight('golden', {
   },
 });
 const n = 10,
-  from = 0.52,
-  to = 4.72;
-const lids = [0.427, 3.79];
+  from = 0.4,
+  to = 4.16;
+const lids = [0.427, 3.2];
+const view = { view: 'front' } as const;
 type Drawing = ReturnType<N.DepthStage['place']>;
 function blocks() {
   return N.pack(
@@ -161,8 +162,8 @@ export default class Chimes extends Scene {
     facing: 'fixed',
     contact: 0,
     steps: true,
-    origin: [465, 630],
-    size: [760, 710],
+    origin: [452, 650],
+    size: [690, 690],
     res: 1.34,
   });
   actor = this.card.actor({ ...N.CAST.golden, fur: N.FUR.amber, darkTip: 'roll', gear: { vest: true } });
@@ -277,38 +278,33 @@ export default class Chimes extends Scene {
   }
   // The tail and the ears settle after each landing.
   act = N.perform((t: number) => this.motion(t));
+  // He climbs in profile and comes round to us at the top, all of it in the front view.
   motion(t: number) {
     const { x, y, pose } = N.climb(t, from, to, this.marks);
     this.card.mesh.position.set(x * h, -y * h, 0);
-    const aim = N.window01(t, 1.07, 3.92, 0.27, 0.21),
-      final = N.smootherstep(4.71, 5.52, t);
-    const beat = N.window01(t, 4.39, 5.96, 0.47, 0.53);
-    const salute = N.smootherstep(4.24, 5.07, t);
-    const p = N.alive(
+    const aim = N.window01(t, 0.98, 3.52, 0.27, 0.21),
+      final = N.smootherstep(to + 0.08, to + 0.86, t);
+    const side = N.fromSide({ ...pose, turn: 0.62 - 0.44 * (pose.gait ?? 0) });
+    const facing = N.turnTo(
       {
-        ...pose,
-        turn: 0.62 - 0.44 * (pose.gait ?? 0) + 0.837 * final,
-        head: pose.head + 0.096 - 0.21 * aim - 0.24 * beat - 0.04 * final,
-        armF: N.lerpArm(pose.armF, { sh: 0.68, el: 0.923 }, salute),
-        armN: N.lerpArm(
-          pose.armN,
-          { sh: 1.332 + 0.108 * Math.sin(11 * t), el: 0.794 + 0.021 * Math.sin(11 * t - 0.65) },
-          salute
-        ),
-        earTwitch: 0.72 * N.window01(t, 0.93, 1.45, 0.17, 0.28),
+        ...side,
+        yaw: side.yaw! * (1 - final),
+        head: pose.head + 0.096 - 0.21 * aim - 0.1 * final,
+        earTwitch: 0.72 * N.window01(t, 0.85, 1.36, 0.17, 0.28),
         expr: {
-          lookX: 0.45 - 0.52 * final,
-          lookY: 0.4 - 0.61 * aim - 0.82 * beat - 0.34 * final,
+          lookX: 0.45 * (1 - final),
+          lookY: 0.4 - 0.61 * aim - 0.44 * final,
           smile: final,
-          open: N.window01(t, 1.24, 1.93, 0.32, 0.41) * 0.51 + N.window01(t, 4.91, 5.88, 0.27, 0.41) * 0.72,
+          open: N.window01(t, 1.15, 1.81, 0.32, 0.41) * 0.51 + N.window01(t, to + 0.6, 5.9, 0.27, 0.41) * 0.72,
           round: 0.54 * aim,
         },
       },
       t,
-      4,
-      1,
-      lids
+      to - 0.03,
+      0.36,
+      1
     );
+    const p = N.alive(N.wavePaw(facing, t, to + 0.62), t, 4, 1, lids);
     const u = N.smootherstep(-1.2, 6.6, t);
     this.st.frameOn(
       [x * h, -y * h + 0.89, 0],
@@ -329,10 +325,9 @@ export default class Chimes extends Scene {
     const against = this.keys.map((key) => key.solid);
     N.rehearse(0, 6, (t, check) => {
       const { p } = this.act(t);
-      const { parts } = check(actor, p, { card, against, margin: 6 });
+      const { parts } = check(actor, p, { card, against, margin: 6, draw: view });
       const issues = [];
       if (st.coverScale(this.back) > 1) issues.push('horizon ends');
-      // In profile the near paw swings in front of the far one.
       // Keep the waving hand off the cheek and clear of the pipes.
       const arm = parts.filter((v) => /^(paw|finger|tip|forearm)N$/.test(v.name));
       const head = parts.filter((v) => v.name === 'head' || v.name === 'muzzle');
@@ -354,7 +349,7 @@ export default class Chimes extends Scene {
     st.air([x * h, 0.71, 0], 7, N.mixs(k.haze, k.skyMid, 0.54));
     this.lights.length = 0;
     for (const cue of this.play) cue(t, x, y);
-    card.draw(st, actor, p, { sources: this.lights });
+    card.draw(st, actor, p, { ...view, sources: this.lights });
     this.birds.draw(t, [-9 + 0.5 * t, 7.4 + 0.06 * t, -30]);
     st.show();
     return st.end();

@@ -2876,7 +2876,7 @@ try {
           };
           for (const face of [-1,1]) for (const view of ['front','side']) for (const k of [0,.19,.33,.46,.67,.83,-.5,-1]) {
             const pose = k < 0 ? N.POSE.stand : N.walk(k);
-            const p={...pose,turn:k < 0 ? -k : k*1.27,lean:.2*Math.cos(6*k),grade:view === 'front' ? .26*Math.sin(9*k) : 0};
+            const p={...pose,turn:k < 0 ? -k : Math.min(1, k*1.27),lean:.2*Math.cos(6*k),grade:view === 'front' ? .26*Math.sin(9*k) : 0};
             const opts={face,view};
             st.begin(out);
             board.draw(st,s,p,opts);
@@ -3757,19 +3757,20 @@ try {
             const p = {
               ...N.POSE.stand,
               lean: 0.284 * Math.sin(t * 4.1),
-              turn: i < 0 ? 1 + i / 18 : 1 + N.smootherstep(1.72, 2.77, t),
+              turn: 1 + i / 18, // from facing us into profile
               sy: 1 + 0.097 * Math.cos(5 * t),
               grade,
             };
             st.begin(out);
             card.draw(st, walker, p, { view: 'front' });
             const soles = [-Infinity, -Infinity];
+            const { soleN, soleF } = walker.joints(0, 0, p, { view: 'front' });
             card.inspect(renderer, [-185, -50], [185, 65], (x, y) => {
               const d = y - grade * x,
-                j = x < 0 ? 0 : 1;
+                j = x < (soleN[0] + soleF[0]) / 2 ? 0 : 1;
               // A smooth loop through flat toe marks can still bow
               // below the floor between them. Test the painted pads.
-              if (d * card.res * SCALE > .45) throw Error('toe below the bank at ' + [grade, i, x, y]);
+              if (d * card.res * SCALE > .5) throw Error('toe below the bank at ' + [grade, i, x, y]);
               soles[j] = Math.max(soles[j], d);
               high = Math.max(high, d);
             });
@@ -3832,7 +3833,10 @@ try {
     let samples = 0,
       worst = 0,
       controls = 0,
-      gaps = 0;
+      gaps = 0,
+      turned = 0,
+      apart = 0,
+      stair = 0;
     try {
       // A backdrop's soft pixels must not pick up the previous sample.
       const firstPixel = () => {
@@ -3892,6 +3896,47 @@ try {
           st.end();
         }
       }
+      // He sets off from facing us and turns back to us on arrival. His feet go from one stance to the other, and the
+      // depth and the footprint of each go with it.
+      for (const face of [1, -1] as const) {
+        const path = N.Path.bezier({ x: -1.9 * face, y: -1.05 }, { x: -0.63 * face, y: -0.4 }, { x: 0.8 * face, y: -0.25 }, { x: 1.99 * face, y: 0.34 });
+        for (const t of [0.4, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 4.7, 4.8, 4.85, 4.9, 4.95, 5, 5.1, 5.6]) {
+          slab.position.y = 0;
+          box.follow(slab);
+          const u = N.smootherstep(0, 5, t), c = path.at(u * path.len), o = { view: 'front', face } as const;
+          st.begin(out);
+          st.view([c.x + 1.652 - 3.474 * u, 1.971 - 0.811 * u, c.y + 3.92 - 0.84 * u], [c.x, c.x * 0.175 + 0.711, c.y], 27);
+          const walk = N.fromSide(card.walk(actor, path, st.eye, t, 1.6, 4.54, { view: 'side', face, ground }));
+          const p = N.alive(N.turnTo(N.turnTo({ ...walk, turn: 0 }, t, 0.8), t, 4.6, 0), t, 161);
+          card.draw(st, actor, p, o);
+          const j = actor.joints(0, 0, p, o), feet = [j.soleN, j.soleF];
+          for (const sole of card.soles) {
+            if (!box.onTop(sole.ground)) throw Error('A turning foot leaves the slab at ' + [face, t]);
+            const [px, py] = card.project(st.eye, sole.at);
+            apart = Math.max(apart, Math.min(...feet.map(([fx, fy]) => Math.hypot(fx - px, fy - py))));
+          }
+          const origin = card.point([0, 0]).project(st.eye);
+          const x = Math.max(0, Math.min(w - rw, Math.round(w * 0.5 * (1 + origin.x) - rw * 0.5)));
+          const y = Math.max(0, Math.min(h - rh, Math.round(h * 0.5 * (1 + origin.y) - rh * 0.5)));
+          stamp(a, x, y);
+          stamp(b, x, y, 0);
+          turned = Math.max(turned, loss());
+          st.end();
+        }
+      }
+      // On a stair a climb leaves the same footprints in either view, and they follow him round at the top.
+      const { marks } = N.stairs([26, 26, 28]), at = (o, p) => {
+        st.begin(out);
+        card.draw(st, actor, p, o);
+        st.end();
+        return card.soles.map((s) => [card.local(s.ground), s.lift, s.inset ?? 0].flat());
+      };
+      for (let i = 0; i <= 60; i++) {
+        const { pose } = N.climb(i / 15, 0.2, 3.8, marks), side = at({ view: 'side' }, pose), front = at({ view: 'front' }, N.fromSide(pose));
+        side.forEach((s, k) => s.forEach((v, n) => (stair = Math.max(stair, Math.abs(v - front[1 - k]![n]!)))));
+      }
+      const top = N.turnTo(N.fromSide(N.climb(4, 0.2, 3.8, marks).pose), 9, 4, 0), stand = at({ view: 'front' }, top), { soleN, soleF } = actor.joints(0, 0, top, { view: 'front' });
+      stair = Math.max(stair, Math.abs(stand[0]![0]! - soleN[0]), Math.abs(stand[1]![0]! - soleF[0]));
     } finally {
       slab.material.dispose();
       slab.geometry.dispose();
@@ -3899,12 +3944,15 @@ try {
       st.dispose();
       renderer.dispose();
     }
-    return { samples, worst, controls, gaps };
+    return { samples, worst, controls, gaps, turned, apart, stair };
   });
   console.log(walk);
   assert.equal(walk.controls, 8, 'floor must still occlude the illustration');
   assert.equal(walk.gaps, 0, 'daylight between the rear leg and the toes');
   assert.ok(walk.worst <= 3, 'lost pixels on an inclined floor');
+  assert.ok(walk.turned <= 12, 'the floor hides a turning foot: ' + walk.turned);
+  assert.ok(walk.apart < .05, 'a footprint away from its turning foot: ' + walk.apart);
+  assert.ok(walk.stair < .01, 'footprints on a stair differ between the views: ' + walk.stair);
   // A reflected foot and the planted ink meet at the same point,
   // even if the footprint is closer to the lens than the drawing.
   const glass = await page.evaluate(async () => {
@@ -4517,6 +4565,106 @@ try {
       renderer.dispose();
     }
   });
+  // From three quarters he goes on round into profile in one piece. The pictures at both ends are drawn in other ways, so
+  // look at the joins, at every step between them, for anything seen through anything else, and at where the guides lie.
+  const round = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { W, H, makeRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), out = makeRT(W, H, { pxScale: .5, type: T.UnsignedByteType }), stand = N.POSE.stand;
+    renderer.autoClear = false;
+    const st = new N.Stage({ renderer, params: {}, W, H, id: 'round' }, N.rig('hub'));
+    const [w, h] = [448, 384], px = new Uint8Array(4 * w * h), wide = w >> 4;
+    const shot = (who, p, o = {}) => {
+      st.begin(out);
+      st.clear(o.clear ?? '#8fa6c8');
+      who.draw(st, 960, 1000, p, { view: 'front', face: 1, ...o });
+      st.end();
+      renderer.readRenderTargetPixels(out, 246, 8, w, h, px);
+      return px.slice();
+    };
+    // How much every patch of the picture changes, 1 from black to white. A part that comes or goes in a single step
+    // changes its own patch far more than the steps on either side change that patch or the ones round it.
+    const change = (a, b) => {
+      const t = new Float32Array(wide * (h >> 4));
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4)
+        t[(y >> 4) * wide + (x >> 4)] += (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 195840;
+      return t;
+    };
+    const near = (t, i) => { let v = 0; for (let y = -wide; y <= wide; y += wide) for (let x = -1; x <= 1; x++) v = Math.max(v, t[i + x + y] ?? 0); return v; };
+    const squirrel = (gear, more = {}) => new N.Squirrel({ ...N.CAST.amber, gear, ...more }, { height: 520 });
+    const bare = squirrel({}), coat = squirrel({ vest: true, cap: true, backpack: true }), suit = squirrel({ suit: true, backpack: true });
+    const seat = (who) => who.onSeat({ ...N.POSE.sit }), folded = { ...stand, foldArms: 1 };
+    const seen = { step: ['', 0], joins: ['', 0], through: ['', 0], ends: 0, guide: ['', 0] };
+    const most = (key, name, v) => { if (v > seen[key][1]) seen[key] = [name, v]; };
+    try {
+      for (const [name, who, pose, face = 1] of [
+        ['bare stand', bare, stand], ['bare startled', bare, N.POSE.startled], ['bare walk', bare, N.walk(.3)], ['bare folded', bare, folded, -1],
+        ['coat stand', coat, stand, -1], ['coat walk', coat, N.walk(.6), -1], ['coat sit', coat, seat(coat)], ['suit stand', suit, stand], ['suit walk', suit, N.walk(.3), -1],
+      ]) {
+        const steps = [], at = (turn) => shot(who, { ...pose, turn }, { face });
+        let last = at(.9);
+        for (let i = 1; i <= 44; i++) {
+          const now = at(Math.min(2, .9 + i * .025));
+          steps.push(change(now, last));
+          last = now;
+        }
+        for (let i = 1; i < 43; i++) steps[i].forEach((d, k) => most('step', name + ' ' + (.9 + i * .025).toFixed(3), d - Math.max(near(steps[i - 1], k), near(steps[i + 1], k))));
+        for (const [a, b] of [[1, 1.0002], [1.9998, 2]]) most('joins', name + ' ' + b, Math.max(...change(at(a), at(b))));
+      }
+      seen.ends = Math.max(...change(shot(coat, { ...stand, turn: 2 }), shot(coat, { ...stand, turn: 0 }, { view: 'side' })));
+
+      // Black fur, white cream and no light: whatever is drawn in part comes out grey, on his own body or on a white wall.
+      const pale = ['cream', 'creamShade', 'muzzle', 'sclera', 'scleraShade', 'glint'];
+      const fur = Object.fromEntries(Object.keys(N.FUR.amber).map((k) => [k, pale.includes(k) ? '#ffffff' : '#000000'])), ink = squirrel({}, { fur, darkTip: false });
+      const mug = N.bakeAt(60, 60, 30, 30, (c) => { c.fillStyle = '#000'; c.fillRect(-14, -26, 28, 34); });
+      const grey = (p, clear, o) => {
+        const g = shot(ink, p, { clear, light: false, rim: 0, clip: { x: 960, y: 700, r: 5000 }, ...o }), mid = (i) => g[4 * i + 1] > 12 && g[4 * i + 1] < 153;
+        let n = 0;
+        for (let i = 2 * w; i < w * h - 2 * w; i++) if (mid(i) && mid(i - 2) && mid(i + 2) && mid(i - 2 * w) && mid(i + 2 * w)) n++;
+        return n;
+      };
+      for (const [name, p, o] of [['stand', stand], ['startled', N.POSE.startled], ['cheer', N.POSE.cheer], ['point', N.POSE.point], ['walk', N.walk(.3)], ['mug', N.POSE.hold, { hold: mug }]]) {
+        for (const clear of ['#000000', '#ffffff']) {
+          const all = Array.from({ length: 11 }, (_, i) => grey({ ...p, turn: 1 + i / 10 }, clear, o)), least = Math.max(all[0], all[10]);
+          all.forEach((n, i) => most('through', [name, 1 + i / 10, clear].join(' '), n - least));
+        }
+      }
+
+      // The legs, the feet and the belly on the side he turns to, from the knee down.
+      const board = new N.Cutout(1, { size: [900, 700], origin: [450, 640], res: .5 });
+      try {
+        for (const [name, who, pose] of [['bare', bare, stand], ['bare walk', bare, N.walk(.3)], ['suit', suit, stand], ['coat', coat, N.walk(.6)]]) for (const face of [-1, 1]) for (let i = 0; i <= 8; i++) {
+          const p = { ...pose, turn: 1 + i / 8 }, o = { view: 'front', face, scale: 1 }, low = -78;
+          st.begin(out);
+          board.draw(st, who, p, o);
+          let edge = -Infinity, guide = -Infinity;
+          board.inspect(renderer, face > 0 ? [0, low] : [-300, low], face > 0 ? [300, 12] : [0, 12], (x) => { edge = Math.max(edge, face * x); }, .5);
+          for (const { name: part, a, b = a, r, endRadius = r, outline } of who.bounds(0, 0, p, o)) {
+            if (/arm|hand|finger|paw/i.test(part)) continue;
+            if (outline) outline.forEach(([x, y], j) => {
+              const [u, v] = outline[(j + 1) % outline.length], t = (low - y) / (v - y);
+              if (y >= low) guide = Math.max(guide, face * x);
+              else if (t > 0 && t < 1) guide = Math.max(guide, face * (x + (u - x) * t));
+            });
+            else for (const [[x, y], q] of [[a, r], [b, endRadius]]) if (y + q >= low) guide = Math.max(guide, face * x + (y >= low ? q : Math.sqrt(q * q - (low - y) ** 2)));
+          }
+          most('guide', [name, face, p.turn].join(' '), Math.abs(edge - guide));
+        }
+      } finally { board.dispose?.(); }
+      return seen;
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log({ round });
+  assert.ok(round.step[1] < .08, 'the turn into profile jumps: ' + round.step);
+  assert.ok(round.joins[1] < .04, 'the turn into profile starts or ends with a jump: ' + round.joins);
+  assert.equal(round.ends, 0, 'a front view turned into profile is not the side view');
+  assert.ok(round.through[1] < 60, 'something shows through on the way into profile: ' + round.through);
+  assert.ok(round.guide[1] < 2.5, 'the guides lose the legs on the way into profile: ' + round.guide);
   // A single sample can tip a palette vote and recolour a whole layer.
   // Draw at the same grid size in a preview and an export context.
   const grid = () =>

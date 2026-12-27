@@ -64,8 +64,10 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
 
 ## Find the part to reuse
 
-- **gestures.ts** runs six acting tests for six seconds. Change a cast member or its gear,
-  then preview the whole sheet. Each panel puts the feet at `[0,0]` in its own camera.
+- **gestures.ts** runs six acting tests for six seconds, one in each room of a house cut open at night.
+  Change a cast member or its gear, then preview the whole sheet. Each room puts the feet at `[0,0]` in its
+  own camera. `rooms` paints the library, the arched window, the brass orrery, the racks, the window over the
+  Earth and the ready room.
   The top row takes the elbow through a deep bend and extension, waves on both sides
   and points toward a moving light. The lower row presses a moving switch, tilts a tablet
   with both paws and folds the arms. The pose functions run in rehearsal too. Check the
@@ -91,7 +93,8 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   and turns each mill as it gets there. See `st.stir` for a wind of your own, `st.batch` to animate
   many drawings together and `st.socket` to put one on another.
 - **chimes.ts** runs for 6 seconds. A squirrel climbs a staircase made of organ keys.
-  Each planted foot starts a light and a flying note. The camera moves around the stairs,
+  Each planted foot starts a light and a flying note. At the top it turns round to us, the whole
+  body in one piece, and waves (`fromSide`, `turnTo`). The camera moves around the stairs,
   catching the low sun in the panorama. See how to paint one trim across the top and
   sides in `N.pack`, group moving supports and tell
   a physical crossing from a misleading overlap in the picture. For the descent change
@@ -104,7 +107,9 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   painted parts. **hillside.ts** places the branches and checks in `tram.ts` catch open
   edges of the drawings as the camera passes.
 - **beacons.ts** runs for 10 seconds. A messenger crosses a terrace and hands off a light.
-  The route runs in X/Z. The people, flame and buildings are ordinary drawings.
+  The route runs in X/Z. The people, flame and buildings are ordinary drawings. The square is made of the kit's
+  [old stone](../kit/README.md#old-stone-stonets): flags with a star set into them, columns, a balustrade, fire
+  bowls and the towers across the water.
   Follow the camera past the column. A world mark guides the torch hand. A second
   character uncrosses both arms with `foldArms` as the light takes, then points to the
   distant towers as they answer in order.
@@ -115,7 +120,7 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   The point stays on a turning globe until launch. A second projection catches it on the way back.
   Copy the overlap times as a pair with the camera functions if testing that transition.
 - **relay/station.ts** runs at 10.79–19.6 s. Follow the pad and the fingertip through a press.
-  **camp.ts** separates the near rocks and **rover.ts** places each axle from travelled distance.
+  **camp.ts** builds the base and separates the near rocks. **rover.ts** drives the kit's `Rover` along its road.
   `paint.ts` names the lights and materials for the three shots.
   The payload could also be a letter passing between towns or a note travelling between instruments.
 - **post/mail.ts** runs for 12 s. Follow the tube from its stand into both hands and back onto
@@ -128,9 +133,10 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   floor. See `paint.ts` for colours and `counter.ts` for the stocked shelves and desk lamps.
 
 The example timelines turn on `params.rehearse` where there are contact checks. This runs the
-same action function at 240 Hz once in scene setup, including between adjacent video frames.
-Keep it on while changing the action. For repeated previews and final renders after the checks,
-remove the `true` argument from those entries to skip that setup work.
+same action function at 240 Hz once, including between adjacent video frames. The preview shows the
+picture first and checks in its idle moments. A render checks before its first frame. Keep it on while
+changing the action. For repeated renders after the checks, remove the `true` argument from those entries
+to skip that work.
 
 For a second camera on the delivery, change `params: { rehearse }` to
 `params: { rehearse, close: true }` in the Post timeline. Run verify again.

@@ -30,7 +30,7 @@ export * from './vista';
 export * from './valley';
 export { sweep, travel, retime, cameraTrack, compareAt, type Comparison, Flight, follow, wave } from './motion';
 export * from './camera';
-export { Flock, drawFlock, drawButterfly, drawAdrift, type FlockOptions, type AdriftOptions } from './aloft';
+export { Flock, drawFlock, drawAdrift, type FlockOptions, type AdriftOptions } from './aloft';
 export { Cutout, DrawingBounds, type CutoutOptions } from './cutout';
 export { overlaps, checkHands, scatter, type DrawingPlane } from './overlap';
 export { Solid, sockets, offsetEdge, pin, grasp, carry, rehearse, type CheckActor, type RehearseOptions, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions, type CarryOptions } from './contact';
@@ -40,7 +40,7 @@ export type { Lamp, Face } from './lamp';
 export { DepthStage, Support, walkIn, type XYZ, type View, type Faces, type PlaceOptions } from './depth';
 export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surfacePoint, surfaceView, type P, type Clip, type LiveCell, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source, type LitArt } from './stage';
 export { bake, bakeFit, bakeTiles, layered, Atlas, pack, paintInset, type Illustration, type Layered, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
-export { lin, hex, css, mixc, mixh, mixs, litBy, gain, airOf, airNight, airKeeps, AIR_KEEPS, type Col, type RGB, type Look } from './color';
+export { lin, hex, css, mixc, mixh, mixs, litBy, vivid, gain, airOf, airNight, airKeeps, AIR_KEEPS, type Col, type RGB, type Look } from './color';
 export { Path, cam, camKeys, camLerp, hover, frameRect, zoomThrough, glide, lead, pop, spring, springRest, drag, strike, stagger, bob, sway, drift1, softLimit, trail, ballistic, shake, resample, morph, type Cam, type Strike } from './motion';
 export { StarField, Counter, Flame, drawSun, drawMoon, flare, fadeIn, corner, cablePath, drawCable,
   traffic, drawTraffic, drawPlume, type TrailPt } from './live';

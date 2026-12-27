@@ -72,7 +72,8 @@ const soleMark = () => ({
   normal: new THREE.Vector3(0, 1, 0),
   at: new THREE.Vector3(),
   lift: Infinity,
-  inset: 0,
+  /** On a stair: how far its shadow lies ahead of the heel. */
+  inset: undefined as number | undefined,
 });
 
 // The colour pass, opaque prepass and floor reflection share one
@@ -162,6 +163,8 @@ export class Cutout {
   private toeZ = new THREE.Vector3();
   private walking = false;
   private plantBias = { value: 0 };
+  /** The lens of the last walk in profile, in card space, and its depth scale. */
+  private lensAt = new THREE.Vector4();
 
   /** Shader inputs borrowed by a floor reflection. */
   footUniforms() {
@@ -182,7 +185,7 @@ export class Cutout {
     this.plantBias.value = 0;
     for (const sole of this.soles) {
       sole.lift = Infinity;
-      sole.inset = 0;
+      sole.inset = undefined;
     }
   }
 
@@ -421,6 +424,7 @@ export class Cutout {
     const rest = actor.stance(view);
     const front = endOn(view);
     this.toeZ.z = front ? 0 : face;
+    this.lensAt.set(eye.x, eye.y, eye.z, front ? 0 : factor);
     let { footN, footF } = pose;
     // In perspective, depth is A + B/w. Along the projecting ray
     // w(step)/w(paper) = (eye.z - step.z) / eye.z in card space.
@@ -486,25 +490,7 @@ export class Cutout {
   /** Draw a member of the ordinary cast. Give lights in drawing units
    * from the foot. The set supplies the shadow on the ground. */
   draw(st: Stage, actor: Squirrel, pose: SqPose, o: Dressing = {}) {
-    // On stairs the card stays in the plane of the climb. Put
-    // the shadow under each instep on its own tread.
-    if (pose.treads) {
-      const stance = actor.stance();
-      this.mesh.updateWorldMatrix(true, false);
-      const world = this.mesh.matrixWorld;
-      this.normals.getNormalMatrix(world);
-      for (const i of [0, 1] as const) {
-        const sole = this.soles[i], plant = i ? pose.plantF : pose.plantN;
-        if (!plant) continue;
-        const x = (o.face ?? 1) * (stance[i] + plant[0]);
-        const h = plant[1];
-        sole.lift = pose.treads[i] - h;
-        sole.at.set(x, -h, 0).applyMatrix4(world);
-        sole.ground.set(x, -pose.treads[i], 0).applyMatrix4(world);
-        sole.normal.set(0, 1, 0).applyNormalMatrix(this.normals);
-        sole.inset = 25 * (o.face ?? 1);
-      }
-    }
+    if (pose.treads || (this.lensAt.w && o.view === 'front' && pose.turn < 2)) this.follow(actor, pose, o);
     this.paint(st, (x, y) =>
       actor.draw(st, x, y, pose, {
         ...o,
@@ -514,6 +500,44 @@ export class Cutout {
         sources: o.sources?.map((s) => ({ ...s, x: x + s.x, y: y + s.y })),
       })
     );
+  }
+
+  /** Keep the marks of both feet under the feet as drawn: on the treads of a stair in the plane of the card, or on the
+   * floor of the last walk while he turns from its profile to us. There each foot takes the depth of the floor at the
+   * place where it is drawn. */
+  private follow(actor: Squirrel, pose: SqPose, o: Dressing) {
+    const { mesh, toeZ, lensAt: { x: ex, y: ey, z: ez, w: factor }, plantBias } = this, face = o.face ?? 1;
+    const { soles, side } = actor.footing(pose, o);
+    mesh.updateWorldMatrix(true, false);
+    const world = mesh.matrixWorld;
+    // (the floor passes through the pivot. Its normal in card space)
+    const { x: nx, y: ny, z: nz } = this.u.copy(this.up).transformDirection(this.inv.copy(world).transpose());
+    const along = (x: number, y: number) => { const q = nx * x - ny * y; return q / (nx * ex + ny * ey + nz * ez - q); };
+    const depth = (x: number, y: number) => { const t = along(x, y); return (-t / (1 + t)) * factor; };
+    this.normals.getNormalMatrix(world);
+    if (!pose.treads) toeZ.z = side && face;
+    for (const i of [0, 1] as const) {
+      const mark = this.soles[i], plant = i ? pose.plantF : pose.plantN, [x, y, slope] = soles[i]!;
+      if (pose.treads) {
+        if (!plant) continue;
+        mark.lift = pose.treads[i]! - y;
+        mark.at.set(x, -y, 0).applyMatrix4(world);
+        mark.ground.set(x, -pose.treads[i]!, 0).applyMatrix4(world);
+        mark.normal.set(0, 1, 0).applyNormalMatrix(this.normals);
+        mark.inset = 25 * face * side;
+        continue;
+      }
+      const lift = (i ? pose.stepF : pose.stepN) * (plant ? 1 - side : 1), y0 = y + lift, t = along(x, y0), z = depth(x, y0);
+      // (between its two drawings a foot can reach a unit or two under the line from heel to toe)
+      (i ? this.depthF : this.depthN).set(x, 14 - y, z - 8 * plantBias.value, slope);
+      toeZ.setComponent(i, (depth(x + 54 * face, y0 + 54 * face * slope) - z) / (54 * face));
+      mark.lift = lift;
+      mark.normal.copy(this.up);
+      mark.ground.set((1 + t) * x - t * ex, -(1 + t) * y0 - t * ey, -t * ez);
+      mark.at.copy(mark.ground).y += lift;
+      mark.ground.applyMatrix4(world);
+      mark.at.applyMatrix4(world);
+    }
   }
 
   /** Test only. Visit solid ink in a local rectangle after draw().
