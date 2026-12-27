@@ -825,7 +825,8 @@ A view over open land has something crossing it. These bake nothing and cost a f
   above), `paintPendant` (`crown`: the deep bell of reference 05, with that much more room baked above),
   `drawLampLight` (the bulb, a halo out of the shade's mouth along `dir`, a faint cone, a pool; `wall`: a patch of
   the wall right behind it), `drawMotes`, `paintMug`, `drawSteam` (wisps over a cup), `paintReadingChair`,
-  `paintChairBack`, `paintHighChair`, `paintLowChair` and `paintArmchair`.
+  `paintChairBack` (`reach: 40` draws the seat out under the feet of someone in profile), `paintHighChair`,
+  `paintLowChair` and `paintArmchair`.
   The last two split into `'seat'` and `'back'`. Draw the sitter between them. For a low
   armrest in front of the knee use `paintArmchair(c,R,s,'back',true)`. Check that
   it clears the moving sleeve. For light in the distance, use
@@ -907,6 +908,8 @@ A shelf looks lived with when its books differ in height, lean, and make room fo
   `paintBooks(c,R,w)` is a stack of three for a table or the foreground.
 - `paintKeepsake(c,R,kind,h,seed)` is one thing on a shelf, a desk or a sill: `lamp`, `globe`, `acorns`, `clock`,
   `picture`, `sand`, `plant` or `vase`. The lamp lights what is round it, so paint it after its neighbours.
+- `paintPicture(c,R,[x,y,w,h],{print})` hangs a framed print on a wall: `peaks` (the moon over mountains, as in 05),
+  `planet`, `leaf`, `sea` or `acorn`. Give each its own, or a `seed`: pictures with seeds in a row all differ.
 - `paintLadder(c,R,h)` leans on a high shelf. `paintRug(c,R,r)` is a round woven rug seen from above. For a room seen
   from the side press it flat with `flat: .3`.
 - `paintWindowLight(c,R,[x,y,w,h],{panes,arch,drift})` is the sun or the moon through a window onto the floor, in a

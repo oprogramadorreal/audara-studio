@@ -1305,18 +1305,19 @@ function starBase(c: C2, R: Rig, x: number, hubY: number, reach: number, ry: num
 /** An office chair seen from behind (its back toward us, reference 05), origin the floor under the seat: the back a
  * rounded slab, under it the seat's cushion with its top plane lit, the bracket that carries the back (a part
  * standing a little off it, a step lighter than its face, never darker: a dark one reads as a hole) and its post, a
- * gas post and a star base on casters. */
-export function paintChairBack(c: C2, R: Rig, s = 1) {
-  const T = chairTones(R), lx = litSide(R);
+ * gas post and a star base on casters. `reach` takes the seat that much further to the right (left below 0), under the
+ * legs and feet of someone who sits in profile. */
+export function paintChairBack(c: C2, R: Rig, s = 1, o: { reach?: number } = {}) {
+  const T = chairTones(R), lx = litSide(R), reach = o.reach ?? 0, x = 4 + 0.42 * reach;
   c.save(); c.scale(s, s);
-  footShadow(c, R, 4, 82, { y: 1, ry: 5.5 });
-  starBase(c, R, 4, -31, 68, 4.5, 7, T, 0.35, 5.4);
-  gasPost(c, R, 4, -68, -31, 22, T);
+  footShadow(c, R, x, 82, { y: 1, ry: 5.5 });
+  starBase(c, R, x, -31, 68, 4.5, 7, T, 0.35, 5.4);
+  gasPost(c, R, x, -68, -31, 22, T);
   // the seat: a cushion seen from behind and a little above (its top plane a band of light, its rear face in shadow,
   // its underside the darkest)
-  const seat = rr(-70, -100, 150, 34, 13);
+  const from = -70 + Math.min(0, reach), wide = 150 + Math.abs(reach), seat = rr(from, -100, wide, 34, 13);
   c.fillStyle = T.shade; c.fill(seat);
-  c.save(); c.clip(seat); c.fillStyle = T.top; c.fillRect(-72, -102, 154, 13); c.fillStyle = T.deep; c.fillRect(-72, -74, 154, 10); c.restore();
+  c.save(); c.clip(seat); c.fillStyle = T.top; c.fillRect(from - 2, -102, wide + 4, 13); c.fillStyle = T.deep; c.fillRect(from - 2, -74, wide + 4, 10); c.restore();
   slab(c, R, rr(-64, -238, 136, 148, [30, 30, 18, 18]), [-64, -238, 72, -90], T);
   // the bracket and its post down to the mechanism: first the shadow they lay on the back and the seat (away from
   // the light and down), then the part, its top plane and its side toward the light a step lighter still

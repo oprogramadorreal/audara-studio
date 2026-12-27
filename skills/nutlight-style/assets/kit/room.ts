@@ -1,8 +1,8 @@
 // What furnishes a room (05): books in sets and piles, what people keep among them, a ladder for the high shelves, a
 // woven rug, and the light a window lays on the floor. Colours come from the rig, so a room keeps its things by day.
-import { mulberry32, TAU } from '../engine/util';
+import { lerp, mulberry32, TAU } from '../engine/util';
 import { polyPath, rr, smooth, type Pt } from './art';
-import { css, mixs } from './color';
+import { css, mixs, vivid } from './color';
 import { pool, relief, stud, type C2 } from './finish';
 import type { Rig } from './light';
 import { ell, lgrad, paintLeaf, paintSmallPlant, rgrad } from './props';
@@ -25,6 +25,131 @@ function acorn(c: C2, R: Rig, x: number, y: number, r: number, turn: number) {
   c.fillStyle = css(k.warmLight, 0.5);
   c.fill(new Path2D('M-.74 -.34 C-.7 -.76 -.36 -.88 -.06 -.9 C-.4 -.74 -.54 -.6 -.58 -.3 Z'));
   c.restore();
+}
+
+type Box = readonly [x: number, y: number, w: number, h: number];
+const PRINTS = ['peaks', 'planet', 'leaf', 'sea', 'acorn'] as const;
+/** What a picture shows: the moon over the mountains, a planet with its ring, a sprig, a low sun on the water, an acorn. */
+export type Print = (typeof PRINTS)[number];
+
+/** A print filling a box, in flat shapes and a few inks. */
+function print(c: C2, R: Rig, [x, y, w, h]: Box, what: Print) {
+  const k = R.c, s = Math.min(w, h) / 100, a = w / 2 / s, b = h / 2 / s;
+  const night = mixs(k.rackGroove, k.book2, 0.3), blue = vivid(mixs(k.book2, k.holo, 0.24), 1.3), pale = mixs(k.lampLight, k.paper, 0.45);
+  const field = (top: string, foot: string) => {
+    c.fillStyle = lgrad(c, 0, -b, 0, b, [[0, top], [1, foot]]);
+    c.fillRect(-a, -b, 2 * a, 2 * b);
+  };
+  const dots = (list: readonly (readonly [number, number, number])[]) => {
+    const p = new Path2D();
+    for (const [u, v, r] of list) p.addPath(ell(u * a, v * b, r, r));
+    c.fillStyle = css(pale, 0.8);
+    c.fill(p);
+  };
+  c.save();
+  c.beginPath();
+  c.rect(x, y, w, h);
+  c.clip();
+  c.translate(x + w / 2, y + h / 2);
+  c.scale(s, s);
+  if (what === 'peaks') {
+    field(night, mixs(blue, k.holo, 0.3));
+    dots([[-0.7, -0.78, 1.4], [-0.3, -0.52, 1], [0.76, -0.86, 1.1], [0.02, -0.88, 1.2], [-0.84, -0.3, 0.9]]);
+    c.fillStyle = css(pale, 0.16);
+    c.fill(ell(0.34 * a, -0.44 * b, 20, 20));
+    c.fillStyle = pale;
+    c.fill(ell(0.34 * a, -0.44 * b, 11.5, 11.5));
+    // each mountain a dark face and, toward the moon, a lit one
+    for (const [at, top, half, near] of [[0.66, -0.04, 0.62, 0], [-0.52, -0.2, 0.78, 0], [0.12, 0.24, 0.7, 1]] as const) {
+      const shade = near ? mixs(night, blue, 0.18) : mixs(night, blue, 0.6), px = at * a, py = top * b;
+      c.fillStyle = shade;
+      c.fill(polyPath([[px - half * a, b], [px, py], [px + half * a, b]]));
+      c.fillStyle = near ? mixs(shade, k.holo, 0.26) : mixs(shade, mixs(k.holo, k.paper, 0.5), 0.42);
+      c.fill(polyPath([[px, py], [px + half * a, b], [px + 0.22 * half * a, b], [px + 0.08 * half * a, py + 0.42 * (b - py)], [px - 0.07 * half * a, py + 0.26 * (b - py)]]));
+    }
+  } else if (what === 'planet') {
+    field(mixs(night, k.holo, 0.07), mixs(night, k.book1, 0.3));
+    dots([[-0.74, -0.7, 1.5], [0.52, -0.82, 1.1], [0.84, -0.22, 1.5], [-0.86, 0.36, 1], [-0.34, 0.8, 1.3], [0.62, 0.72, 1], [-0.1, -0.9, 0.9]]);
+    const ring = (from: number) => {
+      c.save();
+      c.rotate(-0.36);
+      c.beginPath();
+      c.ellipse(0, 0, 45, 12, 0, from, from + Math.PI);
+      c.lineWidth = 5.5;
+      c.strokeStyle = pale;
+      c.stroke();
+      c.restore();
+    };
+    ring(Math.PI);
+    const ball = ell(0, 0, 26, 26), ink = mixs(k.rug, k.lampLight, 0.34);
+    c.fillStyle = ink;
+    c.fill(ball);
+    c.save();
+    c.clip(ball);
+    c.rotate(-0.36);
+    c.fillStyle = mixs(ink, k.lampLight, 0.5);
+    c.fillRect(-30, -17, 60, 7);
+    c.fillRect(-30, 9, 60, 4);
+    c.fillStyle = css(mixs(k.rug, k.woodDark, 0.5), 0.55);
+    c.fill(new Path2D('M-30 -30 H30 V30 H-30 Z M7 -34 A29 29 0 1 0 7 24 A29 29 0 1 0 7 -34 Z'), 'evenodd');
+    c.restore();
+    ring(0);
+  } else if (what === 'leaf') {
+    field(mixs(k.paper, k.lampLight, 0.3), mixs(k.paper, k.wallLit, 0.4));
+    const stem = (t: number): Pt => [6 * Math.sin(2.4 * t) - 2, lerp(0.76, -0.62, t) * b], green = vivid(mixs(k.plant, k.plantLit, 0.3), 1.4), line = new Path2D(), leaves = new Path2D(), half = new Path2D();
+    for (let i = 0; i < 13; i++) line.lineTo(...stem(i / 12));
+    c.lineWidth = 2;
+    c.lineCap = 'round';
+    c.strokeStyle = green;
+    c.stroke(line);
+    for (let i = 0; i < 9; i++) {
+      const [u, v] = stem(0.18 + i * 0.1025), side = i === 8 ? 0 : i % 2 ? 1 : -1, long = 25 - 1.5 * i;
+      const m = new DOMMatrix().translateSelf(u, v).rotateSelf(side * (62 - 3.4 * i)).scaleSelf(long / 10, long / 10);
+      leaves.addPath(new Path2D('M0 0 C-4.6 -2.6 -4 -7.4 0 -11 C4 -7.4 4.6 -2.6 0 0 Z'), m);
+      half.addPath(new Path2D('M0 0 C4.6 -2.6 4 -7.4 0 -11 Z'), m);
+    }
+    c.fillStyle = green;
+    c.fill(leaves);
+    c.fillStyle = vivid(mixs(k.plantLit, k.lampLight, 0.22), 1.3);
+    c.fill(half);
+  } else if (what === 'sea') {
+    const sky = mixs(k.brainShade, k.rug, 0.4), sea = vivid(mixs(night, k.leafTealLit, 0.75), 1.3), line = 0.18 * b;
+    field(mixs(sky, k.brainDeep, 0.6), mixs(sky, k.lampLight, 0.85));
+    c.fillStyle = pale;
+    c.fill(ell(0, line - 7, 24, 24));
+    c.fillStyle = sea;
+    c.fillRect(-a, line, 2 * a, b);
+    c.fillStyle = mixs(pale, sky, 0.3);
+    for (const [v, r] of [[0.1, 21], [0.26, 14], [0.44, 17], [0.64, 9], [0.86, 12]] as const) c.fill(rr(-r + 3 * Math.sin(40 * v), line + v * (b - line), 2 * r, 2.6, 1.3));
+    c.fillStyle = mixs(sea, night, 0.6);
+    c.fill(new Path2D(`M${-a} ${line} L${-0.86 * a} ${line - 9} L${-0.62 * a} ${line - 4} L${-0.44 * a} ${line} Z`));
+    // (a small boat on its way home)
+    c.fill(new Path2D(`M${0.56 * a} ${line + 1} h15 l-3.4 4.6 h-8.6 Z M${0.56 * a + 6.6} ${line} v-15 l8 13 Z`));
+  } else {
+    field(vivid(mixs(k.leafTealLit, k.holo, 0.1), 1.3), vivid(mixs(k.leafTealLit, night, 0.35), 1.3));
+    acorn(c, R, 0, 2, 33, 0.3);
+  }
+  c.restore();
+}
+
+/** A framed picture on a wall: a wooden moulding, a paper mount and a print, in the box of its frame. `seed` picks
+ * what it shows, and pictures with seeds in a row all differ. */
+export function paintPicture(c: C2, R: Rig, [x, y, w, h]: Box, o: { print?: Print; seed?: number; wood?: string } = {}) {
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c, m = Math.min(w, h), f = 0.03 * m + Math.min(5, 0.05 * m), g = f + 0.12 * m, frame = rr(x, y, w, h, 0.02 * m);
+  c.save();
+  c.translate(-R.L[0] * 0.05 * m, -R.L[1] * 0.05 * m);
+  c.fillStyle = css(mixs(k.woodDark, R.hex.shadow, 0.5), 0.3);
+  c.fill(frame);
+  c.restore();
+  relief(c, R, frame, [x, y, w, h], o.wood ?? k.woodDark, { edge: 0.4 * f });
+  c.fillStyle = mixs(k.paper, k.wallLit, 0.16);
+  c.fillRect(x + f, y + f, w - 2 * f, h - 2 * f);
+  // (the moulding's shadow on the mount, on the side the light comes from)
+  c.fillStyle = css(k.woodDark, 0.34);
+  c.fillRect(x + f, y + f, w - 2 * f, 0.022 * m);
+  c.fillRect(R.L[0] < 0 ? x + f : x + w - f - 0.022 * m, y + f, 0.022 * m, h - 2 * f);
+  print(c, R, [x + g, y + g, w - 2 * g, h - 2 * g], o.print ?? PRINTS[Math.abs(Math.round(o.seed ?? 0)) % PRINTS.length]!);
 }
 
 /** Something kept on a shelf, a desk or a sill: h tall, standing on the origin. The lamp lights what is round it, so
@@ -144,24 +269,7 @@ export function paintKeepsake(c: C2, R: Rig, kind: Keepsake, h: number, seed = 1
     relief(c, R, rr(-41, -100, 82, 100, 3), [-41, -100, 82, 100], mixs(k.wood, brass, 0.35), { edge: 4, gloss: 0.3 });
     c.fillStyle = mixs(k.paper, k.wall, 0.16);
     c.fillRect(-32, -91, 64, 82);
-    c.beginPath();
-    c.rect(-24, -82, 48, 64);
-    c.clip();
-    if (seed % 3 === 1) {
-      c.fillStyle = mixs(k.book4, k.leafTeal, 0.3);
-      c.fillRect(-24, -82, 48, 64);
-      acorn(c, R, 0, -49, 19, 0.3);
-    } else {
-      const day = seed % 3 === 2, air = day ? k.warmLight : mixs(k.book2, k.holo, 0.16);
-      c.fillStyle = lgrad(c, 0, -82, 0, -18, [[0, day ? mixs(air, k.rug, 0.7) : mixs(air, k.rackGroove, 0.3)], [1, mixs(air, k.lampLight, day ? 0.5 : 0.18)]]);
-      c.fillRect(-24, -82, 48, 64);
-      c.fillStyle = k.lampLight;
-      c.fill(ell(8, day ? -46 : -64, day ? 11 : 7, day ? 11 : 7));
-      c.fillStyle = mixs(day ? k.book1 : k.book2, air, 0.3);
-      c.fill(polyPath([[-26, -34], [-9, -58], [4, -40], [12, -49], [26, -32], [26, -18], [-26, -18]]));
-      c.fillStyle = mixs(day ? k.woodDark : k.rackGroove, air, 0.14);
-      c.fill(polyPath([[-26, -26], [-12, -37], [7, -25], [19, -33], [26, -28], [26, -18], [-26, -18]]));
-    }
+    print(c, R, [-24, -82, 48, 64], PRINTS[Math.abs(Math.round(seed)) % PRINTS.length]!);
   } else if (kind === 'sand') {
     const glass = new Path2D('M-19 -91 L19 -91 C19 -66 4 -62 3 -50 C4 -38 19 -34 19 -9 L-19 -9 C-19 -34 -4 -38 -3 -50 C-4 -62 -19 -66 -19 -91 Z');
     c.fillStyle = css(k.paper, 0.2);
@@ -241,7 +349,8 @@ export function paintBooks(c: C2, R: Rig, w = 120) {
 }
 
 /** A shelf of books as someone keeps it: volumes in sets, a few odd ones, one leaning, a pile lying flat, and where
- * there is room something kept among them. Left end of the shelf at the origin. `keep: false` leaves only the books. */
+ * there is room something kept among them. Left end of the shelf at the origin. `keep: false` leaves only the books.
+ * Shelves whose seeds follow on from each other keep different things. */
 export function paintBookRow(c: C2, R: Rig, w: number, h: number, seed = 1, o: { keep?: boolean } = {}) {
   if (!(w > 0 && h > 0 && Number.isFinite(w / h))) return;
   const k = R.c, rnd = mulberry32(seed), end = w / h, keep = o.keep ?? true;
@@ -287,9 +396,9 @@ export function paintBookRow(c: C2, R: Rig, w: number, h: number, seed = 1, o: {
     } else at(gold, 0.14, 0.86, v * 0.82, v * 0.82 + 0.012);
   };
   const things: [Keepsake, number, number, number][] = [];
-  let kept = Math.floor(rnd() * KEEPSAKES.length);
+  let kept = 3 * Math.abs(Math.round(seed));
   const thing = (x: number, room: number, foot: number, tall: number) => {
-    const kind = KEEPSAKES[(kept = (kept + 3 + Math.floor(3 * rnd())) % KEEPSAKES.length)]!, size = Math.min(tall, room / (2 * HALF[kind]));
+    const kind = KEEPSAKES[kept++ % KEEPSAKES.length]!, size = Math.min(tall, room / (2 * HALF[kind]));
     things.push([kind, x + HALF[kind] * size, foot, size]);
     return 2 * HALF[kind] * size;
   };
@@ -364,7 +473,7 @@ export function paintBookRow(c: C2, R: Rig, w: number, h: number, seed = 1, o: {
   for (const [kind, at, foot, size] of things.sort((a, b) => Number(a[0] === 'lamp') - Number(b[0] === 'lamp'))) {
     c.save();
     c.translate(at * h, -foot * h);
-    paintKeepsake(c, R, kind, size * h, seed + Math.round(at * 7));
+    paintKeepsake(c, R, kind, size * h, seed);
     c.restore();
   }
 }
