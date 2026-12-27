@@ -45,17 +45,15 @@ export default class Library extends Scene {
       panes: [3, 2], sun: R.c.warmLight, slots: 0
     }), { anchor: [.5, 1] })
     st.place(arch, 18, [0, 0, -5], { facing: 'fixed' })
-    const shelf = N.bake(1080, 700, c => N.paintCabinet(c, R, [0, 0, 1080, 700], {
-      rows: 5, cols: 4, lamp: R.c.lampLight, fill(g, { w, h, row, col }) {
-        g.translate(-w / 2, 0)
-        N.paintBookRow(g, R, w, .93 * h, 10 * row + col)
-      }
-    }), { anchor: [.5, 1], res: .82 })
-    st.batch([-5.65, 5.65].map(x => {
-      const bookcase = st.place(shelf, 6.6, [x, 0, -4.3], { facing: 'fixed' })
-      if (x > 0) bookcase.rotation.y = Math.PI
-      return bookcase
-    }))
+    for (const x of [-5.65, 5.65]) {
+      const shelf = N.bake(1080, 700, c => N.paintCabinet(c, R, [0, 0, 1080, 700], {
+        rows: 5, cols: 4, lamp: R.c.lampLight, fill(g, { w, h, row, col }) {
+          g.translate(-w / 2, 0)
+          N.paintBookRow(g, R, w, .93 * h, 10 * row + col + (x > 0 ? 55 : 0))
+        }
+      }), { anchor: [.5, 1], res: .82 })
+      st.place(shelf, 6.6, [x, 0, -4.3], { facing: 'fixed' })
+    }
     const rays = N.bake(820, 534, c =>
       N.paintRays(c, R, [521, 47], [216, 518], 256, { endWidth: 523, dust: 99, alpha: .4, color: R.c.warmLight }))
     st.place(rays, 7.1, [-.27, 2.4, -3.1], { soft: true, facing: 'fixed' })

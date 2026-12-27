@@ -4442,7 +4442,8 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
     // The other face of the same plume. Light breaks across the crown
     // and falls away at the curl. Run its shadow back down to the root.
     const chestnut = mixs(dark, deep, .57);
-    band('M-54 -9 H340 V487 H-58Z', sun, dark, 6, 354);
+    // (by way of the gold and the orange: straight from the palest fur to the darkest is tan on the way)
+    gradL(c, 0, 6, 0, 354, [[0, sun], [.34, mixs(gold, mid, .35)], [.62, mixs(mid, dark, .35)], [1, dark]]);
     band('M191 -8 C110 -3 16 26 39 145 Q23 127 23 97 C-3 197 71 207 -51 352 L-53 451 H341 V-16Z',
       mixs(gold,sun,.24), mixs(mid,deep,.299), 78,314);
     band('M245 -8 C126 11 82 66 63 105 Q49 88 56 65 C19 106 33 164 38 191 L29 171 Q53 268 -41 362 L-39 454 H340 V-16Z',
@@ -4461,7 +4462,7 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
     band('M205 246 C186 270 244 369 101 444 C188 410 248 348 205 246Z',
       mixs(dark,mid,.21), mixs(mid,dark,.89), 261,432);
     band('M-48 102 C-40 187 99 274 79 449 H-62Z',
-      css(dark,0), css(mixs(deep,f.nose,.769),.941), 166,336);
+      css(dark,0), css(mixs(deep,f.nose,.5),.94), 166,336);
     c.restore();
     return;
   }
