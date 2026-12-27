@@ -3558,16 +3558,12 @@ function edgeAt(line: Pt[], y: number) {
   }
   return x;
 }
-/** The same edge as a straight line down his chest: x there at any height. */
-function farEdge(line: Pt[], top: number, foot: number) {
-  const x = edgeAt(line, top), slope = (edgeAt(line, foot) - x) / (foot - top);
-  return { x: x - slope * top, slope };
-}
-/** Where a point of the far arm lies as he goes on round, `r` the arm's thickness there: what is inside that edge draws
- * in to just behind it, so that the arm grows shorter and no thinner, as one does that turns away from us. `k` is how
- * much of its length is left. */
-function drawnIn({ x, slope, k }: { x: number; slope: number; k: number }, [u, v]: Pt, r: number): Pt {
-  return [u + (1 - k) * roundedFloor(x + slope * v - r - 4 - u, 0, 12), v];
+/** Where a point of the far arm lies as he goes on round, `r` the arm's thickness there: what is inside the edge of his
+ * chest draws in to it, so that the arm lies along that edge at its full thickness. `k` is how much of the way is left
+ * and `out` how far the arm shows past the edge. */
+interface FarSide { edge: (y: number) => number; k: number; out: number }
+function drawnIn({ edge, k, out }: FarSide, [u, v]: Pt, r: number): Pt {
+  return k < 1 ? [u + (1 - k) * roundedFloor(edge(v) + out - r - u, 0, 12), v] : [u, v];
 }
 /** How far back to start an outline so that its edge comes over a part from the part's near side. */
 const before = (part: readonly Pt[], cover: Pt[]) => Math.min(0, ...part.map(([x, y]) => x - edgeAt(cover, y)).filter(Number.isFinite));
@@ -4677,19 +4673,21 @@ function vestPanels(slim: number, bend: Bend = still) {
     [-139,-66], [-83,-143], [-48,-177], [-44,-206],
   ], slim).map(bend), true, .22);
 }
-/** The hi-vis vest from the front: two panels over the chest with a V between them, the reflective stripes. */
-function paintVestFront(c: C2, slim: number, turn = 0, as?: Path2D) {
+/** The hi-vis vest from the front: two panels over the chest with a V between them, the reflective stripes. `round` is
+ * how far its opening has gone on to the side he turns to, past three quarters. */
+function paintVestFront(c: C2, slim: number, turn = 0, as?: Path2D, round = 0) {
   const g = GEAR, sh = as ?? frontShape(slim);
   c.save(); c.clip(sh);
   // (wider than the pear all the way down: the outline cuts it, so it wraps the flanks; its hem between the haunches)
   c.translate(23 * turn * slim, 0);
-  const vest = vestPanels(slim);
+  const vest = vestPanels(slim, round ? ([x, y]) => [x + round * smoothstep(-125, -12, x), y] : still);
   cel(c, vest, g.vest, g.vestShade, ell(0, -150, 84 * slim, 120));
   c.save(); c.clip(vest);
   gradL(c, 0, -207, 0, -68, [[0,css(g.hardhat,.48)], [1,css(g.hardhat,0)]]);
   vestTape(c, -142); vestTape(c, -95);
   c.lineWidth = 7; c.strokeStyle = g.vestShade; c.stroke(vest);
   c.lineWidth = 3.5; c.strokeStyle = g.hardhat; c.stroke(vest);
+  c.translate(round, 0);
   c.fillStyle = g.vestShade; c.fillRect(-3, -194, 7, 129);
   c.fillStyle = g.hardhat; c.fillRect(2, -194, 2, 129);
   c.fillStyle = g.strap; c.fillRect(-5, -163, 10, 11);
@@ -5049,16 +5047,20 @@ function suitPatch(c: C2, x: number, y: number, r: number, tilt: number, along =
   c.strokeStyle = g.stripe; c.lineWidth = 1.5; c.stroke(ell(-.5, -.7, 10, 2.3, -.42));
   c.restore();
 }
-function suitZip(c: C2, x: number, tilt: number) {
-  const g = GEAR;
-  c.save(); c.translate(x, -190);
-  const seam = new Path2D('M0 -30 Q' + tilt + ' 35 ' + tilt + ' 110');
+/** Where the jacket closes: a curve (its ends and the point it leans on) from under the collar to the belt, `x` along
+ * and leaning `tilt` to the front. */
+const zipLine = (x: number, tilt: number): Pt[] => [[x, -220], [x + tilt, -155], [x + tilt, -80]];
+/** Where it is in the side view. */
+const SUIT_ZIP = 61, SIDE_ZIP = zipLine(SUIT_ZIP, 20);
+function suitZip(c: C2, [top, lean, foot]: readonly Pt[]) {
+  const g = GEAR, seam = new Path2D(`M${top} Q${lean} ${foot}`), pull = lerpP(lerpP(top!, lean!, .323), lerpP(lean!, foot!, .323), .323);
+  c.save();
   c.lineWidth = 6; c.strokeStyle = g.suit; c.stroke(seam);
   c.translate(-2, 0); c.lineWidth = 1.2; c.strokeStyle = css(g.suitTrim, .65); c.stroke(seam);
-  c.fillStyle = g.suitTrim; c.fill(ell(4, 13, 4, 6));
+  c.fillStyle = g.suitTrim; c.fill(ell(pull[0] + 1, pull[1], 4, 6));
   c.restore();
 }
-function paintSuitBody(c: C2, slim: number, back: boolean, as?: Path2D) {
+function paintSuitBody(c: C2, slim: number, back: boolean, as?: Path2D, zip: readonly Pt[] = SIDE_ZIP) {
   const g = GEAR, sh = as ?? (back ? backShape(slim) : bodyShape(slim));
   c.save(); c.clip(sh); c.scale(slim, 1);
   suitFabric(c, back ? ell(56, -139, 104, 119, -.22) :
@@ -5076,22 +5078,24 @@ function paintSuitBody(c: C2, slim: number, back: boolean, as?: Path2D) {
     c.fillStyle = g.suit;
     c.fill(wedge([76,-226], [4,-171], [27,4], 4.5, .5));
     c.fillStyle = g.suitTrim; c.fill(ell(-48, -133, 6, 13, .41));
-  } else suitZip(c, 61, 20);
+  } else suitZip(c, zip);
   suitBand(c, -198, 42, 14, 34);
   suitBand(c, -82, 26, 9, 47);
   c.restore();
 }
-function paintSuitFront(c: C2, slim: number, turn = 0, as?: Path2D) {
-  const g = GEAR, sh = as ?? frontShape(slim), mid = 28 * turn;
+function paintSuitFront(c: C2, slim: number, turn = 0, as?: Path2D, zip: readonly Pt[] = zipLine(28 * turn, 5 * turn)) {
+  const g = GEAR, sh = as ?? frontShape(slim), mid = 28 * turn, buckle = zip[2]![0];
   c.save(); c.clip(sh); c.scale(slim, 1);
   const edge: Pt[] = [[32,-248],[45,-205],[39,-176],[30,-151],[48,-119],[72,-79],[74,-56],[61,-12],[32,30]];
   suitFabric(c, smooth([...edge, ...edge.map(([x, y]): Pt => [-x, y]).reverse()].map(([x, y]) => [x + mid, y]), true, .5));
-  suitZip(c, mid, 5 * turn);
+  suitZip(c, zip);
   suitBand(c, -197, 54, 15, mid);
-  suitPatch(c, mid + 28, -146, 13.5, -.146);
+  // (past three quarters the patch narrows toward the far edge, and is gone before the side view)
+  const gone = clamp((turn - 1) / .9);
+  if (gone < 1) { c.save(); c.translate(mid + 28 + 9 * gone, -146); c.scale(1 - gone, 1); suitPatch(c, 0, 0, 13.5, -.146); c.restore(); }
   suitBand(c, -79, 30, 9, mid);
-  c.fillStyle = g.suit; c.fillRect(mid - 9, -86, 18, 14);
-  c.fillStyle = g.suitTrim; c.fillRect(mid - 6, -83, 12, 7);
+  c.fillStyle = g.suit; c.fillRect(buckle - 9, -86, 18, 14);
+  c.fillStyle = g.suitTrim; c.fillRect(buckle - 6, -83, 12, 7);
   c.restore();
 }
 /** A stripe wrapping the forearm. It lives inside the contour even
@@ -7398,6 +7402,8 @@ export class Squirrel {
   // between the two, so that one can give way to the other without its edge showing double.
   private turningSheet(st: Stage, R: Rig, shapes: ReturnType<Squirrel['turningShapes']>, stride: number, noLegs: boolean) {
     const P = this.parts, { fur, gear: g } = this.spec, slim = this.slim, { v } = R.past!, q = R.quarter;
+    // The middle of the chest, with a zip and all that is sewn beside it, goes round to the side he turns to.
+    const round = smootherstep(0, .8, v);
     const live: Record<string, LiveCell> = {}, key: unknown[] = [this, 'turning', v, q, stride];
     const within = (line: Pt[], frame: DOMMatrix) => { const s = new Path2D(); s.addPath(polyPath(line), frame.inverse()); return s; };
     const box = P.front;
@@ -7407,14 +7413,18 @@ export class Squirrel {
     };
     const cream = (frame: DOMMatrix) => { const s = new Path2D(); s.addPath(turnedCream(slim, q, !!g?.vest, v), frame.inverse()); return s; };
     if (g?.suit) {
-      worn('front', shapes.body, false, (c, s) => paintSuitFront(c, slim, q, s));
-      worn('side', shapes.body, true, (c, s) => paintSuitBody(c, slim, false, s));
+      // (one zip in both drawings, on its way from where the one has it to where the other does)
+      const at = (m: DOMMatrix, x: number, y: number): Pt => { const p = m.transformPoint({ x, y }); return [p.x, p.y]; };
+      const to = zipLine(28 * q, 5 * q).map(([x, y], i) => lerpP(at(shapes.body.a, x * slim, y), at(shapes.body.b, SIDE_ZIP[i]![0] * slim, SIDE_ZIP[i]![1]), round));
+      const zip = (frame: DOMMatrix) => to.map(p => { const [x, y] = at(frame.inverse(), ...p); return [x / slim, y] as Pt; });
+      worn('front', shapes.body, false, (c, s, f) => paintSuitFront(c, slim, lerp(q, SUIT_ZIP / 28, round), s, zip(f)));
+      worn('side', shapes.body, true, (c, s, f) => paintSuitBody(c, slim, false, s, zip(f)));
     } else {
       worn('front', shapes.body, false, (c, s, f) => paintFront(c, fur, slim, q, stride, g?.vest, { shape: s, cream: cream(f) }));
       worn('side', shapes.body, true, (c, s, f) => paintBody(c, fur, slim, { shape: s, cream: cream(f) }));
     }
     if (g?.vest) {
-      worn('vest', shapes.coat, false, (c, s) => paintVestFront(c, slim, q, s));
+      worn('vest', shapes.coat, false, (c, s) => paintVestFront(c, slim, q, s, 58 * round));
       worn('vestSide', shapes.coat, true, (c, s) => paintVest(c, slim, false, s));
     }
     if (g?.backpack) {
@@ -7599,10 +7609,13 @@ export class Squirrel {
         scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, counter: false, slice,
       });
     const wrapN = palmWrap(o, true, pointN, p.touchN?.pad), wrapF = palmWrap(o, false, pointF, p.touchF?.pad);
-    // On the way into profile an arm across the chest draws in to the far side as that comes round, and is gone behind it
-    // two thirds of the way there. With its paw on something it stays, and the chest comes round over it.
+    // On the way into profile an arm across the chest draws in to the far side of it. There the chest comes round over it,
+    // and it is gone two thirds of the way. With its paw on something it stays, and the chest comes over it where it is.
     const shapes = R.past && this.turningShapes(R, p), kept = !!o.hold || (!!split && split.arm !== 'F');
-    const farther = shapes && { ...farEdge(shapes.flank, R.root[1] - 205 * R.sy, R.root[1] - 105 * R.sy), k: kept ? 1 : lerp(clamp(1 - past / .6), 1, holds(heldBy(p, true))) };
+    const farther: FarSide | 0 | undefined = shapes && {
+      edge: y => edgeAt(shapes.flank, clamp(y, R.root[1] - 205 * R.sy, R.root[1] - 60 * R.sy)),
+      k: kept ? 1 : lerp(1 - smootherstep(0, .48, past), 1, holds(heldBy(p, true))), out: lerp(3, -1, smootherstep(.4, .62, past)),
+    };
     const nearLine = this.sleeveKnots(R, R.armN, rk, front), farLine = this.sleeveKnots(R, R.armF, rkF, front);
     const spine = (A: ArmSolved) => A === R.armF ? farLine : nearLine;
     let pawSide: Art | undefined;
@@ -7956,8 +7969,10 @@ export class Squirrel {
         const scale = Math.max(188, Math.max(...xs) - Math.min(...xs) + th * 58, Math.max(...ys) - Math.min(...ys) + th * 58) / 208;
         const grip = wrapN, flatPaw = clamp(Math.abs(p.touchN?.pad ?? 0));
         const paw = section === 1 || kept || !P2.paw ? undefined : pawInk(at, pointN, p.armN.curl, p.touchN?.pad, grip);
-        const narrow = lerp(1, farther.k, smootherstep(0, 24, farther.x + farther.slope * at.wrist[1] - at.wrist[0]));
-        const from = (before(nearLine.map((n): Pt => [n.x - n.r, n.y]), shapes.flank) - 30) * (1 - smootherstep(0, .62, past));
+        // The body's own edge comes over it from its near side, once it lies there.
+        const inner = K.map((n): Pt => [n.x - n.r, n.y]);
+        for (const l of [14, 28, 44]) { const [u, v] = fromWrist(A, l); inner.push([u - 16, v]); }
+        const from = (before(inner, shapes.flank) - 6) * (1 - smootherstep(.16, .62, past));
         const page = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           // (the ruff slides off the arm as the arm comes round)
@@ -7965,14 +7980,13 @@ export class Squirrel {
           if (paw) {
             // (inside its own outline, or the edge of a suit's cuff would run on over the sleeve)
             const mouth = paw.how[6];
-            c.save(); c.translate(...A.wrist); c.scale(narrow, 1); c.rotate(A.aPaw);
+            c.save(); c.translate(...A.wrist); c.rotate(A.aPaw);
             if (mouth !== undefined) { c.clip(pawShape(paw.how)); c.clip(outside(cuffEdge(mouth)), 'evenodd'); }
             paw.ink(c); c.restore();
           }
-          // The body's own edge comes over it.
           c.translate(from, 0); c.globalCompositeOperation = 'destination-out'; c.fill(polyPath(shapes.flank));
         }, undefined, [this, 'crossing', section, grip, flatPaw, ...K.flatMap(n => [n.x, n.y, n.r]), ...A.wrist, A.aPaw, A.hang,
-          ...(paw?.how ?? []), narrow, from, ...R.root, R.hipRoll, R.sy, R.bow, R.quarter, past], 'visible');
+          ...(paw?.how ?? []), from, ...R.root, R.hipRoll, R.sy, R.bow, R.quarter, past], 'visible');
         return (alpha = 1) => { if (alpha > .002) put(page, [x, y], 0, { scale, tint: shade, alpha, srcRim: g.suit ? .46 : 0 }); };
       };
       const load = (alpha: number, both: boolean) => {

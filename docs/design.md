@@ -1180,7 +1180,7 @@ the user's own library. They wanted it repeatable without a session reading the 
   asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
   the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five
   frames of sixty apart, so all but the newest were made for an earlier frame. `perform` is made once for a scene
-  and keeps them, and a frame asks for the act about twice instead of seventeen times. Keeping them has a price: an act
+  and keeps them, and a frame asks for the act about once instead of seventeen times. Keeping them has a price: an act
   that reads what another act moves, as one squirrel looking at another through a camera the first one's act had set,
   drew one frame when played and another after a seek. Those belong in one act. Now and then `perform` asks again for a
   look it kept, and the console says so if the answer has changed.
@@ -1197,25 +1197,50 @@ the user's own library. They wanted it repeatable without a session reading the 
   behind ridges that stay. The sun's path slides on the water. `hover` lets a camera at rest float by a few
   pixels. It is an option because a held frame is sometimes the point and a join needs the exact one. Turned
   down: a camera that never stops as a rule.
-- **A richer picture still opens quickly.** The preview is reloaded all day. Halfway through 0.31.0 the relay took
-  16 seconds to open instead of 4.6, for things nobody would have missed. The planet's shader wrote out two dozen
-  noises one after another, which keeps the compiler busy for seconds. Now a rock, a living world and a chart are
-  shaders of their own, and each asks for its noises in a loop whose length the compiler can't see. The far hills
-  behind the city wore tens of thousands of trees a few pixels tall. Trees that small now stand looser. The rest was
-  the acts, asked for seventeen times at each of the rehearsal's 240 samples a second.
+- **A richer picture still opens quickly.** The preview is reloaded all day, so a scene can't pay for its look there.
+  Halfway through 0.31.0 every example opened later than before, for things nobody would have missed, and the director
+  noticed. Four things were waited for, and each had its own answer.
+  The graphics card compiled one shader after another, each when something first drew with it. The first stage of a
+  page now asks for all of the kit's and the engine's at once, and the driver works on them side by side while the
+  scene paints. A project with an older engine still gets the kit's share.
+  A shader was longer than its job. The planet's wrote out two dozen noises one after another, which kept the compiler
+  busy for seconds. A rock, a living world and a chart are shaders of their own now, and each asks for its noises in a
+  loop whose length the compiler can't see.
+  The rehearsal draws nothing anyone sees, and the picture waited for it. In the preview it now runs after the first
+  frame, in slices between the others, and still stops the scene with the same message. A render waits for it as before,
+  since a file with a broken contact in it is worth nothing.
+  The rest is paint. A far hillside wore tens of thousands of trees, each painted lobe by lobe. A tree, a flower or a
+  tuft of grass is painted a few times and stamped, thousands of marks in one tone go down as one path, and a nebula is
+  worked out on the graphics card. The examples hold more than they did in 0.30.0 and open in about half the time.
 - **Painted in the order the references are painted.** Enlarged, they put down a lit silhouette first and then
   the same lobes in the body tone, moved off the light. Light is left only on the sunny side, in two or three
   tones. The kit had painted the body first and lit each lobe on its own. Lobes of one size at even steps read
   as a comb, a saw or fish scales, so crowns, clouds, rocks and the firs on a ridge are uneven by construction.
-  Lamplight mixed straight into navy goes grey, and the references take it through rose and violet. `litBy`
-  does the same for pools, halos and lit walls. A far tower or a rack is a quiet dark shape with a few warm
-  windows, and one or two rooms with someone in them carry the scale. Turning the light never moves an outline,
-  so a setting can be relit without its trees changing place, and one seed is the same city after dark. A camera that comes in magnifies the paint, and
-  reading it in straight lines between texels showed as stairs along a slope. Paint drawn well above its size is
-  read with a cubic now, since a sheet baked larger for the closest frame would fill the scene's budget.
+  Lamplight mixed straight into navy goes grey half way, and sent round the colour wheel it turned every lit floor and
+  sky pink. With `litBy` a surface keeps its own colour at first and then goes over quickly, so a navy panel under a
+  lamp turns bronze and then gold. A far tower or a rack is a quiet dark shape with a few warm windows, and one or two
+  rooms with someone in them carry the scale. Turning the light never moves an outline, so a setting can be relit
+  without its trees changing place, and one seed is the same city after dark. A camera that comes in magnifies the
+  paint, and reading it in straight lines between texels showed as stairs along a slope. Paint drawn well above its
+  size is read with a cubic now, since a sheet baked larger for the closest frame would fill the scene's budget.
   A prop's box is measured, not guessed. The boxes worked out by hand had cut the lid of the laptop in two shipped
   scenes, one of them the starter that sessions copy, and nobody had seen it. `bakeFit` paints the prop small once to
   find how far it reaches. A wall or a sky keeps the box its author gives, since there the cut is meant.
+- **As much colour as before.** Shown both kits side by side, the director preferred 0.30.0's colours in every scene.
+  The average amount of colour had gone up, so the average was the wrong thing to watch. What had gone down was where
+  the eye goes: the darks were paler, the lit accents fewer, and hues that stood apart had been drawn together toward
+  pink. Each place now starts from the older one's values and hues, compared at the same size, and what is new comes
+  on top of them. `vivid` gives a colour more of itself without making it lighter. A blue mixed with an orange loses
+  its colour, so a lamp's reach has a clear edge there and doesn't fade across the whole wall.
+- **A place is made of what someone keeps in it.** A wall of equal books and a row of equal windows read as a
+  pattern, however well each is painted. The references fill a room with its owner's things and a view with other
+  people's lives. The kit paints those too: shelves with uneven rows, a globe, an hourglass, a jar of nuts, a ladder
+  and the window's light across the floor (`room.ts`), columns, an inlaid floor and a watchtower of stone
+  (`stone.ts`), birds and petals on the wind (`aloft.ts`), and a bay with lived-in terraces, ferries and searchlights
+  (`vista.ts`). All of them take the setting's light, so a new room is a choice of pieces. The six gestures had acted on
+  an empty backdrop and now each has a room. The rover went back to the compact shape it had in 0.30.0, which the
+  director preferred to a larger one with more machinery, and is drawn with more care instead. Turned down: butterflies,
+  whose outlined wings read as clip art at every size tried.
 - **A load is one thing to ask for.** Holding something in both arms took two marks, a clearance under the chin, a
   lean and the sway of the walk, each solved by the scene. A session new to the kit found four helpers and none that
   did all of it, and its load hung from one paw. `carry` takes the picture of the load and the pose, and finds a hold
@@ -1241,10 +1266,28 @@ the user's own library. They wanted it repeatable without a session reading the 
 - **A face reads from any side.** The expressions had been drawn from the front and thinned out in the turn, so a
   frown in three quarters was a face at rest. A pressed brow now lies flat on its lid in every view and a firm mouth
   runs level to its corner. `tired` and `strained` joined the list, since most of what these squirrels act out is
-  work. The pale fur of the face goes straight out from its place at the front to its place in the turn. Grown from
-  inside the front's own patches, it left a notch in the cheek at a slight turn. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
+  work. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
   back and the tail stands in front of both. The light along a head's edge stops at the far eye, whose white it had
   turned pink.
+- **One squirrel, all the way round.** In the turn the director saw a different animal, in 0.30.0 already and more so
+  after the first redraw. The front and the side had been two designs (references 01 and 02 differ in the same ways) and
+  the turn went from one to the other. A low wide head grew tall and narrow, a heavy brow came in, the orange cheek
+  went under cream and the inner ear from pink to brown. There is one face now. Each marking has a place on the head,
+  so far round and so high, and every view is that head turned. The lock on the crown is combed one way. Three even
+  spikes had read as a crown. The body in profile went back to the sweep from the neck to the rump it had in 0.30.0,
+  which the director preferred to the redrawn one.
+  To go on from three quarters to profile a scene had to cut, since those are two drawings. The front view's `turn`
+  now goes on to 2 and ends exactly in the side view. An outline is read as distances from its middle and goes over
+  from one drawing to the other (`morph.ts`). Nothing dissolves: two bodies faded across each other had four arms for
+  a moment and the room behind showed through. What goes out of sight is passed over by the edge of the body, what
+  lies on the chest narrows with the side it lies on, and what he wears travels round. A line that both drawings have,
+  the edge of the cream or a jacket's zip, is one line in both on its way across, or it showed twice. The far arm keeps
+  its full thickness, comes in to lie along the edge of the chest, and is covered there from the inside. Squeezed
+  sideways it had shown a seam, and then a pointed sliver of a paw. A grip, a press or a hand on a wall holds all the
+  way round, and a palm resting flat on a desk has to come off first.
+  `turnTo` makes it a step, with the eyes first and the tail last. `fromSide` turns a pose of the side view round, so a
+  walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, with their depth and their
+  footprints. A walker still walks in one view: a turn in the middle of a step would slide the foot that carries him.
 - **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from
   what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed
   through, so a second came out differently after a seek and nothing told the author why. A frame now starts from the
