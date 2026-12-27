@@ -60,7 +60,6 @@ export const sea = {
   mid: '#036eab',
   deep: '#072972',
   ray: '#b9fff0',
-  ridges: ['#0092c0', '#0659a1', '#0f3376'],
   weed: '#0e4869',
   frond: '#11657d',
   lit: '#54cbc2',
