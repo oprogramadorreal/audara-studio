@@ -45,8 +45,9 @@ export interface GalleryOptions {
   bays?: number;
   /** Stair on the right (+1) or left (-1). */
   stairs?: 1 | -1 | false;
-  /** How many small squirrels go about their work along the first gallery. Default 2, none in an open colonnade. */
-  folk?: number;
+  /** How many small squirrels go about their work along the first gallery (default 2, none in an open colonnade), or
+   * the x each sets out from, away from the middle, to keep them clear of an actor's ears and tail. */
+  folk?: number | readonly number[];
   seed?: number;
   /** Magnification of the baked art for a close-up. */
   res?: number;
@@ -799,7 +800,8 @@ export class Gallery {
       this.deep = bakeAt(2840, g.floor + 340, 460, 300, (c) => paintDepths(c, R, { from: -460, to: 2380, top: -300, foot: g.floor + 40, cx: g.cx, seed }), {
         res: 0.5 * res,
       });
-    const first = g.floor - g.pitch, walkers = which === 'open' || first < 60 ? 0 : clamp(Math.round(o.folk ?? 2), 0, 4);
+    const first = g.floor - g.pitch, places = typeof o.folk === 'object' ? o.folk : undefined;
+    const walkers = which === 'open' || first < 60 ? 0 : clamp(places?.length ?? Math.round((o.folk as number | undefined) ?? 2), 0, 4);
     if (walkers) {
       const high = Math.min(g.project(-460, first - 44), g.project(2380, first - 44), first - 44) - 6, rnd = mulberry32(seed + 71);
       this.rail = bakeAt(2840, Math.max(first, g.project(2380, first)) + 8 - high, 460, -high, (c) => rail(c, R, g, first), { res: 0.71 * res });
@@ -809,7 +811,8 @@ export class Gallery {
       }, 0.8 * res);
       for (let i = 0; i < walkers; i++) {
         // One to each side of the middle, where the action stands, and the next ones further out.
-        const side = i % 2 ? 1 : -1, from = g.cx + side * (230 + 380 * Math.floor(i / 2) + 120 * rnd());
+        const own = places?.[i], side = (own === undefined ? i % 2 : own > g.cx) ? 1 : -1;
+        const near = g.cx + side * (230 + 380 * Math.floor(i / 2) + 120 * rnd()), from = own ?? near;
         this.folk.push({ art: i % 2 ? cast.coral : cast.amber, from, to: from + side * (190 + 200 * rnd()), phase: 40 * rnd(), stay: 2.4 + 3 * rnd(), at: (x) => [g.project(x, first) - 2, Math.sqrt(1 + ((x - g.cx) / g.radius) ** 2)] });
       }
     }

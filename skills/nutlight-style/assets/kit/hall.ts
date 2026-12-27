@@ -3,7 +3,7 @@
 // matter of colour: the middle of the hall sinks into blue air and its sides stay dark and clear.
 import { lerp, mulberry32 } from '../engine/util';
 import { polyPath, rr } from './art';
-import { css, mixs } from './color';
+import { css, mixs, vivid } from './color';
 import { pool, strip, type C2 } from './finish';
 import { hallAir, paintFolk } from './folk';
 import type { Rig } from './light';
@@ -289,18 +289,18 @@ function office(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number, a
     rnd = mulberry32(seed * 31 + 7),
     foot = h - 2,
     lamp = k.windowWarm,
-    lit = mixs(k.wallLit, lamp, 0.5),
-    dark = mixs(k.woodDark, k.metal, 0.36),
-    shade = mixs(lit, dark, 0.46);
+    lit = vivid(mixs(k.wallLit, lamp, 0.5), 1.1),
+    dark = mixs(k.woodDark, k.metal, 0.2),
+    shade = vivid(mixs(lit, dark, 0.46), 1.12);
   c.save();
   c.beginPath();
   c.rect(0, top, 300, h - top + 14);
   c.clip();
-  c.fillStyle = lgrad(c, 0, top, 0, foot, [[0, mixs(lit, dark, 0.62)], [0.24, mixs(lit, k.lampLight, 0.16)], [0.66, mixs(lit, dark, 0.2)], [1, shade]]);
+  c.fillStyle = lgrad(c, 0, top, 0, foot, [[0, vivid(mixs(lit, dark, 0.42), 1.16)], [0.2, mixs(lit, k.lampLight, 0.3)], [0.62, mixs(lit, k.lampLight, 0.06)], [1, shade]]);
   c.fillRect(-1, top, 302, h - top + 14);
   // The wall turns into shade past a corner, and a door stands open to a brighter room.
   const corner = 196 + 40 * rnd(), lintel = foot - Math.min(170, (foot - top) * 0.7);
-  c.fillStyle = css(dark, 0.3);
+  c.fillStyle = css(mixs(dark, k.wall, 0.4), 0.3);
   c.fillRect(corner, top, 110, foot - top);
   c.fillStyle = css(k.lampLight, 0.5);
   c.fillRect(corner + 22, lintel, 48, foot - lintel);

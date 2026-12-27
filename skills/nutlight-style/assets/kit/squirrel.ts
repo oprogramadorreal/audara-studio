@@ -2359,13 +2359,17 @@ function blade(a: Pt, b: Pt, tip: Pt, bow = 0.18): Path2D {
  * with a `tuft` it is a 'long' one, whose blades stand twice as high. */
 type V3 = readonly [number, number, number];
 type Crown = boolean | 'long';
-const LOCK_FROM: V3 = [-20, 9, -4];
+const LOCK_FROM: V3 = [-25, 4.5, -12];
 const LOCK: readonly (readonly [V3, V3])[] = [
-  [[-22, -3, -1], [-15, -10.5, 5]], [[-13, -6.5, 5], [-9, -5, 6]],
-  [[-7, -13, 9], [3, -18, 16]], [[1.5, -12, 13], [4, -8, 13]],
-  [[11, -14, 17], [21, -16.5, 26]], [[17, -9.5, 19], [21, -2, 12]],
-  [[27, 5, 12], [21, 12, 22]], [[12, 18, 40], [3, 36, 60]],
-  [[-1, 27, 50], [-7, 20, 38]], [[-13, 17, 22], LOCK_FROM],
+  [[-17, 1.5, -5], [-12, -8.5, 4]], [[-10.5, -3.5, 4], [-5, -1.5, 4]],
+  [[-4.5, -12, 7], [9, -19, 21]], [[3.5, -12, 13], [4.5, -5.5, 13]],
+  [[11, -10, 18], [23, -12, 33]], [[17, -6, 21], [21, 1.5, 15]],
+  [[24, 9, 18], [17, 16, 30]], [[10, 24, 46], [3, 36, 60]],
+  [[-5, 24, 44], [-11, 14, 22]], [[-18, 8, 2], LOCK_FROM],
+];
+/** The same three blades for the contact guides: half the breadth of each at its root, the root, its tip. */
+const LOCK_GUIDES: readonly (readonly [number, V3, V3])[] = [
+  [5, [-13, 1, -1], [-12, -8.5, 4]], [6.5, [1, -4, 9], [9, -19, 21]], [6.5, [10, -2, 16], [23, -12, 33]],
 ];
 /** How far round the head has gone: nothing facing us, then the side, then on to its back. */
 const turnOf = (G: FaceGeo) => (G.away ? lerp(PROFILE, 180, G.away) : G.yaw) * D2R;
@@ -2373,9 +2377,10 @@ function lockRoot(G: FaceGeo, [u, v, a, b]: Lobe): Pt {
   const x = G.cx + FM.tuft.r * Math.sin(turnOf(G));
   return [x, v - b * Math.sqrt(Math.max(0, 1 - ((x-u)/a) ** 2)) + 4];
 }
-/** A point of the lock on the turned head. */
+/** A point of the lock on the turned head. Past the profile the blades keep their order: turned over like a card, the
+ * lock closed to a line on the way to the nape. */
 function onLock(G: FaceGeo, skull: Lobe, crown: Crown) {
-  const [x, y] = lockRoot(G, skull), a = turnOf(G), c = Math.cos(a), s = Math.sin(a), k = crown === 'long' ? 1 : 0;
+  const [x, y] = lockRoot(G, skull), a = turnOf(G), c = Math.abs(Math.cos(a)), s = Math.sin(a), k = crown === 'long' ? 1 : 0;
   return ([across, down, forward]: V3): Pt => [x + (across * c + forward * s) * (1 + .14 * k), y + down * (down < 0 ? 1 + .96 * k : 1)];
 }
 /** The lock's outline, wound the way the skull's is from behind too: wound against it, it cut itself out of the crown. */
@@ -2587,6 +2592,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown: C
   // The fur tips belong to the silhouette. Repeating each of them on the
   // inside left a row of little moving triangles in the cheek shadow.
   const edge = outside(parts[0]!), at = markOf(G, hull), N = G.nose, away = G.away ?? 0, front = 1 - smootherstep(0, .3, away);
+  const lock = crown ? parts[parts.length - 1]! : undefined;
   furMass(c, f, head, -196, 4);
   c.save(); c.clip(head);
   // The coat: light over the crown, a deeper brow under the lock, shade under the jaw.
@@ -2608,6 +2614,12 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown: C
     gradE(c, nx, ny, 88, 84, [[0, css(T.crease, .5)], [.5, css(T.plane, .34)], [1, css(T.plane, 0)]]);
     c.restore();
   }
+  if (lock && away) {
+    // From behind, the tips stand in the light of the crown.
+    c.save(); c.clip(edge, 'evenodd');
+    c.fillStyle = mixs(T.lit, T.rim, .3); c.fill(lock);
+    c.restore();
+  }
   if (crown) {
     const on = onLock(G, L.skull, crown), P = (d: readonly (readonly V3[])[]) => {
       const p = new Path2D();
@@ -2620,16 +2632,18 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown: C
     };
     const [x, y] = on([0, 0, 0]), [u, v] = on([3, 36, 60]);
     c.save(); c.globalAlpha *= front;
-    // what the lock throws on the brow, then the lock from its bright tips down to a point
-    c.fillStyle = css(T.plane, .5);
+    // What the lock throws on the brow, then the lock itself: the coat's own light where it leaves the skull, so nothing
+    // shows of its root, brighter toward the tips and in shade down to its point.
+    c.fillStyle = css(T.plane, .5 - .2 * ps);
     c.fill(P([[[-19, 12, 2], [-12, 22, 26], [-5, 27, 44], [0, 36, 56], [4, 46, 70], [9, 32, 56], [25, 17, 28], [12, 14, 20], [-19, 12, 2]]]));
-    c.clip(parts[parts.length - 1]!);
-    gradL(c, x, y - 14, lerp(x, u, .8), v - 6, [[0, T.rim], [.34, T.lit], [.66, T.mid], [1, mixs(T.mid, T.plane, .75)]]);
-    // the parting between its hairs, thin and tapering
-    c.fillStyle = css(T.plane, .62);
-    c.fill(P([[[-7, 4, 12], [-4, 14, 28], [-4, 25, 46], [-1, 14, 28], [-7, 4, 12]], [[7, 2, 16], [9, 14, 32], [6, 28, 52], [12, 14, 32], [7, 2, 16]]]));
+    c.clip(lock!);
+    const tip = on([9, -19, 21])[1], down = v - 4 - tip, stop = (at: number) => clamp((at - tip) / down);
+    gradL(c, x, tip, lerp(x, u, .8), v - 4, [[0, mixs(T.lit, T.rim, .6)], [stop(y - 3), T.lit], [stop(y + 9), mixs(T.lit, T.mid, .45)], [stop(y + 20), T.mid], [1, mixs(T.mid, T.plane, .75)]]);
+    // the partings run down from between the blades, thin and tapering
+    c.fillStyle = css(T.plane, .6);
+    c.fill(P([[[-5, -1.5, 4], [-2.5, 9, 20], [-4, 25, 44], [0, 10, 22], [-5, -1.5, 4]], [[4.5, -5.5, 13], [9, 8, 28], [6, 28, 52], [12.5, 9, 30], [4.5, -5.5, 13]]]));
     c.fillStyle = mixs(T.rim, f.tailStrand, .3);
-    c.fill(P([[[-17, 2, 0], [-19, -4, 1], [-15, -10.5, 5], [-14, -4, 4], [-17, 2, 0]], [[-5, -1, 8], [-5, -11, 10], [3, -18, 16], [-1, -9, 12], [-5, -1, 8]], [[8, -3, 14], [12, -12, 18], [21, -16.5, 26], [14, -7, 19], [8, -3, 14]]]));
+    c.fill(P([[[-5, -1.5, 4], [-4.5, -12, 7], [9, -19, 21], [-.5, -11, 11], [-5, -1.5, 4]], [[4.5, -5.5, 13], [11, -10, 18], [23, -12, 33], [12, -7, 21], [4.5, -5.5, 13]]]));
     c.restore();
   }
   if (away) {
@@ -2676,10 +2690,8 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown: C
   gradL(c, 0, -66 + .5 * G.drop, 0, 0, [[0, mixs(honey, band, .16)], [.45, honey], [1, mixs(honey, mixs(T.creamPlane, T.plane, .7 - .7 * k), .4)]]);
   c.restore();
   c.restore();
-  // The tip of the snout catches the light above the nose.
-  c.save(); c.clip(ell(N.x - 3 * ps, N.y + 1, 24, 21));
-  gradL(c, 0, N.y - 19, 0, N.y - 5, [[0, css(gold, 0)], [.5, gold], [1, mixs(gold, T.rim, .5)]]);
-  c.restore();
+  // The tip of the snout catches the light above the nose, and it fades into the cheeks whatever their tone.
+  gradE(c, N.x - 3 * ps, N.y + 1, 29, 20.5, [[0, mixs(gold, T.rim, .5)], [.36, mixs(gold, T.rim, .4)], [.7, css(gold, .8)], [1, css(gold, 0)]]);
   const lower = lowerFace(G).path();
   c.save(); c.clip(lower);
   gradL(c, N.x, -74, lerp(N.x, 0, .5), 2, [[0, mixs(T.cream, T.creamLit, .7)], [.5, T.cream], [1, mixs(T.cream, T.creamPlane, .3)]]);
@@ -2687,8 +2699,9 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown: C
   // Its underside turns away along the jaw.
   crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .62), 1.3 * ps, -6);
   c.restore();
-  // The light comes round the contour, tapering out at the chin.
+  // The light comes round the contour, tapering out at the chin. It passes behind the lock.
   c.clip(ell(L.skull[0], -92, 190, 98));
+  if (lock) c.clip(outside(lock), 'evenodd');
   crescent(c, edge, mixs(T.lit, T.rim, .8), -3.4 + ps, 1.4);
   crescent(c, edge, css(mixs(T.mid, T.rim, .72), 1 - .55 * ps), 3.4 - 1.4 * ps, 1.4);
   c.restore();
@@ -6859,9 +6872,10 @@ export class Squirrel {
           out.push(outlinePart(name, hatEdge(dx, arc), head));
       }
       if (this.crown) {
-        const on = onLock(G, L.skull, this.crown), tip = head.point(on([3, -13, 15])), r = 5 * this.headK;
-        add('head', r, head.point(on([-14, -5, 5])), tip);
-        add('head', r, tip, head.point(on([20, -11.5, 24])));
+        // Each blade of the lock, from the breadth of its root to its point.
+        const on = onLock(G, L.skull, this.crown), k = size * this.headK;
+        for (const [r, root, tip] of LOCK_GUIDES)
+          out.push({ name: 'head', a: head.point(on(root)), b: head.point(on(tip)), r: r * k, endRadius: .8 * k });
       }
     }
     if (half === 'reach') return out;

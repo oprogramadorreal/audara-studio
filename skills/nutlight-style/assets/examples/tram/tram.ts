@@ -183,7 +183,7 @@ export default class Tram extends Scene {
           ...N.POSE.sit,
           lean: 0.135 + 0.365 * lever,
           head: -0.142 + 0.17 * glance + 0.147 * meadow + 0.165 * smile,
-          turn: 0.59 + 0.45 * meadow - 0.32 * smile,
+          turn: 0.72 + 0.45 * meadow - 0.32 * smile,
           tailBend: -0.082 * meadow + 0.47 * a,
           ears: 0.55 * surprise + 0.323 * smile - 0.37 * glance,
           eye: 1 + 0.12 * surprise,
