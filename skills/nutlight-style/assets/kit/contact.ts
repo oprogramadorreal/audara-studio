@@ -7,6 +7,7 @@ import type { Art, Pt } from './art';
 import type { Cutout, DrawingBounds } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
+import type { Stage } from './stage';
 import { detour } from './route';
 import { checkArms } from './limb';
 import { cross, inOutline, checkHands, type DrawingPlane } from './overlap';
@@ -1220,7 +1221,7 @@ type Tracks = Map<Squirrel | Cutout | string, {
   walls: Map<string, ReturnType<typeof Solid.trace>>;
 }>;
 
-function checkSample(before: Tracks, now: Tracks): CheckActor {
+function checkSample(before: Tracks, now: Tracks, staged: boolean): CheckActor {
   return (actor, pose, o = {}) => {
     const { at = [0,0], draw = {}, card, key = card ?? actor } = o;
     if (now.has(key)) throw Error('Give each actor its own key in this sample');
@@ -1229,7 +1230,8 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
     if (!at.every(Number.isFinite)) throw Error(label + ' needs a finite origin');
     const scale = draw.scale ?? 1;
     if (!(Number.isFinite(scale) && scale > 0)) throw Error(label + ' needs a positive drawing scale');
-    const { joints, parts } = actor.guides(...at, pose, draw);
+    // Outlining the whole body takes longer than all the rest. Read guides.parts only for something that looks at it.
+    const guides = actor.guides(...at, pose, draw), { joints } = guides;
     const { s, ...marks } = joints;
     for (const id of Object.keys(marks) as Joint[]) {
       const point = marks[id];
@@ -1237,7 +1239,7 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
     }
     const issues = [
       ...checkArms(joints, last?.joints),
-      ...checkHands(parts, o.layeredHands ?? !endOn(draw.view), o.clearForearms),
+      ...checkHands(guides.reach, o.layeredHands ?? !endOn(draw.view), o.clearForearms),
       ...actor.checkFeet(...at, pose, draw, joints),
     ];
     if (o.floor) {
@@ -1248,9 +1250,11 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
           issues.push('heel' + (i ? 'F' : 'N') + ' off floor');
       }
     }
-    if (o.extra) parts.push(...o.extra);
-    if (o.measure) o.measure.add(parts);
-    else if (card) for (const part of card.clipped(parts, o.margin)) issues.push(part + ' cropped');
+    if (o.extra) guides.parts.push(...o.extra);
+    if (o.measure) {
+      if (staged) throw Error('Measure in a rehearsal without a stage: what is built from it cannot wait');
+      o.measure.add(guides.parts);
+    } else if (card) for (const part of card.clipped(guides.parts, o.margin)) issues.push(part + ' cropped');
     for (const id of Object.keys(o.lock ?? {}) as Joint[]) {
       const target = o.lock![id];
       if (!target) continue;
@@ -1271,7 +1275,7 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
     // can change, so never connect outlines by array index.
     const walls = new Map<string, ReturnType<typeof Solid.trace>>();
     if (o.against) {
-      const boxes = Object.entries(o.against);
+      const boxes = Object.entries(o.against), { parts } = guides;
       const region = boxes.length > 2 ? regionOf(parts) : undefined;
       for (const [name, box] of boxes) {
         const trace = last?.walls.get(name) ?? Solid.trace();
@@ -1286,27 +1290,44 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
     }
     if (issues.length) throw Error(label + ' ' + issues.join(', '));
     now.set(key, { joints, walls });
-    return { joints, parts };
+    return guides;
   };
 }
 
+export interface RehearseOptions {
+  /** Samples a second (default 240). */
+  hz?: number;
+  /** The stage the scene draws on. The preview then shows the picture first and checks in its idle moments. A failure
+   * comes up at that stage's next frame, among the preview's errors. A render still checks before its first frame. */
+  stage?: Stage;
+}
 /** Check both ends and the poses between. Run during setup or a test,
  * with the very same pose function as render. Return names (or throw)
  * on a failure. The optional second callback argument does the routine
- * checks on a pose and returns its guides for any further tests. */
+ * checks on a pose and returns its guides for any further tests.
+ * Returns the number of samples, or 0 when the stage left them for later. */
 export function rehearse(
   start: number, end: number,
   check: (t: number, actor: CheckActor) => void | string | readonly string[] | Sample,
-  hz = 240
+  o: number | RehearseOptions = {}
 ) {
+  const { hz = 240, stage } = typeof o === 'number' ? { hz: o } : o;
   if (!(end >= start && hz > 0 && [start, end, hz].every(Number.isFinite)))
     throw Error('Give a finite rehearsal interval and a positive sample rate');
   const count = Math.ceil((end - start) * hz);
   if (!Number.isSafeInteger(count)) throw Error('Give a finite number of rehearsal samples');
+  const run = samples(start, end, count, hz, check, !!stage);
+  if (stage?.later(run)) return 0;
+  while (!run.next().done);
+  return count + 1;
+}
+/** One sample a step. What a sample needs of the one before it stays in here, so a run can stop between any two. */
+function* samples(start: number, end: number, count: number, hz: number, check: Parameters<typeof rehearse>[2], staged: boolean) {
   // Both maps belong to this run. Seeking in the player never writes them.
   const a: Tracks = new Map(), b: Tracks = new Map();
-  const even = checkSample(b, a), odd = checkSample(a, b);
+  const even = checkSample(b, a, staged), odd = checkSample(a, b, staged);
   for (let i = 0; i <= count; i++) {
+    if (i) yield;
     const t = i === count ? end : start + i / hz;
     try {
       (i % 2 ? b : a).clear();
@@ -1317,5 +1338,4 @@ export function rehearse(
       throw Error('Rehearsal at ' + t.toFixed(5) + ' s: ' + (e instanceof Error ? e.message : String(e)), { cause: e });
     }
   }
-  return count + 1;
 }

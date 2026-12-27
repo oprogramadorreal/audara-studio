@@ -58,7 +58,7 @@ export default class Breeze extends Scene {
       });
       const rotor = prop.part('rotor', hub(t).r / o.scale, [0, -184]);
       return N.overlaps(parts, [rotor]).flat();
-    });
+    }, { stage: this.st });
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const { st, hill } = this,

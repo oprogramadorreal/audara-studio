@@ -207,8 +207,11 @@ export async function checkExamples() {
     // the leg. The sole follows the mark, with the contact shadow
     // and the flat part of the foot a little farther forward.
     for (const down of [false, true]) {
-      const scene = new Chimes({ ...ctx, params: { down, rehearse: true } });
+      // (a render's context while it rehearses, or that would wait for a picture)
+      const own = { ...ctx, export: true, params: { down, rehearse: true } };
+      const scene = new Chimes(own);
       scene.init();
+      own.export = false;
       const { st, card, actor, keys, lights } = scene;
       const label = down ? 'down' : 'up';
       planted.fill(null);

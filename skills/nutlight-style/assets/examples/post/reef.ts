@@ -346,7 +346,7 @@ function garden(c: N.C2, seed: number) {
     else if (kind === 1) one(stag, (g) => g.horn(x, y, 150 + 40 * rnd()));
     else if (kind === 2) one(dome, (g) => g.brain(x, y, 64 + 20 * rnd()));
     else if (kind === 3) one(pipe, (g) => g.tubes(x, y, 150 + 40 * rnd()));
-    else if (kind === 4) one(tones('#0f8f98', mint), (g) => g.table(x, y, 120 + 30 * rnd()));
+    else if (kind === 4) one(tones(sea.table, mint), (g) => g.table(x, y, 120 + 30 * rnd()));
     else if (kind === 5) one(fan, (g) => (g.horn(x - 40, y, 120, true), g.brain(x + 50, y, 46)));
     else one(weed, (g) => [-1, 0, 1].forEach((s) => g.kelp(x + 30 * s, y, 170 + 90 * rnd())));
   }

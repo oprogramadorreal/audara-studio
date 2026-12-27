@@ -436,7 +436,7 @@ export default class Signal extends Scene {
         const y = 0.75 * ctx.H;
         if (st.coverScale(sky, [0, 0, ctx.W, y]) > 1) throw Error('Edge of panorama');
         if (st.coverScale(paving, [0, y, ctx.W, ctx.H - y]) > 1) throw Error('Edge of terrace');
-      });
+      }, { stage: st });
     }
   }
 

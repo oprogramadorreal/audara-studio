@@ -154,8 +154,8 @@ export default class Mail extends Scene {
         const mark = shelf.solid.at(0.5, 1, 0.5);
         if (card.point(mail.point([-grip, 27])).distanceTo(mark) > 0.00001) throw Error('capsule off its cradle');
       }
-    });
-    checkDelivery();
+    }, { stage: this.st });
+    checkDelivery(this.st);
   }
   // The tail follows the courier through. perform() reads the present last, so the set is left as it is at t.
   acts = N.perform((t: number) => this.action(t));

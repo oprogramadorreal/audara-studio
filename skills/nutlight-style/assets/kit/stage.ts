@@ -288,6 +288,21 @@ export function hazeAt(l: Look, depth: number, matte = false): number {
   return n > 0 ? lerp(line, HAZE_FAR * (1 - Math.exp(-x * x)), n) : line;
 }
 
+/** Checks the scenes on this page left for later, the oldest first. The first picture comes before any of them, and then
+ * they get what is left of a frame once it is drawn. */
+const checks = { jobs: [] as { stage: Stage; work: Iterator<unknown> }[], drawn: false, asked: false };
+function askIdle() {
+  if (checks.asked || !checks.drawn || !checks.jobs.length) return;
+  checks.asked = true;
+  requestIdleCallback((idle) => {
+    checks.asked = false;
+    const until = performance.now() + clamp(idle.timeRemaining() - 2, 2, 8);
+    // (a scene that was closed since then took its checks with it)
+    for (let job; (job = checks.jobs[0]) && performance.now() < until;) if (job.stage.step(job.work)) checks.jobs.shift();
+    askIdle();
+  }, { timeout: 100 });
+}
+
 export class Stage implements ArtOwner {
   /** the camera (set it every frame: a pure function of t) */
   cam: Cam = mkCam();
@@ -331,6 +346,8 @@ export class Stage implements ArtOwner {
   /** @internal Width in drawing units of a pixel block. Zero for continuous art. */
   pixelSpan = 0;
   protected disposed = false;
+  /** what a check left for later found wrong: no frame is drawn from then on */
+  private fault?: unknown;
   private started = false;
   private building = false;
   private warned = false;
@@ -491,10 +508,28 @@ export class Stage implements ArtOwner {
       console.warn(`[illo budget] scene '${this.ctx.id}' has baked ${(this.texels / SCALE / SCALE / 1e6).toFixed(1)} megatexels (the budget is ${TEXEL_BUDGET.perScene / 1e6} per scene at --scale 1): bake far layers at res 0.5, share an Atlas, crop`);
     }
   }
+  /** @internal Leave a check of this scene for the preview's idle moments, a step at a time. False when it can't wait:
+   * a render's page has to know before its first frame. */
+  later(work: Iterator<unknown>) {
+    if (this.ctx.export || typeof requestIdleCallback !== 'function' || new URLSearchParams(location.search).has('export')) return false;
+    checks.jobs.push({ stage: this, work });
+    askIdle();
+    return true;
+  }
+  /** @internal True when there is no more to do. */
+  step(work: Iterator<unknown>) {
+    try { return !!withArtOwner(this, () => work.next()).done; }
+    catch (e) {
+      this.fault = e;
+      console.error(`scene ${this.ctx.id}`, e); // (it may not be the scene on screen)
+      return true;
+    }
+  }
   /** Free this scene's baked textures on the GPU (call it from the scene's dispose()). */
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    checks.jobs = checks.jobs.filter((job) => job.stage !== this);
     for (const resource of this.owned) resource.dispose();
     BUDGET.texels -= this.texels;
     releaseArtOwner(this);
@@ -528,6 +563,7 @@ export class Stage implements ArtOwner {
    * after. `keep` leaves what is already there, for a backdrop of your own painted first. */
   begin(out: THREE.WebGLRenderTarget, l?: Look, keep = false) {
     if (this.disposed) throw Error('Stage already released');
+    if (this.fault) throw this.fault;
     if (!this.started && !this.building) {
       // A first player frame also retires a scene with no dispose hook.
       // An offscreen draw in build(), e.g. to find a 16-bit palette,
@@ -586,6 +622,7 @@ export class Stage implements ArtOwner {
   end(extra: Partial<PostParams> = {}): Partial<PostParams> {
     this.flush();
     if (this.watched) { this.watched = false; this.checkEdges(); }
+    if (!checks.drawn) { checks.drawn = true; askIdle(); }
     return { ...(this.transitionPost ?? this.look.post), ...this.post, ...extra };
   }
   /** Draw into another target from here on (an offscreen pass); begin()'s target again with target(null). */

@@ -64,6 +64,7 @@ export const sea = {
   frond: '#11657d',
   lit: '#54cbc2',
   rock: '#235283',
+  table: '#0f8f98',
   fan: '#cf4460',
   anemone: '#ff8839',
 };

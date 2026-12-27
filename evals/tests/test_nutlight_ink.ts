@@ -4357,6 +4357,80 @@ try {
       renderer.dispose();
     }
   });
+  // A render rehearses before its first frame. The preview shows the picture first and rehearses in its idle moments,
+  // sample after sample all the same, and what it finds comes up at that scene's next frame.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    // (a copy of the module that has drawn nothing yet)
+    const { Stage } = await import('/src/nutlight/stage.ts?alone');
+    const { W, H, makeRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), R = N.rig('morning'), out = makeRT(8, 8), log = console.error, said = [], stages = [], here = location.href;
+    renderer.autoClear = false;
+    const stage = (id, more = {}) => {
+      const st = new Stage({ renderer, params: {}, W, H, id, ...more }, R);
+      stages.push(st);
+      return st;
+    };
+    const frame = (st) => { st.begin(out); st.end(); };
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (done) => { for (let i = 0; i < 400 && !done(); i++) await pause(10); return done(); };
+    const message = (act) => { try { act(); return ''; } catch (e) { return e.message; } };
+    const bad = (t) => t > .1 ? 'dropped it' : undefined, broken = [], note = (e) => broken.push(e.message);
+    addEventListener('error', note);
+    // (`slow`: each sample takes that many ms)
+    const samples = (o, slow = 0) => {
+      const at = [], n = N.rehearse(0, .5, (t) => { at.push(t); for (const end = performance.now() + slow; performance.now() < end;); }, o);
+      return { at, n };
+    };
+    console.error = (...a) => said.push(a.map((x) => x?.message ?? x).join(' '));
+    try {
+      const sure = samples({ stage: stage('render', { export: true }) }), plain = samples({});
+      if (sure.n !== 121 || sure.at.length !== 121 || plain.n !== 121) throw Error('A render left its rehearsal for later');
+      const fault = message(() => N.rehearse(0, .5, bad, { stage: stages[0] }));
+      if (fault !== 'Rehearsal at 0.10417 s: dropped it') throw Error('A render did not stop at the fault: ' + fault);
+      // The page of render.ts --as-preview draws the preview's path, and is a render all the same.
+      history.replaceState(null, '', '?export=1&preview=1');
+      const offline = samples({ stage: stage('as preview') });
+      history.replaceState(null, '', here);
+      if (offline.n !== 121 || offline.at.length !== 121) throw Error('An offline preview left its rehearsal for later');
+
+      const live = stage('live'), other = stage('other'), first = samples({ stage: live });
+      N.rehearse(0, .5, bad, { stage: other });
+      await pause(120);
+      if (first.n || first.at.length) throw Error('The preview rehearsed before its picture');
+      frame(live);
+      if (first.at.length) throw Error('The preview rehearsed inside a frame');
+      if (!await until(() => said.length)) throw Error('The preview lost a fault');
+      if (first.at.join() !== sure.at.join()) throw Error('The preview rehearsed other samples: ' + first.at.length);
+      if (said.length !== 1 || !said[0].includes('other') || !said[0].includes(fault)) throw Error('Fault reported as ' + JSON.stringify(said));
+      frame(live);
+      for (let i = 0; i < 2; i++) if (message(() => frame(other)) !== fault) throw Error('The scene drew on after its fault');
+
+      // A scene that is replaced takes its rehearsal with it.
+      const old = stage('old'), left = samples({ stage: old }, 2);
+      if (!await until(() => left.at.length)) throw Error('The next rehearsal never started');
+      old.dispose();
+      const seen = left.at.length;
+      await pause(120);
+      if (left.at.length !== seen || seen > 60 || said.length !== 1) throw Error('A closed scene went on rehearsing: ' + [seen, left.at.length, said.length]);
+      if (broken.length) throw Error('The page threw: ' + broken);
+
+      // What is built from a measurement cannot wait for it.
+      const actor = new N.Squirrel(N.CAST.amber), measure = new N.DrawingBounds();
+      const wait = message(() => N.rehearse(0, 0, (_, check) => check(actor, N.POSE.stand, { measure }), { stage: stages[0] }));
+      if (!/Measure .* without a stage/.test(wait)) throw Error('Measured for a stage: ' + wait);
+      N.rehearse(0, 0, (_, check) => check(actor, N.POSE.stand, { measure }));
+      measure.fit();
+    } finally {
+      console.error = log;
+      removeEventListener('error', note);
+      history.replaceState(null, '', here);
+      for (const st of stages) st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // A single sample can tip a palette vote and recolour a whole layer.
   // Draw at the same grid size in a preview and an export context.
   const grid = () =>

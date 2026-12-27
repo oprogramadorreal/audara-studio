@@ -343,7 +343,7 @@ export default class Chimes extends Scene {
         if (N.overlaps(arm, [N.outlinePart('pipe', seen)]).length) issues.push('pipe behind paw');
       }
       return issues;
-    });
+    }, { stage: st });
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const { st, card, actor } = this;

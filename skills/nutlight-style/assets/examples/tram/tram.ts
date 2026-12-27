@@ -128,7 +128,7 @@ export default class Tram extends Scene {
         return N.overlaps(body, [bar])
           .concat(N.overlaps(free, [knob]))
           .flat();
-      });
+      }, { stage: st });
     }
   }
   // Both tails swing on after the car. The scout watches the driver through the same camera, so the two are one act: at

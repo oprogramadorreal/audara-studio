@@ -162,7 +162,7 @@ function feelers() {
 // A cut between the front and back of the grip is safe only
 // while the fingertip clears the paper. Check both sides at the
 // change, then follow both attachments through the whole lift.
-export function checkDelivery() {
+export function checkDelivery(st: N.DepthStage) {
   N.rehearse(start, 12, (t) => {
     const { letter, arms } = delivery(t);
     for (const { d, e, grip } of arms) {
@@ -176,7 +176,7 @@ export function checkDelivery() {
       if (Math.abs(x + 36) < 122 && y < 63) throw Error('letter over face');
       if (x < -448) throw Error('letter outside drawing');
     }
-  });
+  }, { stage: st });
 }
 // A single attachment supplies the art and both grips. Transfer
 // from the flight to the moving socket without a second drawing.

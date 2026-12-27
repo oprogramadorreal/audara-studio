@@ -134,7 +134,7 @@ export default class Gestures extends Scene {
       const rim = carry.prop.edge([68, -55]);
       if (this.reader.faceGap(...foot, carry.pose, rim, carry.opts) < 4 - 1e-6) return 'tablet under chin';
       check(this.pilot, acts.fold, { draw: front, clearForearms: true, layeredHands: true });
-    });
+    }, { stage: this.st });
   }
 
   background = N.bakeAt(640, 540, 320, 0, (c) => {

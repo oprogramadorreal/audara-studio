@@ -1572,7 +1572,7 @@ for(const gear of [{}, {suit:true,hat:true},{backpack:true,vest:true,glasses:tru
   const mid = acted(.24);
   assert.ok(mid.tail > .03 && mid.tailBend! > mid.tail && mid.tailTip! > mid.tail && mid.ears < -.02);
   assert.deepEqual([mid.reachN, mid.lean, mid.armN], [act(.24).reachN, act(.24).lean, act(.24).armN]);
-  // It remembers the act. The same frame comes back after a seek, and playing on asks for it twice a frame (and once
+  // It remembers the act. The same frame comes back after a seek, and playing on asks for it once a frame (and once
   // more every seventh, to see that it still says the same).
   {
     let asked = 0;
@@ -1580,7 +1580,7 @@ for(const gear of [{}, {suit:true,hat:true},{backpack:true,vest:true,glasses:tru
     for (let i = 0; i <= 120; i++) play(i / 60);
     asked = 0;
     const on = Array.from({ length: 60 }, (_, i) => play((121 + i) / 60));
-    assert.equal(asked, 128);
+    assert.equal(asked, 68);
     assert.deepEqual(on[7], scene()(128 / 60));
     const back = play(.75);
     assert.deepEqual([back, back.near, back.held.prop, back.light], [scene()(.75), acted(.75), 'card', .75]);
@@ -2623,9 +2623,11 @@ if (project) {
     assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{at:[0,NaN]})),/finite origin/);
     assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{draw:{scale:0}})),/scale/);
     const partial = mixPose(pose, POSE.point, .634);
-    assert.deepEqual(actor.guides(8,7,partial,draw), {
-      joints: actor.joints(8,7,partial,draw), parts: actor.bounds(8,7,partial,draw),
-    });
+    const g = actor.guides(8,7,partial,draw), all = actor.bounds(8,7,partial,draw);
+    assert.deepEqual([g.joints, g.parts], [actor.joints(8,7,partial,draw), all]);
+    // The parts that reach for things come first, and without the rest being worked out.
+    assert.deepEqual(g.reach, all.slice(0, g.reach.length));
+    assert.ok(g.reach.length < all.length && ['pawN', 'pawF', 'forearmN', 'head'].every(n => g.reach.some(q => q.name === n)));
     const barrier = new Solid([-1,-600],[1,20]);
     const at = t => [t === 0 ? -730 : 630,0];
     // Even when both drawing boxes clear the obstacle and its

@@ -97,7 +97,7 @@ export default class Station extends Scene {
         draw: oj,
         lock: { tip: tap === 1 ? [mark.x, mark.y] : undefined, soleN: foot(soles[0]), soleF: foot(soles[1]) },
       });
-    });
+    }, { stage: this.st });
   }
   acts = N.perform((t: number) => this.action(t));
   action(t: number) {

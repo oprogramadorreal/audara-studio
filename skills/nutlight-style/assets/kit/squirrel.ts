@@ -933,7 +933,7 @@ function loosen(p: SqPose, tail: number, bend: number, tip: number, ears: number
  *     // in render
  *     pip.draw(st, x, y, this.act(t), o);
  *
- * Make it once, a field of the scene: it remembers where the act was, and a frame then asks for the act about twice, not
+ * Make it once, a field of the scene: it remembers where the act was, and a frame then asks for the act about once, not
  * seventeen times. So the act takes all it depends on from its own t.
  *
  * An act can return everything the frame needs, a record or a list (`{ near, small, held, signal }`): each pose in it
@@ -946,8 +946,9 @@ export function perform<T extends object>(act: (t: number) => T, k = 1): (t: num
   const looks = lookBack((t) => loadsOf(act(t)), sameLoads);
   return (t) => {
     if (!(k > 0)) return act(t);
-    const past = looks(t);
-    return eachPose(act(t), (p, at) => trailing(p, past.map((q) => q[at]), k));
+    const past = looks(t), now = act(t);
+    looks.keep(t, loadsOf(now));
+    return eachPose(now, (p, at) => trailing(p, past.map((q) => q[at]), k));
   };
 }
 const isPose = (p: any): p is SqPose => typeof p?.lean === 'number' && typeof p.sy === 'number' && typeof p.tail === 'number' && !!p.armN && !!p.armF;
@@ -6625,10 +6626,13 @@ export class Squirrel {
     return this.jointsOf(x, y, p, o, this.solve(p, o.view ?? 'side'));
   }
 
-  /** Both sets of rehearsal guides from a single pose solution. */
+  /** Both sets of rehearsal guides from a single pose solution. `reach` has the arms, the paws and the face alone; the
+   * outlines of the rest are worked out when `parts`, which has them all, is first read. */
   guides(x: number, y: number, p: SqPose, o: SqDrawOpts = {}) {
-    const r = this.solve(p, o.view ?? 'side');
-    return { joints: this.jointsOf(x, y, p, o, r), parts: this.boundsOf(x, y, p, o, r) };
+    const r = this.solve(p, o.view ?? 'side'), reach = this.boundsOf(x, y, p, o, r, 'reach');
+    let all: BodyPart[] | undefined;
+    const rest = () => this.boundsOf(x, y, p, o, r, 'rest');
+    return { joints: this.jointsOf(x, y, p, o, r), reach, get parts() { return (all ??= [...reach, ...rest()]); } };
   }
 
   private jointsOf(x: number, y: number, p: SqPose, o: SqDrawOpts, R: ReturnType<Squirrel['solve']>): Joints {
@@ -6793,8 +6797,9 @@ export class Squirrel {
     return this.boundsOf(x, y, p, o, this.solve(p, o.view ?? 'side'));
   }
 
+  /** `half`: the arms and the face, or everything else. */
   private boundsOf(
-    x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean }, R: ReturnType<Squirrel['solve']>
+    x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean }, R: ReturnType<Squirrel['solve']>, half?: 'reach' | 'rest'
   ): BodyPart[] {
     const view = o.view ?? 'side', scale = o.scale ?? 1;
     const size = Math.abs(scale), out: BodyPart[] = [];
@@ -6816,35 +6821,39 @@ export class Squirrel {
       }
       out.push(...pawGuides(id, wrist, A, R.quarter, R.neck, p, o));
     };
-    arm('N', R.armN);
-    arm('F', R.armF);
-    // Use the same projected volumes as the painted face. The fixed
-    // joint is a poor centre for both the front and a turned cheek.
-    const G = faceAt(p, view), ex = exprOf(p), L = headLobes(G);
-    const head = { scale: size * this.headK, point: (v: Pt) => world(R.onHead(v)) };
-    const lobe = ([u,v,a,b]: Lobe, name = 'head') => out.push(...limbBounds(ovalKnots([u,v],a+1,b+1), name, head));
-    lobe(L.skull);
-    lobe(L.cheekN);
-    lobe(L.cheekF);
-    lobe(L.jaw);
-    lobe(L.muzzle, 'muzzle');
-    const tip = (x: number, y: number) => add('head', this.headK, head.point([x,y]));
-    cheekTips(L.cheekN, -1, G.ps, tip);
-    cheekTips(L.cheekF, 1, G.ps, tip);
-    const nose = noseSize(G);
-    add('muzzle', 4 * this.headK, head.point([G.nose.x + 15.5 * nose.k * nose.far - 4, G.nose.y - 3.5]));
-    const gear = this.spec.gear;
-    if (gear?.hat || gear?.cap) {
-      const name = gear.hat ? 'hat' : 'cap';
-      const { dx, dome, band, visor, button } = hatArcs(G, !!gear.hat);
-      for (const arc of gear.hat ? [dome, band, visor] : [dome, band, visor, button])
-        out.push(outlinePart(name, hatEdge(dx, arc), head));
+    const G = faceAt(p, view), gear = this.spec.gear;
+    if (half !== 'rest') {
+      arm('N', R.armN);
+      arm('F', R.armF);
+      // Use the same projected volumes as the painted face. The fixed
+      // joint is a poor centre for both the front and a turned cheek.
+      const L = headLobes(G);
+      const head = { scale: size * this.headK, point: (v: Pt) => world(R.onHead(v)) };
+      const lobe = ([u,v,a,b]: Lobe, name = 'head') => out.push(...limbBounds(ovalKnots([u,v],a+1,b+1), name, head));
+      lobe(L.skull);
+      lobe(L.cheekN);
+      lobe(L.cheekF);
+      lobe(L.jaw);
+      lobe(L.muzzle, 'muzzle');
+      const tip = (x: number, y: number) => add('head', this.headK, head.point([x,y]));
+      cheekTips(L.cheekN, -1, G.ps, tip);
+      cheekTips(L.cheekF, 1, G.ps, tip);
+      const nose = noseSize(G);
+      add('muzzle', 4 * this.headK, head.point([G.nose.x + 15.5 * nose.k * nose.far - 4, G.nose.y - 3.5]));
+      if (gear?.hat || gear?.cap) {
+        const name = gear.hat ? 'hat' : 'cap';
+        const { dx, dome, band, visor, button } = hatArcs(G, !!gear.hat);
+        for (const arc of gear.hat ? [dome, band, visor] : [dome, band, visor, button])
+          out.push(outlinePart(name, hatEdge(dx, arc), head));
+      }
+      if (this.crown) {
+        const on = onLock(G, L.skull, this.crown), tip = head.point(on([3, -13, 15])), r = 5 * this.headK;
+        add('head', r, head.point(on([-14, -5, 5])), tip);
+        add('head', r, tip, head.point(on([20, -11.5, 24])));
+      }
     }
-    if (this.crown) {
-      const on = onLock(G, L.skull, this.crown), tip = head.point(on([3, -13, 15])), r = 5 * this.headK;
-      add('head', r, head.point(on([-14, -5, 5])), tip);
-      add('head', r, tip, head.point(on([20, -11.5, 24])));
-    }
+    if (half === 'reach') return out;
+    const ex = exprOf(p);
     for (const i of [0, 1]) {
       const { base, angle, sx, sy } = this.earPose(G, p, ex, i);
       const root = R.onHead(base);

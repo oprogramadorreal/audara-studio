@@ -317,12 +317,33 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
       outline: p.outline?.map(point),
     }));
   }
-  for (const p of a)
+  // Most hands are nowhere near a face. A part clear of the box round all of b is clear of each of them.
+  let left = Infinity,
+    top = Infinity,
+    right = -Infinity,
+    bottom = -Infinity;
+  for (const { a: p, b: q = p, r, endRadius = r } of b) {
+    const wide = Math.max(r, endRadius);
+    left = Math.min(left, p[0] - wide, q[0] - wide);
+    right = Math.max(right, p[0] + wide, q[0] + wide);
+    top = Math.min(top, p[1] - wide, q[1] - wide);
+    bottom = Math.max(bottom, p[1] + wide, q[1] + wide);
+  }
+  for (const p of a) {
+    const { a: from, b: to = from } = p,
+      wide = Math.max(p.r, p.endRadius ?? p.r);
+    if (
+      Math.max(from[0], to[0]) + wide < left ||
+      Math.min(from[0], to[0]) - wide > right ||
+      Math.max(from[1], to[1]) + wide < top ||
+      Math.min(from[1], to[1]) - wide > bottom
+    )
+      continue;
     for (const q of b) {
-      if (!cross(p.a, p.b ?? p.a, q.a, q.b ?? q.a, p.r + q.r, (p.endRadius ?? p.r) - p.r, (q.endRadius ?? q.r) - q.r))
-        continue;
+      if (!cross(from, to, q.a, q.b ?? q.a, p.r + q.r, (p.endRadius ?? p.r) - p.r, (q.endRadius ?? q.r) - q.r)) continue;
       if (p.outline ? meets(p.outline, q) : !q.outline || meets(q.outline, p)) hit(p.name, q.name);
     }
+  }
   return hits;
 }
 
@@ -330,9 +351,15 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
  * small clearance guides, so a deliberate clap or a hand on a cheek
  * can show up too. Compare other named parts with overlaps directly. */
 export function checkHands(parts: readonly BodyPart[], layered = false, clearForearms: boolean | 'N' | 'F' = false) {
-  const a = parts.filter((p) => /^(paw|finger|tip)N$/.test(p.name));
-  const b = parts.filter((p) => /^(paw|finger|tip)F$/.test(p.name));
-  const face = parts.filter((p) => p.name === 'head' || p.name === 'muzzle' || p.name === 'hat' || p.name === 'cap');
+  const a: BodyPart[] = [],
+    b: BodyPart[] = [],
+    face: BodyPart[] = [];
+  for (const p of parts) {
+    const id = p.name;
+    if (id === 'pawN' || id === 'fingerN' || id === 'tipN') a.push(p);
+    else if (id === 'pawF' || id === 'fingerF' || id === 'tipF') b.push(p);
+    else if (id === 'head' || id === 'muzzle' || id === 'hat' || id === 'cap') face.push(p);
+  }
   const hits = [...(layered ? [] : overlaps(a, b)), ...overlaps(a, face), ...overlaps(b, face)];
   // An elbow behind a cheek can be deliberate. Check only the
   // sleeves requested, independently of the order of the paws.

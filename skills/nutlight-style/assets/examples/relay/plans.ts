@@ -192,7 +192,7 @@ export default class Plans extends Scene {
       });
       const edgeUp = held.prop.edge(top.point, top.normal);
       if (this.planner.faceGap(...C, held.pose, edgeUp, held.opts) < 4) throw Error('tablet too high');
-    });
+    }, { stage: this.st });
   }
   // Tails and ears trail behind the acting. Rehearsal and render both draw this.
   acts = N.perform((t: number) => this.action(t));

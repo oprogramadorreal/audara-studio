@@ -109,12 +109,13 @@ const TICKS = 48000;
  * The last second and a half of the track `at`, newest first and without the present, for springPull():
  * `lookBack(at)(t)`. A look is five frames of sixty before the next, so all but the newest were already made for an
  * earlier frame. It keeps them: `at` has to be a function of its time and nothing else. With `same`, one it kept is
- * asked for again every few frames, and the console says when the answer has changed.
+ * asked for again every few frames, and the console says when the answer has changed. Whoever works out the present
+ * anyway may `keep` it: five frames on, that is the newest look, and nothing is asked for twice.
  */
-export function lookBack<T>(at: (time: number) => T, same?: (a: T, b: T) => boolean): (t: number) => T[] {
+export function lookBack<T>(at: (time: number) => T, same?: (a: T, b: T) => boolean) {
   const seen = new Map<number, T>(), step = LOOK * TICKS;
   let asked = 0;
-  return (t) => {
+  const looks = (t: number) => {
     const now = Math.round(t * TICKS), past: T[] = [];
     if (same && ++asked % 7 === 0) {
       const tick = now - (2 + asked % (LOOKS - 2)) * step, kept = seen.get(tick);
@@ -132,6 +133,12 @@ export function lookBack<T>(at: (time: number) => T, same?: (a: T, b: T) => bool
     if (seen.size > 4096) for (const tick of seen.keys()) if (tick > now || tick < now - LOOKS * step) seen.delete(tick);
     return past;
   };
+  looks.keep = (t: number, now: T) => {
+    // (a time between two ticks is not the one a look would ask for)
+    const tick = Math.round(t * TICKS);
+    if (Math.abs(t * TICKS - tick) < 1e-6) seen.set(tick, now);
+  };
+  return looks;
 }
 /**
  * Where something loose has got to behind the thing that moves it: a damped spring pulled along by the smooth track
