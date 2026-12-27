@@ -1,6 +1,6 @@
 // Paint shared by the halls, instruments and outdoor structures.
 // All geometry lives in the caller's coordinate system, including the light.
-import { css, ebb, litBy, mixs } from './color';
+import { css, ebb, litBy, mixs, vivid } from './color';
 import { ell, lgrad, rgrad } from './props';
 import { rr } from './art';
 import type { Rig } from './light';
@@ -96,18 +96,16 @@ export function strip(c: C2, x: number, y: number, w: number, h: number, color: 
   c.restore();
 }
 
-/** Brush and reflections around a turned piece. The near-white strips sit
- * beside dark reflections, so even a small lit collar has a metallic edge. */
+/** Across a turned piece of metal from `left` to `right`: steel, or old gold with `brass`. One broad light on the side the
+ * light comes from with a hard edge to it, the horizon's dark line past the middle, and what the ground throws back on
+ * the far side. A small collar takes the same reflections as a tank. */
 export function metal(c: C2, R: Rig, left: number, right: number, brass = false) {
-  const k = R.c, d = brass ? mixs(k.rackGroove,k.woodDark,.32) : k.structDeep;
-  const body = brass ? mixs(k.metal,k.windowWarm,.24) : k.metal;
-  const edge = brass ? k.windowWarm : k.metalLit, light = mixs(edge,k.paper,.64);
-  const lamp = mixs(k.windowWarm,k.paper,.32);
-  return lgrad(c,left,0,right,0,[
-    [0,light],[.012,edge],[.018,body],[.056,d],[.088,body],[.095,edge],[.123,edge],[.124,body],
-    [.25,d],[.259,body],[.278,light],[.289,edge],[.294,body],[.38,d],[.53,body],[.535,d],
-    [.646,body],[.716,edge],[.718,lamp],[.741,light],[.753,body],[.83,body],[.843,d],
-    [.966,body],[.975,edge],[.986,lamp],[1,d],
+  const k = R.c, body = brass ? vivid(mixs(k.windowWarm, k.wood, 0.42), 1.16) : k.metal, edge = brass ? mixs(k.windowWarm, k.lampLight, 0.25) : k.metalLit;
+  const dark = brass ? vivid(mixs(k.woodDark, k.structDeep, 0.3), 1.1) : mixs(k.metal, k.structDeep, 0.76), dim = mixs(body, dark, 0.52), light = mixs(edge, k.paper, 0.66), back = mixs(body, brass ? k.brick : mixs(k.metalLit, k.windowWarm, 0.45), 0.5);
+  const flip = R.L[0] > 0.1, [a, b] = flip ? [right, left] : [left, right];
+  return lgrad(c, a, 0, b, 0, [
+    [0, dim], [0.05, body], [0.13, edge], [0.17, light], [0.27, light], [0.285, edge], [0.36, body],
+    [0.52, mixs(body, dark, 0.28)], [0.6, dark], [0.64, dim], [0.78, body], [0.86, back], [0.92, back], [0.95, dim], [1, dark],
   ]);
 }
 

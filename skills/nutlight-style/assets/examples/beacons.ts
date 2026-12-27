@@ -4,64 +4,13 @@ import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
 import * as N from '../../../src/nutlight';
 
-// A setting can use any of the kit's rigs. The torch, parapet and
-// towers are new art, built with the same materials as the landscape.
+// A setting can use any of the kit's rigs. The square, its columns, the
+// bowl and the towers are the kit's stone. Only the torch, the wood and
+// the banners are drawn here.
 const R = N.rig('golden'),
   k = R.c,
   s = 2.23 / 520;
-const top = N.mixs(k.wallLit, k.paper, 0.3),
-  mask = N.mixs(k.brick, k.wallShade, 0.38);
-
-function column(c: N.C2) {
-  c.fillStyle = N.lgrad(c, -76, 0, 76, 0, [
-    [0, k.towerSide],
-    [0.28, k.metal],
-    [0.46, k.brick],
-    [0.69, k.deckLit],
-    [1, k.windowWarm],
-  ]);
-  c.fillRect(-72, -1130, 144, 1080);
-  for (let i = -3; i <= 3; i++) {
-    const x = i * 19,
-      u = (i + 3) / 7;
-    N.relief(c, R, N.rr(x - 7, -1072, 14, 917, 7), [x - 7, -1072, 14, 917], N.mixs(k.towerSide, k.metalLit, u), {
-      inset: true,
-      edge: 2.8,
-      shade: 0.29,
-    });
-  }
-  for (const [w, y, h] of [
-    [178, -137, 28],
-    [156, -110, 42],
-    [192, -75, 34],
-    [219, -47, 47],
-    [184, -1118, 68],
-  ] as const) {
-    N.band(
-      c,
-      0,
-      y,
-      w / 2,
-      12,
-      h,
-      N.lgrad(c, -w / 2, 0, w / 2, 0, [
-        [0, k.tower],
-        [0.27, k.deck],
-        [0.7, k.deckLit],
-        [1, k.lampLight],
-      ]),
-      top,
-      k.metalLit,
-      false,
-      y === -110 ? 89 : y === -75 ? 78 : y === -47 ? 96 : 72
-    );
-    N.band(c, 0, y + h * 0.29, w / 2 + 1, 11, 7, N.metal(c, R, -w / 2, w / 2, true), mask, k.windowWarm, false, w / 2);
-  }
-  for (let i = 0; i < 8; i++) {
-    c.fillStyle = k.metalLit;
-    c.fill(N.ell(-64 + i * 18, -104 + Math.sin(i * 0.46) * 9, 3.1, 3.6));
-  }
-}
+const mask = N.mixs(k.brick, k.wallShade, 0.38);
 
 function lantern(c: N.C2) {
   N.relief(c, R, N.rr(-10, -131, 20, 205, 8), [-10, -131, 20, 205], k.wood, { gloss: 0.4, edge: 4 });
@@ -111,120 +60,20 @@ function kindling(c: N.C2) {
   c.fill(N.ell(...wick, 8, 7));
 }
 
-function pedestal(c: N.C2) {
-  for (let j = 0; j < 5; j++) {
-    const y = -48 * (j + 1),
-      r = 82 - (j % 4) * 8;
-    N.band(
-      c,
-      0,
-      y,
-      r,
-      12,
-      54,
-      N.lgrad(c, -r, 0, r, 0, [
-        [0, k.tower],
-        [0.25, k.metal],
-        [0.4, k.brick],
-        [0.86, k.deckLit],
-        [1, k.windowWarm],
-      ]),
-      k.path,
-      top
-    );
-    N.band(c, 0, y + 4, r + 2, 12, 8, N.metal(c, R, -r, r, true), k.woodDark, k.sun, false, r);
-    for (let i = -2; i <= 2; i++) {
-      c.save();
-      c.translate(24 * i, y + 37 - i * i * 0.9);
-      c.rotate(0.785);
-      N.relief(c, R, N.rr(-7, -7, 14, 14, 2), [-7, -7, 14, 14], k.windowWarm, { edge: 3, gloss: 0.71 });
-      c.restore();
-    }
-  }
-  N.relief(c, R, new Path2D('M-148 -316 Q-108 -202 0 -204 Q109 -204 148 -316Z'), [-148, -316, 296, 115], k.tower, {
-    edge: 14,
-    gloss: 0.73,
-  });
-  for (let i = -4; i <= 4; i++) {
-    c.save();
-    c.translate(i * 26, -229 - 2 * i * i);
-    c.rotate(-i * 0.21);
-    N.paintLeaf(c, 0, 0, 51, 18, 0, k.wallLit, { lit: k.lampLight, rib: k.woodDark });
-    c.restore();
-  }
-  N.band(c, 0, -320, 155, 19, 27, N.metal(c, R, -155, 155, true), k.rackGroove, k.windowWarm);
-}
-
 function beacon(c: N.C2, i: number) {
   const rnd = N.mulberry32(299 + i);
-  const r = 94 + i * 8,
-    h = 392;
-  const side = N.lgrad(c, -r, 0, r, 0, [
-    [0, k.leafMid],
-    [0.24, k.tower],
-    [0.57, k.deck],
-    [0.85, k.leafMoon],
-    [1, k.metalLit],
-  ]);
-  const drum = new Path2D();
-  drum.moveTo(-r, 0);
-  drum.lineTo(-r + 24, -h);
-  drum.lineTo(r - 24, -h);
-  drum.lineTo(r, 0);
-  drum.closePath();
-  c.save();
-  c.fillStyle = side;
-  c.fill(drum);
-  c.clip(drum);
-  for (let row = 0; row < 14; row++)
-    for (let j = -3; j <= 3; j++) {
-      const x = (j + (row % 2) * 0.5) * 40,
-        y = -28 * (row + 1) - 4 * j * j;
-      c.fillStyle = N.css(rnd() < 0.52 ? k.rackGroove : k.metalLit, rnd() * 0.162);
-      c.fill(N.rr(x - 19, y + 1, 38, 26, 2));
-      c.fillStyle = N.css(k.leafNear, 0.13);
-      c.fillRect(x - 20, y, 40, 2);
-    }
-  c.restore();
-  const courses = i === 0 ? [40, 160, 283] : i === 1 ? [49, 256] : [39, 142, 253, 348];
-  for (const a of courses) {
-    const w = r - (24 * a) / h;
-    N.band(c, 0, -a, w + 6, 7, 17, side, k.towerSide, k.kerbTop, false, w);
-    for (const j of [-1, 0, 1]) {
-      const x = j * w * 0.52,
-        y = -a - 51 + j * j * 3;
-      N.relief(c, R, N.rr(x - 10, y, 21, 49, 10), [x - 10, y, 21, 49], k.rackGroove, { inset: true, edge: 4 });
-      if (rnd() < 0.44) N.strip(c, x - 4, y + 8, 7, 37, k.windowWarm, k.sun, 0.72);
-    }
-  }
-  if (i !== 1)
-    for (let j = -2; j <= 2; j++) {
-      c.fillStyle = N.mixs(k.tower, k.metalLit, (j + 2) * 0.2);
-      c.fill(N.rr(j * 39 - 11, -423, 23, 47, 4));
-    }
-  for (const [rad, y] of [
-    [r + 14, -386],
-    [r - 1, -406],
-    [r - 4, -482],
-  ] as const) {
-    N.band(c, 0, y, rad, 10, 22, N.metal(c, R, -rad, rad, true), k.tower, k.windowWarm);
-  }
-  for (let j = -2; j <= 2; j++) {
-    c.fillStyle = N.mixs(k.tower, k.metalLit, (j + 2) * 0.21);
-    c.fillRect(j * 32 - 8, -468, 16, 66);
-    c.fillStyle = N.css(k.lampLight, 0.8);
-    c.fillRect(j * 32 + 5, -468, 3, 66);
-  }
-  N.band(c, 0, -506, r - 28, 9, 27, side, k.towerSide, k.metalLit);
-  N.band(c, 0, -531, r - 10, 13, 22, N.metal(c, R, -r, r, true), k.towerSide, k.metalLit);
+  // They stand against the sun.
+  N.paintStoneTower(c, R, 96 + i * 7, 531, { color: N.mixs(k.brick, k.tower, 0.46), tiers: i === 1 ? 2 : 3, seed: 5 + i, ivy: i !== 1, far: i === 1 ? 0.2 : 0.06, lit: 0.62 });
   if (i !== 0) {
     c.save();
-    c.translate(-4, -370);
-    c.rotate(0.19 * i);
-    const flag = new Path2D('M0 0H42V121L21 105L0 121Z');
-    N.relief(c, R, flag, [0, 0, 42, 121], i === 2 ? k.skyMid : k.wood, { edge: 4 });
+    c.translate(-21 + 5 * i, -372);
+    c.rotate(0.03 * i);
+    const flag = new Path2D('M0 0H42C39 41 46 79 42 124L21 107L0 124C4 80 -3 42 0 0Z');
+    const cloth = i === 2 ? k.skyMid : k.brick;
+    N.relief(c, R, flag, [0, 0, 42, 124], cloth, { edge: 3, lit: N.mixs(cloth, k.windowWarm, 0.5) });
     c.fillStyle = k.lampLight;
     c.fill(N.ell(21, 51, 11, 12));
+    c.fillRect(-5, -4, 52, 6);
     c.restore();
   }
   for (let j = -3; j <= 3; j++) {
@@ -286,42 +135,20 @@ export default class Signal extends Scene {
       1820,
       1200,
       (c) => {
-        N.paving(c, R, [0, 0, 1820, 1200], N.mixs(k.metal, k.kerbTop, 0.32), {
-          cols: 12,
-          rows: 13,
-          seed: 16,
-          variation: 0.32,
-          gloss: 0.22,
-        });
-        N.pool(c, 1151, 0, 941, 1038, k.sun, 0.62);
-        c.strokeStyle = N.css(k.rackGroove, 0.72);
-        c.lineWidth = 36;
-        c.stroke(N.ell(910, 600, 287, 287));
-        for (const r of [208, 256, 271, 302, 321]) {
-          c.strokeStyle = k.kerbTop;
-          c.lineWidth = 4;
-          c.stroke(N.ell(910, 600, r, r));
-        }
-        for (let i = 0; i < 96; i++) {
-          c.save();
-          c.translate(910, 600);
-          c.rotate((i * N.TAU) / 96);
-          c.translate(0, -287);
-          c.rotate(0.785);
-          c.fillStyle = i % 2 ? k.metal : k.windowWarm;
-          c.fillRect(-7, -7, 14, 14);
-          c.restore();
-        }
+        N.paintFlags(c, R, [0, 0, 1820, 1200], { size: 88, seed: 16, sun: [0.42, -0.9] });
+        N.pool(c, 1151, 0, 941, 1038, k.sun, 0.34);
+        c.translate(910, 600);
+        N.paintInlay(c, R, 332);
       },
       { res: 0.81 }
     );
     const paving = st.place(floor, 18.2, [0, 0, 0], { facing: 'ground', soft: true });
-    st.shadows([0, 0, -1], 10, { direction: [4, 4, -2.7], opacity: 0.38 });
-    const col = N.bakeAt(240, 1160, 120, 1146, column);
+    st.shadows([0, 0, -1], 10, { direction: [4, 4, -2.7], opacity: 0.5 });
+    const cols = [0, 0.62].map((ivy) => N.bakeAt(240, 1160, 120, 1146, (c) => N.paintColumn(c, R, 1140, { r: 70, eye: 380, ivy })));
     for (const side of [-1, 1])
       for (const z of [-5.3, -2.66, 0.18, 2.84]) {
         const x = side < 0 ? -4.21 : 5.94;
-        const post = st.place(col, 1.18, [x, 0, z]);
+        const post = st.place(cols[z === -2.66 || z === 2.84 ? 1 : 0]!, 1.18, [x, 0, z]);
         post.scale.y *= 1.28;
         st.footprint(post, 1.43);
         if (new N.Solid([x - 0.48, 0, z - 0.48], [x + 0.48, 8, z + 0.48]).blocks(this.road, 0.68))
@@ -359,49 +186,14 @@ export default class Signal extends Scene {
       st.place(small, 2.01, [2.47 * side, -0.28, 3.12], { castShadow: false });
     }
     const altar = N.bakeAt(362, 519, 181, 502, (c) => {
+      N.paintBrazier(c, R, 338, 155);
       c.translate(0, -18);
-      pedestal(c);
       kindling(c);
     });
     const stone = st.place(altar, 362 * s * 0.78, [0, 0, 0], { facing: 'fixed', castShadow: true, soft: true, order: -2 });
     this.ember = st.socket(stone, [wick[0], wick[1] - 18]);
     st.footprint(stone, 1.24, 0.817);
-    const rail = N.bakeTiles(
-      583,
-      122,
-      7,
-      (c) => {
-        c.translate(291.5, 113);
-        c.fillStyle = N.lgrad(c, 0, -99, 0, 3, [
-          [0, k.path],
-          [0.35, k.metal],
-          [1, k.deck],
-        ]);
-        c.fillRect(-292, -84, 584, 84);
-        for (let i = -2; i <= 2; i++) {
-          const x = i * 106;
-          N.relief(c, R, N.rr(x - 46, -72, 92, 52, 5), [x - 46, -72, 92, 52], k.kerb, { inset: true, edge: 6 });
-          for (let j = -2; j <= 2; j++) {
-            c.save();
-            c.translate(x + 15 * j, -47);
-            c.rotate(Math.PI / 4);
-            c.fillStyle = Math.abs(j) === 2 ? k.brick : k.metalLit;
-            c.fillRect(-4, -4, 8, 8);
-            c.restore();
-          }
-        }
-        c.fillStyle = k.towerSide;
-        c.fillRect(-292, -93, 584, 13);
-        c.fillStyle = k.kerbTop;
-        c.fillRect(-292, -93, 584, 6);
-        c.fillStyle = k.deck;
-        c.fillRect(-292, -13, 584, 11);
-        c.fillStyle = k.wallLit;
-        c.fillRect(-292, -14, 584, 3);
-        N.band(c, -257, -100, 26, 5, 96, N.metal(c, R, -27, 26, true), top, k.warmLight);
-      },
-      { res: 0.8, anchor: [0.5, 113 / 122] }
-    );
+    const rail = N.bakeTiles(583, 166, 7, (c) => { c.translate(291.5, 162); N.paintBalustrade(c, R, 583, 113); }, { res: 0.8, anchor: [0.5, 162 / 166] });
     st.place(rail, 7 * 3.4, [0, 0, -5.95], { facing: 'fixed', order: -6 });
     const towers = [0, 1, 2].map((which) => N.bakeAt(481, 635, 240, 609, (c) => beacon(c, which), { res: 0.7 }));
     const islands = [75, 91, 22].map((seed) =>
