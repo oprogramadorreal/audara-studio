@@ -6,8 +6,8 @@ import type { C2 } from './finish';
 const matrix = (c: C2): DOMMatrix => CanvasRenderingContext2D.prototype.getTransform.call(c);
 /** Texels for one unit of a painting, where its origin is now. */
 export const densityOf = (c: C2) => { const m = matrix(c); return Math.hypot(m.a, m.b) || 1; };
-/** Stamp number `i` with its origin at (x, y). */
-export interface Mark { i: number; x: number; y: number }
+/** Stamp number `i` with its origin at (x, y). `atop` keeps it to what is painted there already: a shadow. */
+export interface Mark { i: number; x: number; y: number; atop?: boolean }
 interface Cell { ox: number; oy: number; paint: (g: C2) => void; x: number; y: number; pw: number; ph: number; on?: HTMLCanvasElement }
 
 /** A set of stamps for paintings of one density. `add` pictures and `put` them, in any order: those added since the last
@@ -51,12 +51,13 @@ export class Stamps {
     if (near(m.a, s) && near(m.d, s) && near(m.b, 0) && near(m.c, 0)) {
       CanvasRenderingContext2D.prototype.setTransform.call(c, new DOMMatrix());
       c.imageSmoothingEnabled = false;
-      for (const { i, x, y } of marks) {
+      for (const { i, x, y, atop } of marks) {
         const q = this.cells[i]!;
+        c.globalCompositeOperation = atop ? 'source-atop' : 'source-over';
         c.drawImage(q.on!, q.x, q.y, q.pw, q.ph, Math.round(m.e + (x - q.ox) * s) - 1, Math.round(m.f + (y - q.oy) * s) - 1, q.pw, q.ph);
       }
       // Turned, sheared or at another size, a copy is resampled.
-    } else for (const { i, x, y } of marks) { const q = this.cells[i]!; c.drawImage(q.on!, q.x, q.y, q.pw, q.ph, x - q.ox - 1 / s, y - q.oy - 1 / s, q.pw / s, q.ph / s); }
+    } else for (const { i, x, y, atop } of marks) { const q = this.cells[i]!; c.globalCompositeOperation = atop ? 'source-atop' : 'source-over'; c.drawImage(q.on!, q.x, q.y, q.pw, q.ph, x - q.ox - 1 / s, y - q.oy - 1 / s, q.pw / s, q.ph / s); }
     c.restore();
   }
   done() { for (const q of this.cells) if (q.on) { q.on.width = q.on.height = 1; q.on = undefined; } this.cells.length = this.printed = 0; }

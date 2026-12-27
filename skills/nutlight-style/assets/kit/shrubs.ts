@@ -3,10 +3,11 @@
 // next head hanging over it, dark gaps between. Near the camera: few leaves, broad ones that rise and arch over, each
 // in two flat tones that meet along its midrib, and slender sprigs of oval leaves standing out of them.
 import type { Pt } from './art';
-import { css, mixs } from './color';
+import { css, mixs, vivid } from './color';
 import type { C2 } from './finish';
 import { beyond, onto, sheetOver } from './nature';
 import { lgrad } from './props';
+import { densityOf, Stamps, type Mark } from './stamps';
 import { clamp, lerp, mulberry32, smootherstep, smoothstep, TAU } from '../engine/util';
 
 type Rnd = () => number;
@@ -131,22 +132,54 @@ function leaves(rnd: Rnd, x: number, y: number, rx: number, ry: number, leaf: nu
 }
 /** How big the leaves of a head are, and how far it reaches past its radius. */
 const leafOf = (r: number) => clamp(r * 0.17, 4, 13), past = (r: number) => 2.3 * leafOf(r) + 3;
-/** One head of a shrub about (x, y): the lit leaves of its crown, and over them the leaves in shade below. `k` 0..1 is
- * how much light reaches it. */
-function head(c: C2, rnd: Rnd, x: number, y: number, r: number, L: Pt, T: Greens, k: number, floor: number) {
-  const ry = r * (0.62 + 0.24 * rnd()), leaf = leafOf(r) * (0.85 + 0.3 * rnd()), S = leaves(rnd, x, y, r, ry, leaf);
-  // Where the light falls has draws of its own, so turning it leaves every leaf in place.
-  const own = mulberry32(Math.floor(rnd() * 2 ** 31)), f = k * (own() < 0.26 ? 0.22 : 1);
-  c.save(); c.globalCompositeOperation = 'source-atop'; c.translate(-L[0] * r * 0.1, -L[1] * r * 0.12); c.fillStyle = css(T.gap, 0.62); c.fill(S); c.restore();
-  c.fillStyle = lgrad(c, x + L[0] * r, y + L[1] * ry, x, y, [[0, mixs(T.body, T.lit, f)], [1, mixs(T.body, T.lit, 0.74 * f)]]); c.fill(S);
+/** The outline of head number `seed`, and its size: the same whatever light falls on it. */
+function headOf(seed: number, r: number) {
+  const rnd = mulberry32(seed), ry = r * (0.62 + 0.24 * rnd()), leaf = leafOf(r) * (0.85 + 0.3 * rnd());
+  return { ry, leaf, S: leaves(rnd, 0, 0, r, ry, leaf) };
+}
+/** One head of a shrub about the origin: the lit leaves of its crown, and over them the leaves in shade below. `f` 0..1
+ * is how much light reaches it. */
+function paintHead(c: C2, seed: number, r: number, L: Pt, T: Greens, f: number) {
+  const { ry, leaf, S } = headOf(seed, r), own = mulberry32(seed + 977), x = 0, y = 0, cool = mixs(T.shade, T.body, 0.3 + 0.7 * Math.min(1, f * 2.4));
+  c.fillStyle = lgrad(c, L[0] * r, L[1] * ry, 0, 0, [[0, vivid(mixs(cool, T.lit, f), 1.24)], [1, vivid(mixs(cool, T.lit, 0.62 * f), 1.16)]]); c.fill(S);
   c.save(); onto(c, S);
-  const deep = 0.34 + 0.3 * own() + 0.2 * f, slide = 0.5 * r * (own() - 0.5);
-  const under = (q: number) => leaves(own, x - L[0] * r * q - L[1] * slide, y - L[1] * ry * q + L[0] * slide, r * 1.06, ry * 1.04, leaf * 1.15);
-  c.fillStyle = mixs(T.body, T.lit, 0.24 * f); c.fill(under(deep));
-  c.fillStyle = lgrad(c, 0, y - ry * 0.4, 0, Math.max(y + ry, floor), [[0, T.shade], [0.3, T.shade], [1, T.gap]]); c.fill(under(deep + 0.22));
+  const deep = 0.2 + 0.26 * own() + 0.16 * f, slide = 0.5 * r * (own() - 0.5);
+  const under = (q: number) => leaves(own, -L[0] * r * q - L[1] * slide, -L[1] * ry * q + L[0] * slide, r * 1.06, ry * 1.04, leaf * 1.15);
+  c.fillStyle = mixs(cool, T.lit, 0.2 * f); c.fill(under(deep));
+  c.fillStyle = lgrad(c, 0, -ry * 0.2, 0, ry * 1.2, [[0, T.shade], [1, mixs(T.shade, T.gap, 0.6)]]); c.fill(under(deep + 0.22));
+  // Single leaves stand out of the mass: bright ones along the crown, and a few that still catch something in the shade.
+  const bright = new Path2D(), faint = new Path2D(), sun = Math.atan2(L[1], L[0]), many = Math.round(clamp(r / leaf, 3, 9) * (0.3 + 1.5 * f));
+  for (let i = 0; i < many; i++) {
+    const low = i % 3 === 2, a = sun + (low ? 3.6 : 2.5) * (own() - 0.5), d = low ? 0.5 * own() : 0.42 + 0.5 * own(), q = leaf * (0.42 + 0.34 * own()), turn = own() * TAU, u = x + Math.cos(a) * r * d, v = y + Math.sin(a) * ry * d + (low ? ry * 0.24 : 0), p = low ? faint : bright;
+    p.moveTo(u + Math.cos(turn) * q * 1.5, v + Math.sin(turn) * q * 1.5); p.ellipse(u, v, q * 1.5, q * 0.78, turn, 0, TAU);
+  }
+  c.fillStyle = vivid(mixs(cool, T.lit, Math.min(1, 0.06 + f)), 1.28); c.fill(bright);
+  c.fillStyle = mixs(T.shade, T.lit, 0.06 + 0.2 * f); c.fill(faint);
   // Low in the head the leaves open on the dark.
   for (let i = 0; i < 2; i++) { c.fillStyle = css(T.gap, 0.3 + 0.35 * own()); c.fill(leaves(own, x + r * 1.3 * (own() - 0.5), y + ry * (0.3 + 0.5 * own()), r * (0.16 + 0.2 * own()), r * (0.1 + 0.1 * own()), leaf * 0.7)); }
   c.restore();
+}
+/** The heads of one bank: a few dozen painted, by size, drawing and light, and set down wherever they grow. */
+class Heads {
+  private readonly stamps: Stamps;
+  private readonly made = new Map<string, number>();
+  private readonly marks: Mark[] = [];
+  constructor(density: number, private readonly L: Pt, private readonly T: Greens) { this.stamps = new Stamps(density); }
+  private stamp(key: string, r: number, paint: (g: C2) => void) {
+    let i = this.made.get(key);
+    if (i === undefined) { const out = r + past(r); this.made.set(key, i = this.stamps.add(out * 2, r * 1.72 + past(r) * 2, out, r * 0.86 + past(r), paint)); }
+    return i;
+  }
+  /** One at (x, y), `r` to a side. `pick` 0..1 says which one stands there, `k` how much light gets to it. */
+  grow(x: number, y: number, r: number, pick: number, k: number) {
+    const { L, T } = this, step = r > 30 ? 1.26 : 1.42, size = step ** Math.floor(Math.log(r) / Math.log(step) + 1e-6), of = Math.floor(pick * 6), seed = 61 + (of % 2) * 17 + Math.round(size);
+    // One head in three is full in the light, one in three catches some, the rest stand in the shade of the others.
+    const f = (Math.round(2.6 * Math.sqrt(k * [0.08, 0.42, 1][of >> 1]!)) / 2.6) ** 2, id = `${size.toFixed(1)} ${seed}`;
+    // Its shadow falls on the heads behind it, and never past them.
+    this.marks.push({ i: this.stamp(id, size, (g) => { g.fillStyle = css(T.gap, 0.62); g.fill(headOf(seed, size).S); }), x: x - L[0] * size * 0.1, y: y - L[1] * size * 0.12, atop: true },
+      { i: this.stamp(`${id} ${f.toFixed(2)}`, size, (g) => paintHead(g, seed, size, L, T, Math.min(1, f))), x, y });
+  }
+  set(c: C2) { this.stamps.put(c, this.marks); this.stamps.done(); }
 }
 
 export interface BushOpts {
@@ -206,10 +239,16 @@ export function paintBushes(c0: C2, w: number, h: number, top: number, o: BushOp
     }
     c.fillStyle = lgrad(c, 0, top, 0, h, [[0, mixs(gap, T.shade, 0.4)], [1, gap]]); c.fill(mass);
     const box: Box = [3, 3, w - 3, h + r1];
+    const heads = near ? undefined : new Heads(densityOf(c), L, T);
     for (const { x, y, r } of all) {
-      const reach = k * (1 - 0.8 * smootherstep(0.1, 0.8, clamp((y - 0.4 * r - top) / Math.max(1, span))));
-      if (near) plant(c, rnd, x, y + r * 0.62, r, box, L, T, reach, rnd() < (o.blades ?? 0));
-      else head(c, rnd, x, y, r, L, T, reach, h);
+      const reach = k * (1 - (near ? 0.8 : 0.94) * smootherstep(0.1, near ? 0.8 : 0.62, clamp((y - 0.4 * r - top) / Math.max(1, span))));
+      if (heads) heads.grow(x, y, r, rnd(), reach);
+      else plant(c, rnd, x, y + r * 0.62, r, box, L, T, reach, rnd() < (o.blades ?? 0));
     }
+    if (!heads) return;
+    heads.set(c);
+    // The ground's dark climbs into the lowest of them.
+    c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = lgrad(c, 0, top + span * 0.3, 0, h, [[0, css(gap, 0)], [1, css(gap, 0.72)]]); c.fillRect(0, 0, w, h);
   });
 }

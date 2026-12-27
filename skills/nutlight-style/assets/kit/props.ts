@@ -1668,11 +1668,14 @@ function dataRoad(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts, k: numb
   // gathered at both ends, as if it left through a port
   const across = (s: number) => wide(s) * W * (0.24 + 0.76 * smootherstep(0, 4.5 * W, Math.min(s, len - s)));
   const at = (s: number, off: number) => { const q = path.at(s), m = off * across(s); return { x: q.x - Math.sin(q.angle) * m, y: q.y + Math.cos(q.angle) * m, angle: q.angle }; };
-  const ink = { warm: mixs(R.c.packet, R.c.code4, 0.45), deep: mixs(R.c.packet, R.c.led, 0.6), cool: R.c.conduitGlow };
-  const power = { warm: 1.9, deep: 1.3, cool: 1.6 }, on = k * (0.7 + 0.3 * gl), step = Math.max(5, 0.5 * w);
-  if (gl > 0.02) for (let s = s0 + W * 0.3; s < s1; s += W * 0.6 * Math.max(0.3, wide(s))) {
-    const q = path.at(s), r = wide(s) * W * 1.35;
-    st.glow(q.x, q.y, r, mixs(R.c.packet, R.c.conduitGlow, 0.42), { ...lit, gain: 0.06 * k * gl, k: 2.2 });
+  const ember = mixs(R.c.packet, R.c.code3, 0.5), ink = { warm: R.c.packet, deep: mixs(R.c.packet, ember, 0.6), cool: R.c.conduitGlow }, core = mixs(R.c.packet, R.c.lampLight, 0.6);
+  const power = { warm: 1.16, deep: 1.05, cool: 1.3 }, on = k * (0.7 + 0.3 * gl), step = Math.max(5, 0.5 * w);
+  // Its light on the air and on what it lies on: blue all round, and close in the warmth of the streams.
+  if (gl > 0.02) for (let s = s0 + W * 0.3; s < s1; s += W * 0.7 * Math.max(0.3, wide(s))) {
+    const q = path.at(s), r = wide(s) * W;
+    // (at a port the blue holds back: the light there is the room's)
+    st.glow(q.x, q.y + r * 0.3, r * 2.3, R.c.conduitGlow, { ...lit, gain: 0.08 * k * gl * smootherstep(0.5 * W, 9 * W, Math.min(s, len - s)), k: 2 });
+    st.glow(q.x, q.y, r * 1.3, ember, { ...lit, gain: 0.16 * k * gl, k: 2.2 });
   }
   STREAMS.forEach(([off, thick, tone, quick, long, share], i) => {
     const run = long * W * 0.5, v = pace * quick, start = t * v + run * hash(seed, i, 41);
@@ -1683,11 +1686,17 @@ function dataRoad(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts, k: numb
     };
     if (share === 1) {
       const m = Math.max(1, Math.ceil((s1 - s0) / step));
-      st.line(Array.from({ length: m + 1 }, (_, j) => {
+      const body = Array.from({ length: m + 1 }, (_, j) => {
         const s = lerp(s0, s1, j / m), swell = 0.5 + 0.5 * Math.cos((TAU * (s - start)) / run);
-        return { ...at(s, off), a: 0.52 + 0.48 * swell, w: wide(s) * (0.6 + 0.4 * swell) };
-      }), thick * W, ink[tone], { ...lit, gain: power[tone] * on, add: 0.35, feather: thick * W * 0.22 });
+        return { ...at(s, off), a: 0.62 + 0.38 * swell, w: wide(s) * (0.6 + 0.4 * swell) };
+      });
+      // Gold, with a pale thread of heat down the middle of it.
+      st.line(body, thick * W * 1.2, ink[tone], { ...lit, gain: power[tone] * on, add: 0.2, feather: thick * W * 0.3 });
+      st.line(body, thick * W * 0.34, core, { ...lit, gain: 1.24 * on, add: 0.15, feather: thick * W * 0.12 });
       for (let n = Math.ceil((s0 - start) / run); n * run + start < s1; n++) glint(n * run + start);
+      // Small lights ride along it, evenly, as beads on a string.
+      const bead = W * (i ? 1.25 : 0.9), first = Math.ceil((s0 - t * v * 0.5) / bead) * bead + t * v * 0.5;
+      for (let g = first; g < s1; g += bead) { const q = at(g, off); st.disc(q.x, q.y, wide(g) * W * 0.05, R.c.code4, { ...lit, gain: 2 * on, add: 0.5 }); }
       return;
     }
     for (let n = Math.floor((s0 - start) / run) - 1; n * run + start < s1; n++) {
@@ -1699,7 +1708,7 @@ function dataRoad(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts, k: numb
         const s = lerp(u, e, j / m), f = clamp(Math.min(s - a, b - s) / tip);
         pts.push({ ...at(s, off), a: 0.25 + 0.75 * f, w: wide(s) * (0.4 + 0.6 * f) });
       }
-      st.line(pts, thick * W, ink[tone], { ...lit, gain: power[tone] * on, add: 0.35, feather: thick * W * 0.22 });
+      st.line(pts, thick * W, ink[tone], { ...lit, gain: power[tone] * on, add: 0.2, feather: thick * W * 0.22 });
     }
   });
 }

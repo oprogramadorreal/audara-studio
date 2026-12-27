@@ -66,6 +66,11 @@ function heap(rnd: Rnd, w: number, h: number, heads: readonly (readonly [number,
       add(x, y, n);
       add(x + Math.cos(a) * n * 0.8, y + Math.sin(a) * n * 0.8, q);
     }
+    // Two or three more break its crown.
+    for (let i = 0, m = 2 + Math.floor(2 * rnd()), a0 = -Math.PI / 2 - 0.9 * lead; i < m; i++) {
+      const a = a0 + lead * (0.62 * i + 0.3 * rnd()), q = r0 * (0.26 + 0.2 * rnd()), d = r0 - q * (0.62 + 0.3 * rnd());
+      add(u * w + Math.cos(a) * d, r0 - H + Math.sin(a) * d, q);
+    }
     for (const s of [-1, 1]) {
       const long = s === lead;
       let x = u * w, r = r0, top = H;
@@ -202,7 +207,8 @@ function skyTones(R: Rig, base: string, lit: string) {
   const k = R.c, night = smootherstep(0.7, 0.95, R.night);
   return {
     lit: mixs(lit, mixs(base, lit, 0.62), 0.42 * night),
-    body: mixs(base, k.skyMid, 0.16 + 0.1 * night),
+    // At night its mass has to stand off the sky by itself: with only its rim lit it is a line drawing.
+    body: mixs(mixs(base, k.skyMid, 0.16 + 0.1 * night), lit, 0.32 * night),
     low: mixs(base, mixs(k.skyMid, k.skyLow, 0.4), 0.52),
     far: (col: string) => mixs(col, mixs(k.skyMid, k.skyLow, 0.32), 0.42),
   };
