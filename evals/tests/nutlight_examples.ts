@@ -215,7 +215,7 @@ export async function checkExamples() {
       const { st, card, actor, keys, lights } = scene;
       const label = down ? 'down' : 'up';
       planted.fill(null);
-      for (let i = 0; i <= 6 * rate; i++) {
+      for (let i = 0; i <= 8 * rate; i++) {
         const t = i / rate;
         st.begin(out);
         const { x, y, p } = scene.motion(t);
@@ -247,9 +247,9 @@ export async function checkExamples() {
         for (const key of keys) clear(card, key.solid, label + ' key', t);
         st.end();
       }
-      if (!(counts[label + ' ink'] > 6 * rate && counts[label + ' ink'] < counts[label + ' sole']))
+      if (!(counts[label + ' ink'] > 8 * rate && counts[label + ' ink'] < counts[label + ' sole']))
         throw Error('Missing stair contact or lift on the way ' + label);
-      play(label, scene.act, 6);
+      play(label, scene.act, 8);
       scene.dispose();
     }
     // Follow each of the four blade tips at 1 ms through the 2D to
