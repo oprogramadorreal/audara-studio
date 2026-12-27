@@ -3,7 +3,7 @@
 // warm light hang from the ridge, crowded under the summit, with the slope's own shade left between them.
 import { clamp, lerp, mulberry32 } from '../engine/util';
 import { polyPath, type Pt } from './art';
-import { css, mixs } from './color';
+import { css, mixs, vivid } from './color';
 import type { C2 } from './finish';
 import type { Rig } from './light';
 import { onto, worn } from './nature';
@@ -34,7 +34,7 @@ function flank(rnd: Rnd, high: number, run: number, n: number, rough: number): F
 interface Rock { body: string; lit: string; deep: string; foot: string; rim?: string }
 /** One mountain, its summit at (x, y) and its foot on `ground`. `s`: which side the sun is on. */
 function mountain(c: C2, rnd: Rnd, x: number, y: number, ground: number, s: number, broad: number, T: Rock) {
-  const H = ground - y, away = flank(rnd, H, H * broad * (2.1 + 0.5 * rnd()), 7 + Math.floor(3 * rnd()), 0.5), near = flank(rnd, H, H * broad * (1.5 + 0.3 * rnd()), 8 + Math.floor(3 * rnd()), 1);
+  const H = ground - y, away = flank(rnd, H, H * broad * (2.1 + 0.5 * rnd()), 7 + Math.floor(3 * rnd()), 0.5), near = flank(rnd, H, H * broad * (1.5 + 0.3 * rnd()), 10 + Math.floor(4 * rnd()), 1);
   const at = ([u, v]: Pt, side: number): Pt => [x + side * u, y + v];
   const mass = polyPath([...[...away.pts].reverse().map((p) => at(p, -s)), ...near.pts.slice(1).map((p) => at(p, s)), [x + s * near.pts[near.pts.length - 1]![0], ground + 4], [x - s * away.pts[away.pts.length - 1]![0], ground + 4]]);
   c.fillStyle = lgrad(c, 0, y, 0, ground, [[0, T.body], [0.4, mixs(T.body, T.foot, 0.16)], [0.74, mixs(T.body, T.foot, 0.58)], [1, T.foot]]);
@@ -52,7 +52,7 @@ function mountain(c: C2, rnd: Rnd, x: number, y: number, ground: number, s: numb
   // Tongues of light. Each hangs from one knuckle, crisp along its shaded edge, and runs out down the slope to a point.
   for (let i = 0; i < near.joints.length - 1; i++) {
     const a = near.joints[i]!, b = near.joints[i + 1]!, crown = near.pts.slice(a, b + 1), [ux, uy] = crown[0]!, [vx, vy] = crown[crown.length - 1]!, room = H - uy;
-    if (i > 1 && rnd() < 0.22) continue;
+    if (i > 1 && rnd() < 0.12) continue;
     const long = room * (i ? 0.26 + 0.42 * rnd() : 0.44 + 0.14 * rnd()), lean = 0.5 + 0.3 * rnd(), tip: Pt = [ux + long * lean + (vx - ux) * 0.2, uy + long];
     const edge = (p: Pt, k: number, off: number): Pt => [lerp(p[0], tip[0], k) + off * (vx - ux), lerp(p[1], tip[1], k)];
     const k = 0.94 - 0.34 * clamp(uy / H);
@@ -68,11 +68,25 @@ function mountain(c: C2, rnd: Rnd, x: number, y: number, ground: number, s: numb
       at(tip, s), at(edge([ux, uy], 0.66, 0.02 + 0.1 * rnd()), s), at(edge([ux, uy], 0.5, 0.2), s), at(edge([ux, uy], 0.26, 0.04), s),
     ]));
   }
+  // The crest itself, a thread of the sun.
+  const crest = new Path2D(), thick = Math.max(0.9, H * 0.011);
+  near.pts.forEach((p, i) => { const [x, y] = at([p[0], p[1] - 1], s); if (i) crest.lineTo(x, y); else crest.moveTo(x, y); });
+  [...near.pts].reverse().forEach((p) => crest.lineTo(...at([p[0] - thick * 0.5, p[1] + thick * (1.5 - (0.9 * p[1]) / H)], s)));
+  crest.closePath();
+  c.fillStyle = lgrad(c, x, y, ...at([H * broad * 1.2, H], s), [[0, css(T.rim ?? T.lit, 0.95)], [0.6, css(T.rim ?? T.lit, 0.5)], [1, css(T.lit, 0)]]);
+  c.fill(crest);
   // A few loose ones lower down, where the slope folds.
   for (let i = 0; i < 4; i++) {
     const u = H * broad * (0.34 + 0.2 * i + 0.16 * rnd()), v = H * (0.5 + 0.09 * i + 0.06 * rnd()), l = H * (0.12 + 0.14 * rnd()), m = l * (0.16 + 0.14 * rnd());
     c.fillStyle = lgrad(c, ...at([u, v], s), ...at([u + l * 0.8, v + l], s), [[0, css(T.lit, 0.4)], [1, css(T.lit, 0)]]);
     c.fill(polyPath([at([u, v], s), at([u + m, v + m * 0.5], s), at([u + l * 0.6, v + l * 0.56], s), at([u + l * 0.9, v + l], s), at([u + l * 0.4, v + l * 0.62], s)]));
+  }
+  // Ribs hang from the crest of the shaded slope too, a tone lighter or darker, each crisp along one edge and gone below.
+  for (let i = 0; i < away.joints.length - 1; i++) {
+    const a = away.pts[away.joints[i]!]!, b = away.pts[away.joints[i + 1]!]!, w = b[0] - a[0], l = (H - a[1]) * (0.3 + 0.46 * rnd()), lean = 0.22 + 0.3 * rnd(), dark = i % 2 === 0, k = 0.3 - 0.14 * (a[1] / H);
+    const tip: Pt = [a[0] + l * lean + w * 0.3, a[1] + l];
+    c.fillStyle = lgrad(c, ...at(a, -s), ...at(tip, -s), [[0, css(dark ? T.deep : T.rim ?? T.lit, dark ? k : k * 0.72)], [0.5, css(dark ? T.deep : T.rim ?? T.lit, 0.5 * k)], [1, css(dark ? T.deep : T.lit, 0)]]);
+    c.fill(polyPath([at([a[0], a[1] - 4], -s), at([b[0] - w * 0.1, b[1] - 4], -s), at([lerp(b[0], tip[0], 0.34) - w * 0.2, lerp(b[1], tip[1], 0.34)], -s), at([lerp(b[0], tip[0], 0.7), lerp(b[1], tip[1], 0.7)], -s), at(tip, -s), at([lerp(a[0], tip[0], 0.56) - w * 0.06, lerp(a[1], tip[1], 0.56)], -s), at([lerp(a[0], tip[0], 0.24) + w * 0.05, lerp(a[1], tip[1], 0.24)], -s)]));
   }
   // The shaded slope has a fold or two, hardly there.
   for (let i = 0; i < 3; i++) {
@@ -216,13 +230,14 @@ export function paintRange(c: C2, w: number, h: number, R: Rig, o: RangeOptions 
       x += side * h * (n % 3 === 2 ? 0.52 + 0.2 * rnd() : 0.8 + 0.34 * rnd());
     }
   }
-  // Each stands in front of the next one out.
+  // Each stands in front of the next one out. Lower ones stand before the gaps between them, nearer to us and darker.
   all.sort((a, b) => b.n - a.n);
-  for (const m of all) {
-    const near = clamp(1 - (Math.abs(m.x - at) - gap) / (h * 2.6)), own = mixs(base, k.hillFar, 0.2 * (m.n % 2) + 0.1 * rnd());
-    const body = mixs(own, k.haze, 0.26 * near * near);
+  const low = o.peaks ? [] : all.filter((m) => m.n > 0).map((m) => ({ x: m.x + m.side * h * (0.34 + 0.24 * rnd()), tall: m.tall * (0.42 + 0.16 * rnd()), side: m.side, n: -1 }));
+  for (const m of [...all, ...low]) {
+    const near = clamp(1 - (Math.abs(m.x - at) - gap) / (h * 2.6)), own = m.n < 0 ? mixs(base, k.leafMid, 0.3) : mixs(base, k.hillFar, 0.2 * (m.n % 2) + 0.1 * rnd());
+    const body = vivid(mixs(own, k.haze, 0.26 * near * near), 1.14);
     mountain(c, rnd, m.x, h - m.tall, h, -m.side, 1, {
-      body, lit: mixs(body, lit, 0.86), deep: mixs(body, k.leafMid, 0.34), foot: mixs(mixs(body, k.hillFar, 0.34), k.haze, 0.05 + 0.3 * near),
+      body, lit: mixs(body, lit, 0.86), deep: mixs(body, k.leafMid, 0.34), foot: mixs(mixs(body, k.hillFar, 0.34), k.haze, 0.05 + 0.3 * near), rim: mixs(lit, k.cloudLit, 0.4),
     });
   }
   c.restore();

@@ -5,11 +5,12 @@ import type { Rig } from './light';
 import { bake, bakeTiles, layered, pack, type Art, type Illustration, type Layered, type Pt } from './art';
 import type { Stage } from './stage';
 import type { Squirrel, SqPose, SqDrawOpts } from './squirrel';
-import { css, lin, mixs } from './color';
+import { css, mixs, vivid } from './color';
 import { pool, type C2 } from './finish';
 import { bakeAt, ell, lgrad, rgrad, paintDaisy, paintLeaf, paintMeadow, paintWildflowers } from './props';
+import { densityOf } from './stamps';
 import { breeze, type Wind } from './stir';
-import { paintBoulder, paintCloud, paintCrown, paintIsland, paintLake, paintPines, paintRidge, sunColor } from './nature';
+import { Grove, island, paintBank, paintBoulder, paintCloud, paintCrown, paintLake, paintRidge, sunColor } from './nature';
 import { paintRange } from './peaks';
 
 export interface ValleyOptions {
@@ -60,27 +61,27 @@ type Layer = (c: C2, w: number, h: number, R: Rig, plan: ReturnType<typeof lakeP
 const UNDER = 24;
 const paintValleySky: Layer = (c, w, _h, R, { x, y, r, sy, sun }) => {
   const k = R.c;
-  // Away from the light: the zenith's colour, then the middle sky's, then the warm band over the horizon.
+  // From the zenith's violet through the middle sky to a band of the low sun's colour that lies along the whole horizon,
+  // however far from the sun: it is what the mountains stand out against.
   c.fillStyle = lgrad(c, 0, 0, 0, y, [
-    [0, k.skyTop],
-    [0.17, mixs(k.skyTop, k.skyMid, 0.15)],
-    [0.36, mixs(k.skyTop, k.skyMid, 0.52)],
-    [0.56, mixs(k.skyMid, k.haze, 0.3)],
-    [0.77, mixs(k.skyMid, k.skyLow, 0.52)],
+    [0, vivid(k.skyTop, 1.12)],
+    [0.24, vivid(mixs(k.skyTop, k.skyMid, 0.16), 1.1)],
+    [0.46, mixs(mixs(k.skyTop, k.skyMid, 0.5), k.cloudLit, 0.1)],
+    [0.64, mixs(k.skyMid, k.cloudLit, 0.3)],
+    [0.8, mixs(mixs(k.skyLow, k.cloudLit, 0.4), k.skyMid, 0.14)],
     [1, k.skyLow],
   ]);
   c.fillRect(-9, -9, w + 18, y + UNDER + 18);
   if (!sun) return;
-  // Round the sun the horizon's own light climbs: gold beside the disc, then orange, then the haze (07). It reaches as high
-  // as the sky does, less where that is blue. A lamp's pool ends in rose, and that turned all this air pink.
-  const [red, , blue] = lin(k.skyMid), reach = Math.max(5 * r, 1.22 * y) * lerp(0.66, 1, clamp((red - blue) * 2));
-  const hot = mixs(k.skyLow, k.sun, 0.56), warm = mixs(k.skyLow, hot, 0.45), far = mixs(k.skyLow, k.haze, 0.72);
+  // Round the sun its own light climbs: gold beside the disc, orange, then gone (07). It is wider than it is high, and
+  // the violet above it stays: a glow as tall as the sky leaves the picture one orange.
+  const hot = mixs(k.skyLow, k.sun, 0.6), warm = mixs(k.skyLow, k.sunEdge, 0.5), ry = Math.max(4.4 * r, 0.82 * y);
   c.save();
   c.translate(x, sy);
-  c.scale(1.3, 1);
-  c.fillStyle = rgrad(c, 0, 0, reach, [[0, hot], [0.22, hot], [0.36, css(warm, 0.93)], [0.5, css(mixs(warm, far, 0.5), 0.76)], [0.66, css(far, 0.46)], [0.83, css(far, 0.16)], [1, css(far, 0)]]);
+  c.scale(1.65, 1);
+  c.fillStyle = rgrad(c, 0, 0, ry, [[0, hot], [0.2, css(hot, 0.98)], [0.34, css(warm, 0.86)], [0.5, css(k.skyLow, 0.56)], [0.68, css(k.skyLow, 0.24)], [0.85, css(k.skyLow, 0.07)], [1, css(k.skyLow, 0)]]);
   c.beginPath();
-  c.rect((-9 - x) / 1.3, -9 - sy, (w + 18) / 1.3, y + UNDER + 18);
+  c.rect((-9 - x) / 1.65, -9 - sy, (w + 18) / 1.65, y + UNDER + 18);
   c.fill();
   c.restore();
 };
@@ -107,7 +108,7 @@ const paintValleyClouds: Layer = (c, w, _h, R, { x, y, d, r, m }, seed) => {
         edge: 0.18,
         light: [at < x ? 1 : -1, -0.3],
         seed: seed + i * 7,
-        base: mixs(mixs(k.cloud, k.skyMid, 0.52), k.haze, 0.12 + 0.2 * warm),
+        base: mixs(mixs(k.cloud, k.skyMid, 0.4), k.haze, 0.1 + 0.2 * warm),
         lit: mixs(mixs(k.cloudLit, k.skyLow, 0.2), k.windowWarm, 0.4 * warm),
       });
       c.restore();
@@ -117,11 +118,11 @@ const paintValleyClouds: Layer = (c, w, _h, R, { x, y, d, r, m }, seed) => {
 };
 // Thin level clouds, high up: a few long ones, in groups, brightest toward the sun.
 const paintValleyHigh: Layer = (c, w, _h, R, { x, y, r, m }, seed) => {
-  const k = R.c, rnd = mulberry32(seed + 501), n = clamp(Math.round((w / m) * 2.1), 6, 40);
+  const k = R.c, rnd = mulberry32(seed + 501), n = clamp(Math.round((w / m) * 3), 8, 48);
   for (let i = 0; i < n; i++) {
-    const px = w * ((i + rnd()) / n), py = y - m * (0.34 + 1.05 * rnd());
+    const px = w * ((i + rnd()) / n), py = y - m * (0.4 + 1.02 * rnd());
     for (let j = 0; j < 1 + Math.floor(2.6 * rnd()); j++) {
-      const l = m * (0.24 + 1.05 * rnd() ** 2), sx = px + m * 0.6 * (rnd() - 0.5), sy = py + m * 0.07 * (rnd() - 0.5), alpha = 0.24 + 0.4 * rnd(), high = m * (0.014 + 0.03 * rnd());
+      const l = m * (0.24 + 1.05 * rnd() ** 2), sx = px + m * 0.6 * (rnd() - 0.5), sy = py + m * 0.07 * (rnd() - 0.5), alpha = 0.34 + 0.5 * rnd(), high = m * (0.012 + 0.026 * rnd());
       around(sx, l / 2, w, (at) => {
         const warm = clamp(1 - Math.abs(at - x) / (r * 9));
         c.save();
@@ -160,7 +161,7 @@ const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed
     }
     c.save();
     c.translate(0, y - high);
-    paintRidge(c, w, high, R, { sun: d, seed: seed + 10 * i + 20, knots, base: mixs(mixs(k.water, k.leafMid, 0.2), k.hill, i ? 0.06 : 0.42), lit: mixs(k.hillLit, k.skyMid, 0.5), forest: m * (i ? 0.05 : 0.036) });
+    paintRidge(c, w, high, R, { sun: d, seed: seed + 10 * i + 20, knots, base: vivid(mixs(k.leafMid, k.hill, i ? 0.1 : 0.38), 1.12), lit: mixs(k.hillLit, k.skyMid, 0.5), forest: m * (i ? 0.05 : 0.036) });
     c.restore();
   }
   pool(c, x, y, r * 5.17, r * 0.98, sun ? k.sunGlow : k.haze, sun ? 0.28 : 0.2);
@@ -172,17 +173,18 @@ const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed
   // off-centre view, so a panning camera never uncovers an empty join.
   const n = Math.round(o.islands ?? 9);
   if (!Number.isFinite(n) || n < 0) throw Error('Give a nonnegative number of islands');
-  const span = Math.max(x, w - x);
+  const span = Math.max(x, w - x), grove = new Grove(densityOf(c), seed + 77);
   for (let i = 0; i < n; i++) {
+    // In steps of distance, so islands near each other are made of the same trees.
     const t = (i + 0.62) / n,
-      far = (1 - t) ** 1.8;
+      far = Math.round((1 - t) ** 1.8 * 3) / 3;
     const side = (i % 2 === 0) === x > w / 2 ? -1 : 1;
     const reach = Math.max(0, side < 0 ? x : w - x);
     const small = i % 4 === 0,
       point = i % 4 === 2 && i < n - 2;
     const h0 = water * (0.097 + 0.238 * t + 0.012 * rnd()) * (point ? 1.108 + 0.247 * t : i ? 0.881 : 0.79);
     const height = (small ? (i ? 0.267 : 0.791) + rnd() * 0.17 : 1) * h0;
-    const width = height * (small ? 2.3 + 1.3 * rnd() : 2.9 + 1.8 * rnd()) * (point ? 1.45 : 1);
+    const width = height * (small ? 2.4 + 1.6 * rnd() : 3.4 + 3.1 * rnd()) * (point ? 1.4 : 1);
     const inset = small
       ? 0.009 + 0.021 * rnd()
       : point
@@ -200,16 +202,17 @@ const paintValleyLand: Layer = (c, w, _h, R, { y, water, d, x, r, m, sun }, seed
     if (center + width * 0.59 < 0 || center - width * 0.59 > w) continue;
     c.save();
     c.translate(center, (0.021 + 0.612 * t ** 1.377) * water);
-    paintIsland(c, width, height, R, {
+    island(c, width, height, R, {
       seed: seed + 31 + i,
-      base: mixs(mixs(k.leafTeal, k.water, 0.4 + 0.5 * far), k.hill, far * 0.32),
+      base: vivid(mixs(mixs(k.leafTeal, k.leafMid, 0.3 + 0.5 * far), k.hill, far * 0.3), 1.12),
       lit: mixs(mixs(k.leafWarm, k.sunGlow, 0.6), mixs(k.hillLit, k.skyMid, 0.5), 0.1 + far * 0.8),
       reflection: 0.69 + 0.29 * t,
       light: [-side, -0.2],
       crest: side < 0 ? 1 : -1,
-    });
+    }, grove);
     c.restore();
   }
+  grove.stamps.done();
   c.restore();
 };
 const PAINT: Record<Part, Layer> = { sky: paintValleySky, sun: paintValleySun, high: paintValleyHigh, clouds: paintValleyClouds, land: paintValleyLand };
@@ -611,103 +614,23 @@ export class Hillside {
         1190,
         511,
         (c) => {
-          c.scale(this.side, 1);
           c.translate(-1190, -511);
-          const a = mixs(k.leafMid, k.water, 0.26),
-            b = mixs(k.leafMoon, k.leafMid, 0.38);
+          const s = this.side, line = (x: number) => { const u = s > 0 ? x / 2380 : 1 - x / 2380; return 192 + 457 * u + 39 * Math.sin(u * 11); };
+          // A far slope in the shade behind it, then the bank itself in the sun.
           paintRidge(c, 2380, 673, R, {
             seed: seed + 1,
-            knots: [
-              [0, 0.08],
-              [0.15, 0.17],
-              [0.28, 0.4],
-              [0.46, 0.58],
-              [0.64, 0.84],
-              [0.69, 0.79],
-              [0.779, 0.955],
-              [0.85, 0.79],
-              [0.93, 0.37],
-              [1, 0.23],
-            ],
-            forest: 108,
-            base: a,
-            lit: b,
+            knots: ([[0, 0.08], [0.15, 0.17], [0.28, 0.4], [0.46, 0.58], [0.64, 0.84], [0.69, 0.79], [0.779, 0.955], [0.85, 0.79], [0.93, 0.37], [1, 0.23]] as Pt[]).map(([x, y]): Pt => [s > 0 ? x : 1 - x, y]).sort((a, b) => a[0] - b[0]),
+            forest: 58,
+            base: mixs(k.leafMid, k.water, 0.26),
+            lit: mixs(k.leafMoon, k.leafMid, 0.38),
+            sun: s > 0 ? 0.8 : 0.2,
           });
-          c.save();
-          // Close the bank below the uneven row of treetops. The
-          // lake would show through the gap between two independent
-          // crowns on a pan, or under the far range on a steep grade.
-          const bank = new Path2D();
-          bank.moveTo(0, 763);
-          for (let i = 0; i <= 80; i++) {
-            const u = i / 80;
-            bank.lineTo(2380 * u, 192 + 457 * u + 39 * Math.sin(u * 11));
-          }
-          bank.lineTo(2380, 763);
-          bank.closePath();
-          c.fillStyle = lgrad(c, 0, 418, 0, 752, [
-            [0, mixs(a, k.fieldShade, 0.59)],
-            [1, k.leafTeal],
-          ]);
-          c.fill(bank);
-          c.fillRect(0, 668, 2380, 95);
-          c.translate(1870, 268);
-          c.transform(1, -0.208, 0, 1, 0, 0);
-          paintPines(c, 523, 404, {
-            seed: seed + 5,
-            n: 26,
-            ground: 0.103,
-            hr: [81, 202],
-            base: k.leafMid,
-            lit: k.leafMoon,
+          paintBank(c, 2380, 763, R, {
+            line, s, seed: seed + 5,
+            bush: { shade: mixs(k.fieldShade, k.leafMid, 0.42), body: mixs(k.fieldShade, k.field, 0.22), lit: vivid(mixs(k.field, k.sunGlow, 0.42), 1.1) },
+            fir: { shade: mixs(k.leafTeal, k.leafNear, 0.3), body: mixs(k.leafTeal, k.leafMid, 0.34), lit: vivid(mixs(k.leafTealLit, k.leafLit, 0.4), 1.1) },
+            rock: { base: mixs(k.leafMid, k.hill, 0.24), lit: mixs(k.leafMoon, k.leafMid, 0.3) },
           });
-          c.restore();
-          for (let j = 0; j < 7; j++) {
-            c.save();
-            const size = 127 + 159 * rnd();
-            c.translate(1973 + 88 * j, 692 - 27 * j + 62 * rnd());
-            c.scale(1.21, 1.02);
-            paintBoulder(c, R, size, 0.6 * size, { base: a, lit: b, seed: j + seed });
-            c.restore();
-          }
-          for (let j = 0; j < 4; j++)
-            for (let u = 0.004; u < 0.996; ) {
-              const r = (13 + 5 * j) * (0.62 + 1.7 * rnd() ** 2), sun = clamp(0.62 * rnd() + 0.42 * Math.sin(u * 27 + j * 1.9) + 0.18);
-              c.save();
-              c.translate(u * 2380, 196 + 452 * u + 34 * j + 39 * Math.sin(u * 11) + 17 * Math.sin(u * 31 + j) + 9 * rnd());
-              paintCrown(c, R, r, {
-                seed: Math.round(u * 1e4) + seed + j * 109,
-                base: mixs(k.fieldShade, k.leafMid, 0.1 + 0.5 * rnd() * (1 - sun)),
-                lit: mixs(k.fieldShade, mixs(k.field, k.leafWarm, 0.36), 0.2 + 0.8 * sun),
-                light: [0.5, -1],
-              });
-              c.restore();
-              u += (r * (0.8 + 0.8 * rnd())) / 2380;
-            }
-          c.save();
-          // An open pan can expose the shadowed slope between
-          // the crowns and the nearest pines.
-          c.translate(0, 269);
-          c.transform(1, 0.106, 0, 1, 0, 0);
-          paintPines(c, 1564, 263, {
-            seed: seed + 971,
-            n: 26,
-            base: mixs(k.leafTeal, k.leafMid, 0.42),
-            lit: mixs(k.leafWarm, k.field, 0.51),
-            litK: 0.62,
-            hr: [66, 214],
-          });
-          c.restore();
-          c.save();
-          c.translate(0, 349);
-          paintPines(c, 2380, 385, {
-            seed: seed + 36,
-            n: 27,
-            base: k.leafTeal,
-            lit: mixs(k.leafMid, k.leafWarm, 0.56),
-            hr: [96, 318],
-          });
-          c.restore();
         },
         { rim: 0, res: 0.68 * res }
       );

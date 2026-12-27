@@ -8,6 +8,7 @@ import { css, mixs, vivid } from './color';
 import type { C2 } from './finish';
 import type { Rig } from './light';
 import { GroundLine, lgrad, rgrad } from './props';
+import { densityOf, Stamps, type Mark } from './stamps';
 import type { SunPath } from './stir';
 
 type Rnd = () => number;
@@ -373,7 +374,7 @@ function buttresses(c: C2, rnd: Rnd, path: readonly Pt[], h: number, sun: number
   }
 }
 /** Bare rock among trees: its foot at (x, y), `w` wide, up to `h` high, in blocks about `step` across. */
-interface Outcrop { x: number; y: number; w: number; h: number; step: number; base: string; lit: string; deep: string }
+interface Outcrop { x: number; y: number; w: number; h: number; step: number; base: string; lit: string; deep: string; /** Which end stands free: 1 right, -1 left. */ face?: 1 | -1 }
 /** A clump of round crowns standing around (x, y): a big one, others of unequal size over its top and sides. */
 function clump(rnd: Rnd, x: number, y: number, w: number, h: number): Puff[] {
   if (!(w > 0 && h > 0)) return [];
@@ -399,118 +400,276 @@ function paintClump(c: C2, ps: readonly Puff[], L: Pt, turn: number, rim: string
   c.fill(p);
   c.restore();
 }
-/**
- * One tree among many on a slope, its foot at (x, y): a ragged head over straight sides that sink into the dark behind
- * the next one. `light` comes in over its sunny shoulder (`s`) and is gone half way across.
- */
-function tuft(c: C2, rnd: Rnd, x: number, y: number, w: number, h: number, s: number, body: string, low: string, light: string, k: number) {
-  const p = new Path2D(), r = w / 2, own = rnd() < 0.5 ? -1 : 1;
-  const lobe = (u: number, v: number, a: number, b: number) => { p.moveTo(x + u + a, y - v); p.ellipse(x + u, y - v, a, b, 0, 0, TAU); };
-  // Three heads of unequal height, then what hangs from them.
-  const u0 = own * r * 0.2 * rnd(), u1 = -own * r * (0.5 + 0.14 * rnd()), u2 = own * r * (0.56 + 0.12 * rnd()), v1 = h * (0.5 + 0.16 * rnd()), v2 = h * (0.34 + 0.2 * rnd());
-  lobe(u0, h * 0.72, r * (0.5 + 0.12 * rnd()), h * 0.27);
-  lobe(u1, v1, r * 0.44, h * 0.22);
-  lobe(u2, v2, r * 0.42, h * 0.2);
-  lobe(u0 * 0.5, h * 0.34, r * 0.74, h * 0.36);
-  // Leaves along its outline.
-  const n = w < 7 ? 0 : w < 15 ? 5 : 9;
-  for (let i = 0; i < n; i++) { const a = -Math.PI * (0.02 + (0.96 * (i + 0.8 * rnd())) / n), q = r * (0.13 + 0.17 * rnd()); lobe(u0 * 0.6 + Math.cos(a) * r * (0.7 + 0.12 * rnd()), h * 0.5 - Math.sin(a) * h * (0.36 + 0.1 * rnd()), q, q * (0.8 + 0.4 * rnd())); }
-  c.fillStyle = lgrad(c, 0, y - h, 0, y, [[0, body], [0.4, body], [1, low]]);
+/** What a wood is painted in. `lits`: what the sun turns its crowns to. `air`: what the foot of the slope fades into. */
+interface WoodTones { base: string; deep: string; air: string; lits: readonly string[] }
+/** The trees a picture's woods are made of, each painted when it is first asked for. Woods of the same tones and tree size
+ * that share one share its trees. */
+export class Grove {
+  readonly stamps: Stamps;
+  private readonly made = new Map<string, number>();
+  constructor(density: number, readonly seed: number) { this.stamps = new Stamps(density); }
+  /** Stamp `n` of a kind, `size` wide (a fir: high). Its shape is its own, whatever light is on it. */
+  tree(fir: boolean, n: number, size: number, T: TreeTones): number {
+    const key = `${fir ? 'f' : 'l'}${n} ${size.toFixed(2)} ${T.body}${T.shade}${T.lit}${T.k}${T.k > 0.3 ? T.s : ''}`, had = this.made.get(key);
+    if (had !== undefined) return had;
+    const { stamps } = this, rnd = mulberry32(this.seed + n * 77 + (fir ? 5 : 0)), tall = fir ? size : size * (1.16 + 0.44 * rnd()), px = tall * stamps.density;
+    const i = fir ? stamps.add(size * 0.72, tall * 1.04, size * 0.36, tall * 1.02, (g) => woodFir(g, rnd, tall, T, px)) : stamps.add(size * 1.2, tall * 1.12, size * 0.6, tall * 1.06, (g) => broadleaf(g, rnd, size, tall, T, px));
+    this.made.set(key, i);
+    return i;
+  }
+  /** Bush `n` of the size `w` by `h`, or spruce `n`, `h` high. */
+  near(kind: 'bush' | 'spruce', n: number, w: number, h: number, T: TreeTones): number {
+    const key = `${kind}${n} ${w} ${h} ${T.body}${T.shade}${T.lit}${T.k}${T.s}`, had = this.made.get(key);
+    if (had !== undefined) return had;
+    const rnd = mulberry32(this.seed + n * 131 + h), i = kind === 'bush'
+      ? this.stamps.add(w * 1.16, h * 1.3, w * 0.58, h * 1.16, (g) => bush(g, rnd, w, h, T))
+      : this.stamps.add(w * 1.3, h * 1.04, w * 0.65, h * 1.02, (g) => spruce(g, rnd, 0, 0, h, w, T.s, T.body, T.shade, T.lit, T.k));
+    this.made.set(key, i);
+    return i;
+  }
+}
+/** One tree of a wood: `body` over `shade`, and `lit` on the side the sun is on (`s`), `k` of it. */
+interface TreeTones { shade: string; body: string; lit: string; s: number; k: number }
+/** A broad-leaved tree standing on the origin, w by h: one ragged crown, its foot and its far side in the dark. In the
+ * sun the whole crown turns to it, with a brighter edge on that side. `px`: how many texels high, which is how much is
+ * worth drawing. */
+function broadleaf(c: C2, rnd: Rnd, w: number, h: number, { shade, body, lit, s, k }: TreeTones, px: number) {
+  const p = new Path2D(), own = rnd() < 0.5 ? -1 : 1, few = px < 15;
+  const mass = (q: Path2D, x: number, y: number, rx: number, ry: number, n: number) => {
+    if (few) { q.moveTo(x * w + rx * w, -y * h); q.ellipse(x * w, -y * h, rx * w, ry * h, 0, 0, TAU); } else leafy(q, rnd, x * w, -y * h, rx * w, ry * h, n);
+  };
+  // Heads of unequal height over a skirt as wide as they are: narrower below, a crown is a mushroom.
+  mass(p, (0.02 + 0.1 * rnd()) * own, 0.7, 0.27 + 0.05 * rnd(), 0.28, 8);
+  mass(p, -(0.19 + 0.05 * rnd()) * own, 0.42 + 0.14 * rnd(), 0.25, 0.25, 7);
+  mass(p, (0.2 + 0.05 * rnd()) * own, 0.36 + 0.12 * rnd(), 0.26, 0.24, 7);
+  mass(p, 0.05 * own, 0.18, 0.45, 0.2, 9);
+  const crown = mixs(body, lit, 0.72 * k);
+  c.fillStyle = lgrad(c, s * w * 0.12, -h, -s * w * 0.12, 0, [[0, crown], [0.4, mixs(crown, shade, 0.18)], [0.86, mixs(crown, shade, 0.8)], [1, shade]]);
   c.fill(p);
-  if (k <= 0.03) return;
-  // Atop, or the lit side would grow a thicker edge than the other.
+  if (px < 7) return;
+  // Alone in its cell, so painting atop needs no clip.
   c.globalCompositeOperation = 'source-atop';
-  c.fillStyle = lgrad(c, x + s * r * 0.9, y - h * 0.98, x - s * r * 0.3, y - h * 0.4, [[0, css(light, k)], [0.26, css(light, 0.56 * k)], [0.8, css(light, 0)]]);
-  c.fill(p);
-  c.globalCompositeOperation = 'source-over';
+  if (!few) { const q = new Path2D(); mass(q, -s * 0.26, 0.4, 0.3, 0.26, 8); mass(q, s * 0.1, 0.2, 0.28, 0.15, 7); c.fillStyle = css(shade, 0.46); c.fill(q); }
+  // The sun on its edge, or a breath of the sky on top of a dark one.
+  const edge = k > 0.3 ? vivid(mixs(lit, '#FFFFFF', 0.1), 1.15) : lit, strong = k > 0.3 ? 0.85 * k : 0.5;
+  c.fillStyle = lgrad(c, s * w * 0.1, -h, -s * w * 0.05, -h * 0.24, [[0, css(edge, strong)], [0.55, css(edge, 0.7 * strong)], [1, css(edge, 0)]]);
+  c.fill(beyond(p, -(k > 0.3 ? s : 0.2 * s) * w * 0.12, h * (0.07 + 0.03 * rnd())), 'evenodd');
+  if (k > 0.3 && !few) { const q = new Path2D(); mass(q, s * 0.12, 0.6, 0.13, 0.08, 6); mass(q, -s * 0.06, 0.82, 0.12, 0.07, 6); c.fillStyle = css(lit, 0.6 * k); c.fill(q); }
 }
 /**
- * The woods on a hill (05, 07): tree behind tree down the slope, one dark quiet mass, with the light gathered where the
- * ground faces it, in bands that run down toward the sun as spurs would. Firs line the crest nearly shoulder to
- * shoulder, no two alike, and a few stand among the rest. `rocks` break through where they stand.
+ * A bush on a slope in a low sun (07), its foot on the origin: ragged heads of leaves, the light lying along their tops and
+ * torn along its lower edge, single leaves of it below, brown shade underneath. Alone in its cell.
+ */
+function bush(c: C2, rnd: Rnd, w: number, h: number, { shade, body, lit, s, k }: TreeTones) {
+  const n = clamp(Math.round((w / h) * 1.7), 2, 6), heads: Puff[] = [], p = new Path2D();
+  for (let i = 0; i < n; i++) {
+    const u = ((i + 0.5 + 0.5 * (rnd() - 0.5)) / n) * 2 - 1, r = h * (0.26 + 0.17 * rnd()) * (1 - 0.3 * u * u);
+    heads.push({ x: u * (w * 0.5 - r * 0.7), y: -(h - r) * (0.72 + 0.28 * rnd()) * (1 - 0.34 * u * u), r });
+  }
+  for (const { x, y, r } of heads) leafy(p, rnd, x, y, r * 1.3, r, Math.round(9 + 4 * rnd()));
+  for (let i = 0; i < n + 1; i++) leafy(p, rnd, ((i / n) * 2 - 1) * w * 0.38, -h * 0.2, w * 0.17, h * 0.3, 8);
+  p.rect(-w * 0.45, -h * 0.24, w * 0.9, h * 0.38);
+  p.moveTo(w * 0.36, -h * 0.36); p.ellipse(0, -h * 0.36, w * 0.36, h * 0.34, 0, 0, TAU);
+  // The whole of it in the light first, then again a little lower in its own colour: what stays is the edge.
+  c.fillStyle = k > 0.2 ? mixs(body, vivid(mixs(lit, '#FFFFFF', 0.16), 1.1), k) : mixs(body, lit, 0.3); c.fill(p);
+  c.globalCompositeOperation = 'source-atop';
+  c.translate(-s * h * 0.03, h * 0.05);
+  c.fillStyle = lgrad(c, 0, -h, 0, h * 0.1, [[0, body], [0.36, mixs(body, shade, 0.3)], [0.8, shade], [1, shade]]);
+  c.fill(p);
+  c.translate(s * h * 0.03, -h * 0.05);
+  const leaves = (q: Path2D, m: number, spread: number, top: number, low: number, size: number) => {
+    for (let i = 0; i < m; i++) {
+      const { x, y, r } = heads[Math.floor(rnd() * n)]!, a = x + r * spread * (2 * rnd() - 1), b = y + r * lerp(top, low, rnd()), l = r * size * (0.6 + 0.8 * rnd()), turn = (rnd() - 0.5) * 1.6;
+      q.moveTo(a + Math.cos(turn) * l, b + Math.sin(turn) * l); q.ellipse(a, b, l, l * 0.56, turn, 0, TAU);
+    }
+  };
+  // Heads further back are painted first, and each one's shade falls on the light of the one behind it.
+  heads.sort((a, b) => a.y - b.y);
+  for (const { x, y, r } of heads) {
+    const under = new Path2D(), sun = new Path2D(), bite = new Path2D();
+    leafy(under, rnd, x - s * r * 0.1, y + r * 0.34, r * 1.36, r, 11);
+    c.fillStyle = css(mixs(body, shade, 0.55), 0.8); c.fill(under);
+    leafy(sun, rnd, x + s * r * 0.12, y - r * 0.2, r * 1.16, r * 0.74, 12);
+    c.fillStyle = lgrad(c, x + s * r * 0.6, y - r, x - s * r * 0.3, y + r * 0.6, [[0, mixs(body, lit, k)], [0.55, mixs(body, lit, 0.78 * k)], [1, mixs(body, lit, 0.42 * k)]]);
+    c.fill(sun);
+    for (let i = 0; i < 5; i++) { const u = (i + 0.2 + 0.6 * rnd()) / 5; leafy(bite, rnd, x + s * r * 0.12 + r * 1.2 * (2 * u - 1), y + r * (0.52 - 0.5 * (2 * u - 1) ** 2 + 0.24 * (rnd() - 0.5)), r * (0.16 + 0.16 * rnd()), r * (0.12 + 0.14 * rnd()), 6); }
+    c.fillStyle = mixs(body, shade, 0.42); c.fill(bite);
+  }
+  const loose = new Path2D(), dim = new Path2D();
+  leaves(loose, 5 + 2 * n, 1.1, 0.1, 0.9, 0.12); leaves(dim, 3 * n, 1.3, 0.7, 2, 0.15);
+  c.fillStyle = css(mixs(body, lit, 0.7 * k), 0.8); c.fill(loose);
+  c.fillStyle = css(body, 0.55); c.fill(dim);
+}
+/** Where a bank falls away in front of a view: `line(x)` is where its bushes begin, and the sun is on side `s`. */
+export interface BankOptions { line: (x: number) => number; s: number; seed: number; bush: { shade: string; body: string; lit: string }; fir: { shade: string; body: string; lit: string }; rock: { base: string; lit: string } }
+/**
+ * The bank behind a hillside in a low sun (07), over 0..w by 0..h: bushes in rows with the light along their tops, spruces
+ * in groups of unequal height among them, tall toward both ends so that the view stays open between, and violet rock
+ * under those on the sun's side.
+ */
+export function paintBank(c: C2, w: number, h: number, R: Rig, { line, s, seed, bush: B, fir: F, rock }: BankOptions) {
+  const rnd = mulberry32(seed), grove = new Grove(densityOf(c), seed), X = (u: number) => (s > 0 ? u : 1 - u) * w;
+  // Everything that stands on the bank, by where its foot is.
+  const all: { y: number; mark?: Mark; paint?: () => void }[] = [], put = (i: number, x: number, y: number) => all.push({ y, mark: { i, x, y } });
+  const ground = new Path2D();
+  ground.moveTo(0, h);
+  for (let i = 0; i <= 60; i++) { const x = (i / 60) * w; ground.lineTo(x, line(x) + 16); }
+  ground.lineTo(w, h); ground.closePath();
+  c.fillStyle = B.shade; c.fill(ground);
+  const WIDE = [66, 88, 116, 150], HIGH = [0.44, 0.56, 0.5, 0.62, 0.52, 0.42, 0.6, 0.48];
+  const shrub = (x: number, y: number, k: number, most = 8) => {
+    const n = Math.floor(rnd() * most), bw = WIDE[n % 4]!;
+    put(grove.near('bush', n, bw, Math.round(bw * HIGH[n]!), { ...B, s, k }), x, y);
+  };
+  // Light and shade lie across the bank in broad patches.
+  const [a, b] = [rnd() * TAU, rnd() * TAU], sun = (x: number, y: number) => 0.62 + 0.3 * Math.sin(x * 0.0082 + a + y * 0.006) + 0.24 * Math.sin(x * 0.021 - y * 0.017 + b);
+  for (let row = 0; row < 7; row++)
+    for (let x = -40 * rnd(); x < w + 40; x += 34 + 46 * rnd()) {
+      const y = line(x) + 30 + row * 36 + 20 * rnd(), k = sun(x, y);
+      if (y < h + 40) shrub(x, y, k > 0.52 ? 1 : k > 0.3 ? 0.62 : 0.3);
+    }
+  const TALL = [84, 104, 128, 158, 196, 240, 292], spruces = (u: number, n: number, spread: number, low: number, high: number, down: number) => {
+    const lead = Math.floor(rnd() * n);
+    for (let i = 0; i < n; i++) {
+      const j = i === lead ? high : low + Math.floor((high - low) * rnd()), t = TALL[j]!, x = X(u + (spread * (i + 0.7 * (rnd() - 0.5))) / n - spread / 2);
+      put(grove.near('spruce', j + 7 * (i % 2), Math.round(t * 0.45), t, { ...F, s, k: 0.95 }), x, line(x) + 34 + down * (0.5 + 0.7 * rnd()));
+    }
+  };
+  spruces(0.03, 4, 0.08, 2, 5, 40); spruces(0.125, 4, 0.075, 1, 5, 150); spruces(0.225, 3, 0.05, 0, 3, 70); spruces(0.33, 2, 0.03, 1, 2, 90); spruces(0.45, 2, 0.026, 1, 3, 70);
+  spruces(0.6, 2, 0.03, 0, 3, 60); spruces(0.75, 3, 0.05, 1, 4, 50); spruces(0.845, 5, 0.09, 2, 6, 40); spruces(0.95, 5, 0.1, 3, 6, 40); spruces(0.69, 2, 0.04, 1, 4, 130); spruces(0.9, 3, 0.1, 2, 5, 170);
+  for (const [u, rw, rh, down] of [[0.86, 420, 214, 150], [0.985, 330, 262, 196]] as const) {
+    const x = X(u), y = line(x) + down;
+    all.push({ y: y - 60, paint: () => { c.save(); c.translate(x, y); paintRock(c, R, rw, rh, { seed: seed + rw, base: rock.base, lit: rock.lit, light: [s * 0.8, -0.6], round: 0.1 }); c.restore(); } });
+  }
+  all.sort((p, q) => p.y - q.y);
+  let run: Mark[] = [];
+  for (const g of all) { if (g.mark) run.push(g.mark); else { grove.stamps.put(c, run); run = []; g.paint!(); } }
+  grove.stamps.put(c, run);
+  grove.stamps.done();
+}
+/** A fir of a wood standing on the origin, `t` high: dark, turning to the sun along one side. */
+function woodFir(c: C2, rnd: Rnd, t: number, { shade, body, lit, s, k }: TreeTones, px: number) {
+  const p = new Path2D(), w = t * (0.4 + 0.13 * rnd()), foot = mixs(shade, body, 0.7);
+  firMark(p, rnd, 0, 0, t, w);
+  c.fillStyle = lgrad(c, 0, -t, 0, 0, [[0, shade], [0.7, mixs(shade, body, 0.4)], [1, foot]]);
+  c.fill(p);
+  if (k < 0.2 || px < 7) return;
+  c.globalCompositeOperation = 'source-atop';
+  c.fillStyle = lgrad(c, s * w * 0.5, 0, -s * w * 0.12, 0, [[0, css(lit, 0.8 * k)], [0.5, css(lit, 0.42 * k)], [1, css(lit, 0)]]);
+  c.fillRect(-w, -t * 1.02, 2 * w, t * 1.1);
+  if (px > 20) { c.fillStyle = css(vivid(mixs(lit, '#FFFFFF', 0.12), 1.15), 0.8 * k); c.fill(beyond(p, -s * w * 0.07, t * 0.016), 'evenodd'); }
+}
+/**
+ * The woods on a hill (05, 07): one dark mass, tree behind tree down the slope, that the sun warms in broad patches where
+ * the ground faces it and along its whole crest. Firs stand clear of each other on the skyline, and among the rest more
+ * of them between those patches. `rocks` break through where they stand. Every tree is one of a few dozen (Stamps).
  * Each growth has draws of its own: a scene that turns from day to night keeps every tree where it was.
  */
-function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree: number, sun: number, base: string, lits: readonly string[], deep: string, air: string, rocks: readonly Outcrop[] = [], sunny: (x: number) => number = () => 0.3) {
-  const span = tree * 2.4, top = (x: number) => heightAt(path, x), phase = rnd() * TAU;
+function woods(c: C2, rnd: Rnd, path: readonly Pt[], w: number, h: number, tree: number, sun: number, { base, deep, air, lits }: WoodTones, rocks: readonly Outcrop[] = [], sunny: (x: number) => number = () => 0.3, shared?: Grove) {
+  const draw = Math.floor(rnd() * 2 ** 30), grove = shared ?? new Grove(densityOf(c), draw), { stamps } = grove, px = tree * stamps.density, near = clamp((px - 10) / 24);
+  // The skyline, looked up thousands of times.
+  const step = Math.max(0.5, tree * 0.12), tops = Float32Array.from({ length: Math.ceil(w / step) + 2 }, (_, i) => heightAt(path, i * step));
+  const top = (x: number) => tops[clamp(Math.round(x / step), 0, tops.length - 1)]!, span = tree * 2.4;
+  // Patches several trees across, so neighbours share a tone. A tone for every tree is only noise from far away.
+  const [a, b, d] = [rnd() * TAU, rnd() * TAU, rnd() * TAU], u = 1 / tree;
+  const patch = (x: number, y: number) => 0.5 + 0.34 * Math.sin(x * u * 0.36 + a + 1.4 * Math.sin(y * u * 0.4 + b)) + 0.2 * Math.sin(x * u * 0.83 - y * u * 0.6 + d);
   const faces = (x: number, y: number) => {
     const s = clamp((sun - x) / (tree * 3), -1, 1), lie = sunny(x) + ((top(x + span) - top(x - span)) / (2 * span)) * s * 1.7;
-    const band = 0.5 + 0.5 * Math.sin(((y - 0.5 * s * x) / tree) * 1.05 + phase + 1.1 * Math.sin((x / tree) * 0.37 + 2 * phase));
-    return clamp((lie - 0.16) * 1.3) * (0.1 + 0.9 * smootherstep(0.24, 0.8, band));
+    return clamp((lie - 0.16) * 1.3) * (0.2 + 0.8 * smootherstep(0.3, 0.8, patch(x, y)));
   };
-  const body = (v: number) => mixs(mixs(base, deep, 0.5 * (1 - v)), air, 0.5 * v * v), warm = (tone: string, lit: string, k: number) => vivid(mixs(tone, lit, k), 1 + 0.6 * k);
-  type Growth = { x: number; y: number; v: number; fir: number; seed: number; rock?: Outcrop };
-  const seed = () => Math.floor(rnd() * 2 ** 31), all: Growth[] = [];
-  // Row behind row, from the crest down to the foot. The first one stands low, under the firs. Trees of a few units are
-  // far ones: shoulder to shoulder they'd be tens of thousands, a second's painting for a texture, so they stand looser.
-  const loose = clamp(14 / tree, 1, 2.2), cell = tree * 0.3 * loose;
-  const rows = Math.min(400, Math.ceil((h - Math.min(...path.map((p) => p[1]))) / cell) + 1);
+  const bodies = [mixs(base, deep, 0.5), mixs(base, deep, 0.12), mixs(base, air, 0.4)].map((body, i) => ({ body, shade: mixs(body, deep, 0.74 - 0.16 * i) })), LIGHT = [0.12, 0.42, 0.72, 1];
+  // Sizes and shapes: a few of each kind. A stamp is painted when the first tree asks for it.
+  // As many shapes and tints as the wood can use: a small one of all different trees would be painted tree by tree.
+  const many = (w * (h - path.reduce((s, p) => s + p[1], 0) / path.length)) / (0.19 * tree * tree), shapes = px < 13 ? 3 : px < 24 || many < 900 ? 4 : 6, sizes = (a: number, b: number) => Array.from({ length: shapes }, (_, i) => lerp(a, b, (i / (shapes - 1)) ** 1.15));
+  const kinds = { leaf: sizes(0.38, 0.72), fir: sizes(0.52, 1.4) }, known: number[] = [];
+  const stamp = (fir: boolean, n: number, tone: number, light: number, s: number, tint: number): number => (known[((((fir ? 1 : 0) * 8 + n) * 4 + tone) * 4 + light) * 4 + (light ? (s > 0 ? 2 : 0) + tint : 0)] ??= (() => {
+    const { body, shade } = bodies[tone]!, lit = light ? vivid(mixs(body, lits[tint]!, 0.34 + 0.1 * light), 1.2) : mixs(body, air, 0.5);
+    return grove.tree(fir, n, tree * (fir ? kinds.fir[n]! : kinds.leaf[n]!), { body, shade, lit, s, k: fir && !light ? 0 : LIGHT[light]! });
+  })());
+  type Growth = { i: number; x: number; y: number; rock?: Outcrop };
+  const all: Growth[] = [];
+  const grow = (x: number, y: number, v: number, fir: boolean, n: number, r: Rnd) => {
+    // Smaller where the picture leaves no room above it.
+    const k = fir ? kinds.fir : kinds.leaf;
+    const need = (n: number) => tree * k[n]! * (fir ? 1.04 : 1.64) + 1;
+    while (n > 0 && need(n) > y) n--;
+    if (need(n) > y) return;
+    const f = faces(x, y) * lerp(0.78, 0.74 + 0.52 * r(), near), light = f > 0.62 ? 3 : f > 0.36 ? 2 : f > 0.14 ? 1 : 0, tone = clamp(Math.round(2.3 * v - 0.35 + (0.5 + 0.5 * near) * (r() - 0.5)), 0, 2);
+    all.push({ i: stamp(fir, n, tone, light, sun > x ? 1 : -1, light && near > 0.4 && many > 900 ? Math.floor(r() * lits.length) : 0), x, y });
+  };
+  const seed = () => mulberry32(Math.floor(rnd() * 2 ** 31));
+  // Row behind row, from the crest down to the foot. Trees of a few units are far ones, and stand looser.
+  const loose = clamp(14 / tree, 1, 2), cell = tree * 0.4 * loose, rows = Math.min(400, Math.ceil((h - Math.min(...path.map((p) => p[1]))) / cell) + 1);
   for (let j = 0; j < rows; j++)
-    for (let x = -tree * 0.3 * rnd(); x < w + tree * 0.2; x += tree * loose * (0.18 + 0.32 * rnd())) {
-      const crest = top(x), y = crest + tree * 0.3 + j * cell + cell * 0.9 * rnd(), keep = rnd(), fir = j > 0 && rnd() < 0.06 ? tree * (0.5 + 0.6 * rnd()) : 0, own = seed();
+    for (let x = -tree * 0.3 * rnd(); x < w + tree * 0.2; x += tree * loose * (0.28 + 0.4 * rnd())) {
+      const crest = top(x), y = crest + tree * 0.34 + j * cell + cell * 0.9 * rnd(), own = seed();
       if (y > h + tree * 0.24 || crest > h - 1) continue;
-      // Fewer on the dark side, where they would hardly show. Any that could reach the skyline, on a slope too, stay.
-      if (y - tree * 0.9 > Math.max(crest, top(x - tree * 0.5), top(x + tree * 0.5)) && keep > 0.62 + 1.4 * faces(x, y)) continue;
-      all.push({ x, y, v: clamp((y - crest) / Math.max(1, h - crest)), fir, seed: own });
+      const v = clamp((y - crest) / Math.max(1, h - crest));
+      const fir = own() < lerp(0.42, 0.12, smootherstep(0.4, 0.8, patch(x, y))) * (j ? 1 : 0.4);
+      grow(x, y + (fir ? tree * 0.06 : 0), v, fir, Math.floor(shapes * (fir ? 0.7 : 1) * own()), own);
     }
-  for (const rock of rocks) all.push({ x: rock.x, y: rock.y, v: 1, fir: 0, seed: seed(), rock });
-  // The firs on the skyline: some in pairs, no two of a height, and now and then a real opening.
+  // Firs on the skyline: some in pairs, no two of a height, sky between most of them.
   for (let x = tree * 0.4 * rnd(); x < w;) {
-    if (top(x) < h - tree * 0.3) all.push({ x, y: top(x) + tree * 0.22, v: 0, fir: tree * (0.58 + 0.86 * rnd() ** 1.4), seed: seed() });
-    x += tree * (rnd() < 0.4 ? 0.18 + 0.14 * rnd() : 0.36 + 0.42 * rnd()) + (rnd() < 0.07 ? tree * (0.4 + 0.8 * rnd()) : 0);
+    const own = seed(), y = top(x);
+    if (y < h - tree * 0.3) grow(x, y + tree * 0.2, 0, true, Math.floor(shapes * own() ** 1.25), own);
+    x += tree * (rnd() < 0.34 ? 0.2 + 0.16 * rnd() : 0.46 + 0.5 * rnd()) + (rnd() < 0.08 ? tree * (0.5 + 0.9 * rnd()) : 0);
   }
-  all.sort((a, b) => a.y - b.y);
+  for (const rock of rocks) {
+    all.push({ i: -1, x: rock.x, y: rock.y, rock });
+    // It comes out from under the trees: some stand along its top and against its landward side.
+    const own = seed(), open = rock.face ?? 1;
+    for (let u = -0.08; u < 0.94; u += (tree / rock.w) * (0.2 + 0.26 * own())) grow(rock.x + open * (u - 0.5) * rock.w, rock.y + 0.01 + tree * (0.06 + 0.2 * own()) - rock.h * 0.96 * crag(u), 0.4, own() < 0.24, Math.floor(0.7 * shapes * own()), own);
+    for (let i = 0; i < 2; i++) grow(rock.x - open * (rock.w * 0.5 + tree * (0.1 + 0.3 * i)), rock.y + 0.01 * i, 0.7, false, Math.floor(0.7 * shapes * own()), own);
+  }
+  // Those on a rock's top come right after it, whatever their foot says.
+  const order = new Map<Growth, number>();
+  let under = -1;
+  for (const g of all) { if (g.rock) under = g.y; order.set(g, under > g.y ? under : g.y); }
+  all.sort((p, q) => order.get(p)! - order.get(q)!);
   c.save();
   c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  for (const { x, y, v, fir, seed, rock } of all) {
-    const rnd = mulberry32(seed), s = sun > x ? 1 : -1;
-    if (rock) {
-      c.save(); c.translate(x, y); bluff(c, rnd, rock, s); c.restore();
-      continue;
-    }
-    if (fir) {
-      const p = new Path2D(), foot = Math.min(y, h + tree * 0.1), t = Math.min(fir, foot - 1), wide = t * (0.42 + 0.14 * rnd()), f = faces(x, y);
-      firMark(p, rnd, x, foot, t, wide);
-      c.fillStyle = lgrad(c, 0, foot - t, 0, foot, [[0, mixs(deep, base, 0.3)], [1, mixs(deep, body(v), 0.6)]]);
-      c.fill(p);
-      if (f > 0.16 && t > 7) { c.save(); onto(c, p); c.fillStyle = css(warm(base, lits[0]!, 0.6), clamp(1.2 * f)); c.fill(beyond(p, -s * wide * 0.16, t * 0.05), 'evenodd'); c.restore(); }
-      continue;
-    }
-    // Smaller all round where the picture leaves no room above it. Its leaves rise a tenth higher than its head.
-    const wide = tree * (0.26 + 0.4 * rnd() ** 1.8), tall = Math.min(wide * (1.3 + 0.9 * rnd()), tree * 0.8), th = Math.min(tall, (y - 1) * 0.88), tw = wide * (th / tall), f = clamp(faces(x, y - th * 0.5) * (0.36 + 0.9 * rnd())), own = body(v), tone = mixs(own, rnd() < 0.5 ? deep : air, 0.14 * rnd()), lit = lits[Math.floor(rnd() * lits.length)]!;
-    if (th > 0) tuft(c, rnd, x, y, tw, th, s, warm(tone, lit, 0.1 * f), mixs(own, deep, 0.8 - 0.4 * v), f > 0.04 ? warm(tone, lit, 0.4 + 0.3 * f) : mixs(tone, air, 0.5), f > 0.04 ? clamp(0.2 + 1.2 * f) : 0.12);
+  let run: Mark[] = [];
+  for (const g of all) {
+    if (!g.rock) { run.push(g); continue; }
+    stamps.put(c, run); run = [];
+    c.save(); c.translate(g.x, g.y); bluff(c, seed(), g.rock, sun > g.x ? 1 : -1); c.restore();
   }
+  stamps.put(c, run);
   c.restore();
+  if (!shared) stamps.done();
 }
+/** How high a rock stands along its width, 0 landward … 1 at its open end: out of the ground, then sheer down. */
+const crag = (u: number) => u < 0.66 ? 0.46 + 0.54 * Math.sin((Math.PI / 2) * clamp((u + 0.14) / 0.8)) : Math.cos((Math.PI / 2) * clamp((u - 0.66) / 0.5)) ** 0.6;
 /**
- * Bare rock at the water or among trees: a wall of upright facets about (0, 0), each a slightly different tone, rounded
- * over at the top. The last ones on the sunny side carry the light, strongest at their edge. The rest hold a sliver.
+ * Bare rock at the water or among trees (07): one broad cliff about (0, 0), quiet and in the shade, that drops at its
+ * open end. A few folds run down it the way that end falls. Only the end takes the sun, along its edge.
  */
-function bluff(c: C2, rnd: Rnd, { w, h, step, base, lit, deep }: Outcrop, s: number) {
-  const own = rnd() < 0.5 ? 1 : -1, n = Math.max(2, Math.round((w / step) * (0.8 + 0.5 * rnd()))), share = Array.from({ length: n }, () => 0.5 + rnd()), sum = share.reduce((a, b) => a + b, 0);
-  // Joints between facets, by their tops: the high end is on a side of its own.
-  const at: number[] = [0];
-  for (const q of share) at.push(at[at.length - 1]! + q / sum);
-  const X = (u: number, v: number) => own * w * (u - 0.5) * (1.06 - 0.16 * v), rise = (u: number) => h * (0.66 + 0.3 * Math.sin(Math.PI * clamp(0.18 + 0.62 * u)) + 0.05 * Math.sin(u * 17 + n));
-  const crown: Pt[] = [];
+function bluff(c: C2, rnd: Rnd, { w, h, step, base, lit, deep, face }: Outcrop, s: number) {
+  const open = face ?? (rnd() < 0.5 ? 1 : -1), n = clamp(Math.round(w / step), 2, 6), sunny = open === s, X = (u: number) => open * w * (u - 0.5);
+  const at = (u: number, v: number): Pt => [X(u), -h * v], outline: Pt[] = [[X(-0.14), h * 0.03]], count = 9 + n;
+  for (let i = 0; i <= count; i++) { const u = lerp(-0.1, 1.13, i / count) + (i % count ? 0.05 * (rnd() - 0.5) : 0); outline.push(at(u, crag(u) * (0.93 + 0.09 * rnd()))); }
+  outline.push([X(1.19), h * 0.03]);
+  const mass = worn(outline, Math.min(step * 0.12, h * 0.05));
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, lit, 0.14)], [0.55, base], [1, mixs(base, deep, 0.42)]]);
+  c.fill(mass);
+  c.save(); onto(c, mass);
+  // Each fold: a broad face in the shade that ends in a cleft, bent once on its way down.
   for (let i = 0; i < n; i++) {
-    const a = at[i]!, b = at[i + 1]!, t = rise((a + b) / 2) * (0.92 + 0.12 * rnd()), sag = 0.05 + 0.09 * rnd();
-    crown.push([X(lerp(a, b, 0.04), 1), -t * (1 - sag)], [X(lerp(a, b, 0.3), 1), -t], [X(lerp(a, b, 0.78), 1), -t * (0.99 - sag * 0.3)], [X(lerp(a, b, 0.97), 1), -t * (0.95 - sag)]);
+    const u = (i + 0.3 + 0.5 * rnd()) / n, q = (0.3 + 0.3 * rnd()) / n, fall = 0.04 + 0.16 * u, t = crag(u), k = 0.35 + 0.25 * rnd(), foot = -0.05 + (rnd() < 0.5 ? 0.26 * rnd() : 0), bend = (rnd() - 0.4) * 0.05, away = open === s ? -1 : 1;
+    c.fillStyle = lgrad(c, 0, -h * t, 0, 0, [[0, css(deep, 0.34)], [1, css(deep, 0.08)]]);
+    c.fill(polyPath([at(u, 1.1), at(u + bend + fall * 0.4, t * k), at(u + fall, foot), at(u + fall + away * q * 0.7, foot), at(u + bend + fall * 0.4 + away * q * 1.2, t * k * 0.8), at(u + away * q * 0.8, 1.1)]));
+    c.fillStyle = css(deep, 0.5);
+    c.fill(polyPath([at(u - 0.012, 1.1), at(u + 0.014, 1.1), at(u + bend + fall * 0.4 + 0.008, t * k), at(u + fall, foot), at(u + bend + fall * 0.4 - 0.008, t * k)]));
+    c.fillStyle = css(lit, 0.13);
+    c.fill(polyPath([at(u, 1.1), at(u - away * q * 0.5, 1.1), at(u + bend + fall * 0.4 - away * q * 0.36, t * k), at(u + fall, foot), at(u + bend + fall * 0.4, t * k)]));
   }
-  const p = worn([[X(-0.03, 0), 2], [X(0, 0.5), -h * 0.36], ...crown, [X(1.01, 0.5), -h * 0.34], [X(1.05, 0), 2]], Math.min(step * 0.16, h * 0.1));
-  c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(base, lit, 0.16)], [0.3, base], [1, mixs(base, deep, 0.32)]]);
-  c.fill(p);
-  c.save(); onto(c, p);
-  for (let i = 0; i < n; i++) {
-    const a = at[i]!, b = at[i + 1]!, lean = 0.05 * (rnd() - 0.5), tone = rnd(), long = 0.4 + 0.5 * rnd(), W = Math.abs(X(b, 1) - X(a, 1));
-    c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, css(tone < 0.6 ? deep : lit, tone < 0.6 ? 0.08 + 0.2 * tone : 0.1)], [1, css(tone < 0.6 ? deep : lit, 0)]]);
-    c.fill(polyPath([[X(a, 1), -h * 1.1], [X(b, 1), -h * 1.1], [X(b + lean, 0), 3], [X(a, 0), 3]]));
-    // The joint: a crack that closes on the way down.
-    if (i) { const m = Math.max(0.5, W * 0.05); c.fillStyle = css(deep, 0.5); c.fill(polyPath([[X(a, 1) - m, -h * 1.1], [X(a, 1) + m, -h * 1.1], [X(a, 0.6) + m * 0.5, -h * (1 - long * 0.6)], [X(a + lean * 0.4, 0.4), -h * (1 - long)]])); }
-    // Light on the edge of it that looks to the sun, and all over the facets at the end.
-    const right = own > 0 === s > 0 ? b : a, end = own > 0 === s > 0 ? 1 - b : a, k = end < 0.02 ? 1 : 0.2 + 0.3 * rnd(), deepIn = W * (end < 0.02 ? 0.92 : 0.22 + 0.16 * rnd()), x = X(right, 0.6);
-    c.fillStyle = lgrad(c, x + s * W * 0.04, 0, x - s * deepIn, 0, [[0, css(lit, 0.96 * k)], [0.34, css(lit, 0.6 * k)], [1, css(lit, 0)]]);
-    c.fill(polyPath([[X(right, 1) + s * 4, -h * 1.1], [X(right, 1) - s * deepIn, -h * 1.1], [X(right, 0.4) - s * deepIn * 0.4, -h * (1 - long)], [X(right, 0) - s * deepIn * (end < 0.02 ? 0.3 : 0), end < 0.02 ? 3 : -h * (1 - long) * 0.6], [X(right, 0) + s * 4, end < 0.02 ? 3 : -h * (1 - long) * 0.6]]));
+  if (sunny) {
+    const edge = [at(0.7, 1.12), at(0.8, 0.86), at(0.86, 0.62), at(0.94, 0.4), at(0.98, 0.16), at(1.07, -0.05), at(1.4, -0.05), at(1.4, 1.12)];
+    c.fillStyle = lgrad(c, X(1.12), -h * 0.36, X(0.78), -h * 0.52, [[0, css(lit, 0.95)], [0.45, css(lit, 0.6)], [1, css(lit, 0.12)]]);
+    c.fill(polyPath(edge));
   }
+  c.fillStyle = css(vivid(mixs(lit, '#FFFFFF', 0.08), 1.15), sunny ? 0.72 : 0.3);
+  c.fill(beyond(mass, -s * Math.min(w * 0.02, h * 0.04), h * 0.022), 'evenodd');
   c.restore();
 }
 /** A broad-leaved tree on a rim: pads of leaves held out on a bent bare trunk, each lobed above and flat beneath. */
@@ -717,7 +876,7 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: RidgeOptions 
       if (room < high * 0.3) continue;
       cliffs.push({ x, y: lerp(top, h, 0.5 + 0.42 * rnd()), w: cw, h: room * (0.26 + 0.2 * rnd()), step: cw * 0.36, base: mixs(stone, air, 0.12), lit: mixs(stone, lit, 0.8), deep: mixs(stone, k.leafNear, 0.5) });
     }
-    woods(c, rnd, path, w, h, tree, sun, base, [lit, lit, mixs(lit, k.leafLit, 0.4)], deep, air, cliffs);
+    woods(c, rnd, path, w, h, tree, sun, { base, deep, air, lits: [lit, mixs(lit, k.leafLit, 0.4)] }, cliffs);
   }
   c.restore();
 }
@@ -1102,109 +1261,94 @@ export interface LakeOptions {
   path?: number;
 }
 /**
- * Still water (0..w, 0..h), its horizon along the top edge (07). Far off it has the low sky's colour, paled, and it
- * deepens to its own on the way here. Under the sun it is orange, and down the middle runs one bright column about half
- * as wide as the disc, whole at the horizon, its sides frayed into fine level strokes, breaking into loose patches near
- * us. The rest is left calm. Return its result from the painter and the path glitters once the stage is stirred
- * (Stage.stir).
+ * Still water (0..w, 0..h), its horizon along the top edge (07). Away from the sun it is the lake's own deep colour, with
+ * only a breath of the far shore's air along the horizon. Under the sun lies a pool of its fire, wide at the horizon and
+ * drawn in toward us, and down the middle of that a path of light about as wide as the disc: packed level strokes far
+ * off, then the lake's dark cuts in between them and long orange tatters drift out to both sides. Return its result from
+ * the painter and the path glitters once the stage is stirred (Stage.stir).
  */
 export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = {}): { path?: SunPath } {
-  const k = R.c, rnd = mulberry32(o.seed ?? 24), base = o.base ?? k.water, lit = o.lit ?? mixs(sunColor(R), k.skyLow, 0.06);
+  const k = R.c, rnd = mulberry32(o.seed ?? 24), lit = o.lit ?? mixs(sunColor(R), k.skyLow, 0.06);
   const shine = o.sun !== null, sun = (o.sun ?? 0.8) * w, glare = clamp(o.glare ?? 1), m = Math.min(w, h * 3), W = o.path ?? m * 0.02;
-  // The sky it mirrors: the band over the horizon, taken down toward the zenith's colour, then less and less of it.
-  const sky = mixs(mixs(k.skyMid, k.skyTop, 0.42), k.haze, 0.22), far = mixs(base, sky, 0.9), mid = mixs(base, mixs(sky, k.skyTop, 0.6), 0.62), near = mixs(base, k.skyTop, 0.26);
+  const base = vivid(o.base ?? k.water, 1.2), deep = vivid(mixs(o.base ?? k.water, k.leafMid, 0.46), 1.22), sky = mixs(k.hill, k.haze, 0.34), far = mixs(base, sky, 0.62);
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, far], [0.09, mixs(far, mid, 0.34)], [0.22, mid], [0.44, near], [1, mixs(near, base, 0.7)]]);
+  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, far], [0.05, mixs(far, base, 0.42)], [0.17, base], [0.5, mixs(base, deep, 0.5)], [1, deep]]);
   c.fillRect(0, 0, w, h);
-  const hot = mixs(k.skyLow, k.haze, 0.42);
+  const hot = mixs(k.skyLow, k.haze, 0.4), gold = mixs(k.sunEdge, k.lampLight, 0.24);
   if (shine) {
-    // The low sky's fire on it, wide at the horizon and drawn in toward us.
-    const reach = Math.max(W * 13, m * 0.2);
-    c.save(); c.translate(sun, 0); c.scale(1, (h * 0.94) / reach);
-    c.fillStyle = rgrad(c, 0, 0, reach, [[0, css(hot, 0.95 * glare)], [0.16, css(hot, 0.86 * glare)], [0.4, css(mixs(hot, sky, 0.5), 0.6 * glare)], [0.7, css(sky, 0.26 * glare)], [1, css(sky, 0)]]);
-    c.fillRect(-reach, 0, reach * 2, reach); c.restore();
+    const fire = (reach: number, long: number, stops: [number, string][]) => {
+      c.save(); c.translate(sun, 0); c.scale(1, (h * long) / reach);
+      c.fillStyle = rgrad(c, 0, 0, reach, stops); c.fillRect(-reach, 0, reach * 2, reach); c.restore();
+    };
+    fire(W * 12, 0.96, [[0, css(hot, 0.96 * glare)], [0.2, css(hot, 0.82 * glare)], [0.42, css(k.haze, 0.5 * glare)], [0.7, css(mixs(k.haze, k.hill, 0.55), 0.2 * glare)], [1, css(k.hill, 0)]]);
+    fire(W * 3.7, 0.98, [[0, css(gold, 0.95 * glare)], [0.34, css(gold, 0.72 * glare)], [0.66, css(mixs(gold, hot, 0.6), 0.3 * glare)], [1, css(hot, 0)]]);
   }
+  // Many strokes of one tone go down as one shape: that is what makes a thousand of them cheap.
+  const strokes = (n: number, tone: string, alpha: number, put: (p: Path2D, i: number) => void) => { const p = new Path2D(); for (let i = 0; i < n; i++) put(p, i); c.fillStyle = css(tone, alpha); c.fill(p); };
   // Calm reaches: wide, faint, and mostly far off.
-  for (let i = 0; i < 9; i++) {
-    const v = 0.05 + 0.85 * ((i + rnd()) / 9) ** 1.5, p = new Path2D();
-    dash(p, rnd, w * rnd(), h * v, w * (0.4 + 0.5 * rnd()), h * (0.01 + 0.026 * v));
-    c.fillStyle = css(mixs(mid, sky, 0.7), (0.07 + 0.1 * rnd()) * (1 - 0.6 * v)); c.fill(p);
-  }
-  // Fine lines that follow the surface away from us, closer together with distance.
-  for (const [col, alpha, count] of [[mixs(near, base, 0.6), 0.26, 130], [mixs(mid, sky, 0.6), 0.3, 110]] as const) {
-    for (let part = 0; part < 3; part++) {
-      const p = new Path2D();
-      for (let i = 0; i < count; i++) {
-        const v = rnd() ** 1.7;
-        dash(p, rnd, w * rnd(), h * v, m * (0.016 + 0.09 * v) * (0.3 + 1.4 * rnd() ** 2), h * (0.0012 + 0.0034 * v));
-      }
-      c.fillStyle = css(col, alpha * (0.4 + 0.3 * part)); c.fill(p);
-    }
-  }
-  // Long streaks of sky across the water, gathered toward the light.
-  for (let i = 0; i < 20; i++) {
-    const v = 0.1 + 0.84 * rnd(), p = new Path2D(), x = shine && i % 3 ? sun + (rnd() + rnd() - 1) * m * 0.4 : w * rnd(), l = m * (0.06 + 0.22 * rnd() ** 1.6) * (0.5 + v);
-    dash(p, rnd, x, h * v, l, h * (0.0026 + 0.004 * v));
-    if (rnd() < 0.5) dash(p, rnd, x + l * (rnd() - 0.5) * 0.7, h * (v + 0.006 + 0.005 * v), l * (0.3 + 0.3 * rnd()), h * (0.002 + 0.0026 * v));
-    c.fillStyle = css(mixs(sky, shine ? hot : k.haze, 0.45), (0.28 + 0.36 * rnd()) * (shine ? 1 : 0.6)); c.fill(p);
-  }
+  for (let i = 0; i < 8; i++) strokes(1, i % 3 ? mixs(base, sky, 0.6) : deep, 0.1 + 0.12 * rnd(), (p) => { const v = 0.04 + 0.85 * ((i + rnd()) / 8) ** 1.6; dash(p, rnd, w * rnd(), h * v, w * (0.3 + 0.5 * rnd()), h * (0.01 + 0.03 * v)); });
+  // The surface: fine level lines, closer together with distance, darker and paler than the water.
+  for (const [tone, alpha] of [[deep, 0.3], [deep, 0.5], [mixs(base, sky, 0.62), 0.26], [mixs(base, sky, 0.8), 0.4]] as const)
+    strokes(150, tone, alpha, (p) => { const v = rnd() ** 1.7; dash(p, rnd, w * rnd(), h * v, m * (0.014 + 0.08 * v) * (0.3 + 1.5 * rnd() ** 2), h * (0.0014 + 0.0036 * v)); });
+  // Threads of the low sky lie across all of it, gathered toward the light.
+  const thread = shine ? mixs(k.haze, k.skyLow, 0.5) : mixs(k.haze, k.hill, 0.3);
+  for (const alpha of [0.24, 0.4, 0.62])
+    strokes(shine ? 24 : 12, thread, alpha * (shine ? 1 : 0.6), (p, i) => {
+      const v = 0.06 + 0.92 * rnd() ** 0.9, x = shine && i % 5 > 1 ? sun + (rnd() + rnd() - 1) * m * 0.34 : w * rnd(), l = m * (0.03 + 0.13 * rnd() ** 1.8) * (0.4 + v);
+      dash(p, rnd, x, h * v, l, h * (0.0022 + 0.0042 * v));
+      if (rnd() < 0.4) dash(p, rnd, x + l * (rnd() - 0.5) * 0.8, h * (v + 0.005 + 0.006 * v), l * (0.3 + 0.3 * rnd()), h * (0.0016 + 0.003 * v));
+    });
   if (shine && glare > 0) {
-    const gold = mixs(lit, k.skyLow, 0.5);
-    // Orange on both sides of the column: fine level strokes, dense beside it.
-    for (let i = 0; i < 520; i++) {
-      const v = (i / 520) ** 1.3, p = new Path2D(), off = (rnd() < 0.5 ? -1 : 1) * W * (0.6 + (1.5 + 0.9 * v) * rnd() ** 1.5);
-      dash(p, rnd, sun + off, h * v * 0.95, W * (0.9 + 1.3 * v) * (0.5 + rnd()), h * (0.0014 + 0.0056 * v) * (0.7 + 0.7 * rnd()));
-      c.fillStyle = css(mixs(hot, gold, 0.2 + 0.5 * rnd()), glare * (0.3 + 0.36 * rnd()) * (1 - v) ** 0.36); c.fill(p);
-    }
-    // The column: row on row of strokes, whole far off. From half way they part, longer and shorter, and wander.
-    for (let y = -h * 0.002, i = 0; y < h * 0.9; i++) {
-      const v = Math.max(0, y / h), t = h * (0.002 + 0.0105 * v), p = new Path2D(), loose = clamp((v - 0.26) / 0.62), l = W * (1.86 + 0.42 * rnd() ** 2 - loose * (0.5 - 0.9 * rnd()));
-      dash(p, rnd, sun + W * (0.12 + 0.6 * loose) * (rnd() - 0.5), y + t * 0.5, l, t * (1.7 - 0.6 * loose));
-      if (rnd() < 0.4 + 0.5 * loose) dash(p, rnd, sun + W * (rnd() < 0.5 ? -1 : 1) * (0.84 + 0.4 * rnd() + 0.8 * loose), y + t * rnd(), W * (0.4 + 0.6 * rnd()), t * 0.8);
-      c.fillStyle = css(mixs(lit, gold, clamp(0.16 * rnd() + v * 1.15)), glare * (1 - loose) ** 0.24); c.fill(p);
-      y += t * (0.4 + 0.7 * loose + 0.4 * rnd() * loose);
-    }
+    // Tatters of fire on both sides, longer and further out toward us.
+    for (const [tone, alpha] of [[hot, 0.5], [mixs(hot, gold, 0.4), 0.62], [mixs(hot, gold, 0.7), 0.7]] as const)
+      strokes(84, tone, alpha * glare, (p) => { const v = rnd() ** 1.15, off = (rnd() < 0.5 ? -1 : 1) * W * (0.7 + (1.1 + 3.4 * v) * rnd() ** 1.6); dash(p, rnd, sun + off, h * v * 0.97, W * (0.5 + 1.9 * v) * (0.4 + 1.1 * rnd()), h * (0.0018 + 0.0066 * v) * (0.6 + 0.7 * rnd())); });
+    // The path: row on row of strokes whose ends never line up. Whole at the horizon, it opens on the way here.
+    const rows = (tone: string, alpha: number, n: number, wide: number, to: number) => strokes(n, tone, alpha * glare, (p, i) => {
+      const v = ((i + rnd()) / n) ** 1.32 * to, spread = W * (0.62 + 0.9 * v) * wide;
+      dash(p, rnd, sun + spread * (rnd() + rnd() - 1) * 1.5, h * v, W * (1.7 - 0.7 * v) * (0.35 + 1.15 * rnd()) * wide, h * (0.0028 + 0.0066 * v) * (0.6 + 0.6 * rnd()));
+    });
+    rows(gold, 0.8, 170, 1.25, 0.98);
+    rows(mixs(lit, gold, 0.5), 0.86, 170, 1, 0.95);
+    // The lake shows between them, more of it with every wave nearer.
+    strokes(90, mixs(base, hot, 0.4), 0.5 * glare, (p) => { const v = 0.16 + 0.82 * rnd() ** 0.8; dash(p, rnd, sun + W * (rnd() - 0.5) * (2.4 + 2 * v), h * v, W * (0.5 + 1.1 * rnd()), h * (0.002 + 0.006 * v)); });
+    rows(lit, 0.96, 190, 0.7, 0.92);
   }
   c.restore();
   return shine && glare > 0 ? { path: { x: sun, y: 0, r: W, h: h * 0.9 } } : {};
 }
 /**
  * What stands on the far side of still water, seen in it: `art` (w by h above the waterline, its foot at the origin) upside
- * down in one flat deep tone, drawn out and swaying a little, so its tips are soft. Level strokes of the sky cross it, more
- * of them on the way here. `tall`: how much of h the art really fills. The image is gone by there, so its tips never end
- * as loose specks.
+ * down in one flat deep tone, drawn out and swaying a little, so its tips are soft. Level strokes of the `water` cross it,
+ * more of them on the way here. `tall`: how much of h the art really fills. The image is gone by there, so its tips never
+ * end as loose specks.
  */
-function mirror(c: C2, rnd: Rnd, art: CanvasImageSource & { width: number; height: number }, w: number, depth: number, tone: string, sky: string, alpha: number, tall: number) {
-  sheetOver(c, -w * 0.54, 0, w * 1.08, depth, (g, s) => {
-    const rows = Math.max(1, Math.ceil(depth * s)), foot = art.height, a = rnd() * TAU, b = rnd() * TAU, ripple = 1 / Math.max(1, s);
-    // Three images, a little shorter and longer than each other: their tips blur downward and nowhere else.
-    for (const [long, share] of [[1.07, 0.5], [1, 0.62], [0.93, 1]] as const) {
-      g.globalAlpha = share;
-      for (let y = 0; y < rows; y++) {
-        const v = y / rows, sy = foot * (1 - (v + 1 / rows) / long), sh = foot / rows / long;
-        if (sy < 0) break;
-        const q = y * ripple, dx = w * v ** 0.7 * (0.0036 * Math.sin(q * 0.38 + a) + 0.0024 * Math.sin(q * 0.97 + b) + 0.0012 * Math.sin(q * 2.3 + a + b));
-        g.drawImage(art, 0, sy, art.width, sh, -w / 2 + dx, y / s, w, 1.6 / s);
-      }
-    }
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'source-in';
-    g.fillStyle = lgrad(g, 0, 0, 0, depth, [[0, css(tone, alpha)], [0.3 * tall, css(tone, alpha * 0.8)], [tall * 0.7, css(tone, alpha * 0.46)], [Math.min(1, tall * 1.04), css(tone, 0)], [1, css(tone, 0)]]);
-    g.fillRect(-w, 0, 2 * w, depth);
-    // The sky shows again between the ripples.
-    g.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 34; i++) {
-      const v = 0.1 + 0.9 * rnd() ** 0.7, p = new Path2D();
-      dash(p, rnd, w * (rnd() - 0.5), depth * v, w * (0.06 + 0.3 * rnd() ** 1.5), Math.max(0.8 / s, depth * (0.004 + 0.01 * v)));
-      g.fillStyle = `rgba(0,0,0,${(0.16 + 0.42 * v).toFixed(3)})`; g.fill(p);
-    }
-    g.globalCompositeOperation = 'source-over';
-    for (let i = 0; i < 8; i++) {
-      const v = 0.05 + 0.6 * rnd(), p = new Path2D();
-      dash(p, rnd, w * (rnd() - 0.5) * 0.84, depth * v, w * (0.05 + 0.2 * rnd()), Math.max(0.7 / s, depth * 0.005));
-      g.fillStyle = css(sky, 0.2 + 0.24 * rnd()); g.fill(p);
-    }
-  });
+function mirror(c: C2, rnd: Rnd, art: HTMLCanvasElement, w: number, depth: number, tone: string, water: string, sky: string, alpha: number, tall: number) {
+  // It is soft, so it is made at half size and in two steps: three images over each other, a little shorter and longer
+  // than one another, whose tips blur downward and nowhere else, and then those moved sideways band by band.
+  const fine = densityOf(c), s = Math.min(1.2, fine * 0.5), wide = Math.max(2, Math.ceil(w * s)), rows = Math.max(2, Math.ceil(depth * s)), side = Math.ceil(wide * 0.012) + 1;
+  const canvas = (pw: number) => { const cv = document.createElement('canvas'); cv.width = pw; cv.height = rows; return cv; };
+  const still = canvas(wide), cv = canvas(wide + 2 * side), p = still.getContext('2d', { willReadFrequently: true })!, q = cv.getContext('2d', { willReadFrequently: true })!;
+  p.scale(1, -1);
+  for (const [long, share] of [[1.07, 0.5], [1, 0.62], [0.93, 1]] as const) { p.globalAlpha = share; p.drawImage(art, 0, -rows * long, wide, rows * long); }
+  const a = rnd() * TAU, b = rnd() * TAU;
+  for (let y = 0; y < rows; y += 2) {
+    const u = y / s, dx = wide * (y / rows) ** 0.7 * (0.0036 * Math.sin(u * 0.38 + a) + 0.0024 * Math.sin(u * 0.97 + b) + 0.0012 * Math.sin(u * 2.3 + a + b));
+    q.drawImage(still, 0, y, wide, 2, side + dx, y, wide, 2);
+  }
+  q.globalCompositeOperation = 'source-in';
+  q.fillStyle = lgrad(q, 0, 0, 0, rows, [[0, css(tone, alpha)], [0.3 * tall, css(tone, alpha * 0.8)], [tall * 0.7, css(tone, alpha * 0.46)], [Math.min(1, tall * 1.04), css(tone, 0)], [1, css(tone, 0)]]);
+  q.fillRect(0, 0, cv.width, rows);
+  c.drawImage(cv, -w / 2 - side / s, 0, cv.width / s, rows / s);
+  still.width = still.height = cv.width = cv.height = 1;
+  // The water shows again between the ripples, and here and there the sky.
+  for (let i = 0; i < 4; i++) {
+    const p = new Path2D();
+    for (let j = 0; j < 9; j++) { const v = 0.08 + 0.9 * ((i + rnd()) / 4) ** 0.8; dash(p, rnd, w * (rnd() - 0.5) * (1 - 0.3 * v), depth * v, w * (0.05 + 0.26 * rnd() ** 1.5), Math.max(0.8 / fine, depth * (0.004 + 0.01 * v))); }
+    c.fillStyle = css(water, 0.2 + 0.13 * i); c.fill(p);
+  }
+  const glints = new Path2D();
+  for (let i = 0; i < 8; i++) dash(glints, rnd, w * (rnd() - 0.5) * 0.84, depth * (0.05 + 0.6 * rnd()), w * (0.05 + 0.2 * rnd()), Math.max(0.7 / fine, depth * 0.005));
+  c.fillStyle = css(sky, 0.3); c.fill(glints);
 }
 export interface IslandOptions {
   seed?: number; base?: string; lit?: string;
@@ -1220,14 +1364,16 @@ export interface IslandOptions {
  * in the lake. Some are long points that run down to the tip in a row of firs. The others stand high to the end, stop in
  * a cliff and leave a spit beyond it with a tree or two.
  */
-export function paintIsland(c: C2, w: number, h: number, R: Rig, o: IslandOptions = {}) {
+export const paintIsland = (c: C2, w: number, h: number, R: Rig, o: IslandOptions = {}) => island(c, w, h, R, o);
+/** The same. A picture with many islands gives them one `grove`. */
+export function island(c: C2, w: number, h: number, R: Rig, o: IslandOptions = {}, grove?: Grove) {
   if (!(w > 0 && h > 0)) return;
   const seed = o.seed ?? 28, k = R.c, rnd = mulberry32(seed), base = o.base ?? k.leafMid, lit = o.lit ?? k.leafMoon;
   // Moving the light should neither turn the island round nor move its trees.
   const side = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1, crest = o.crest ?? (hash(seed, 42) < 0.5 ? -1 : 1), reach = clamp(o.reflection ?? 0.72, 0, 1.4);
-  const deep = mixs(base, k.leafNear, 0.36), rock = mixs(k.hill, base, 0.52), sand = mixs(mixs(base, lit, 0.4), k.hill, 0.3), air = mixs(base, mixs(k.hill, k.water, 0.5), 0.62);
+  const deep = mixs(base, k.leafNear, 0.36), rock = vivid(mixs(k.hill, base, 0.62), 1.2), sand = mixs(mixs(base, lit, 0.4), k.hill, 0.3), air = mixs(base, mixs(k.hill, k.water, 0.5), 0.62);
   // Along the island: 0 at the end of the tail, 1 at the tip.
-  const point = w > h * 2.6 && hash(seed, 7) < 0.5, X = (v: number) => (crest > 0 ? v : 1 - v) * w, tree = clamp(h * 0.2, 2, w * 0.07);
+  const point = w > h * 2.6 && hash(seed, 7) < 0.5, X = (v: number) => (crest > 0 ? v : 1 - v) * w, tree = 2 * 1.5 ** Math.round(Math.log(clamp(h * 0.2, 2, Math.max(2, w * 0.07)) / 2) / Math.log(1.5));
   const peak = (point ? 0.38 : 0.52) + 0.14 * rnd(), end = point ? 0.965 : 0.84 + 0.03 * rnd(), H = h * (0.56 + 0.09 * rnd()), f1 = rnd() * TAU, f2 = rnd() * TAU;
   const rise = (v: number) => {
     if (v <= 0.015 || v >= end) return 0;
@@ -1236,10 +1382,11 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: IslandOption
   };
   const n = clamp(Math.ceil(w / 5), 48, 320), path: Pt[] = [];
   for (let i = 0; i <= n; i++) path.push([(i / n) * w, h - rise(crest > 0 ? i / n : 1 - i / n)]);
-  const cv = document.createElement('canvas'), at = CanvasRenderingContext2D.prototype.getTransform.call(c), s = Math.min(3, Math.max(0.5, Math.hypot(at.a, at.b)));
-  cv.width = Math.max(2, Math.ceil(w * s)); cv.height = Math.max(2, Math.ceil(h * s));
+  const cv = document.createElement('canvas'), at = CanvasRenderingContext2D.prototype.getTransform.call(c), s = Math.min(3, Math.max(0.5, Math.hypot(at.a, at.b))), part = (v: number) => v - Math.floor(v);
+  const fx = part(at.e - (w / 2) * s), fy = part(at.f - h * s);
+  cv.width = Math.max(2, Math.ceil(w * s + fx)); cv.height = Math.max(2, Math.ceil(h * s + fy));
   const g = cv.getContext('2d', { willReadFrequently: true })!;
-  g.scale(cv.width / w, cv.height / h);
+  g.translate(fx, fy); g.scale(s, s);
   // The spit: a low back of ground, and what found a hold on it.
   const low = h * (point ? 0.022 : 0.05 + 0.02 * rnd()), from = end - 0.09, spit = new Path2D();
   spit.moveTo(X(from), h + 2); spit.lineTo(X(from), h - low);
@@ -1253,16 +1400,16 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: IslandOption
   g.fillStyle = lgrad(g, 0, h - low * 1.8, 0, h, [[0, side === crest ? mixs(sand, lit, 0.34) : mixs(sand, deep, 0.4)], [1, mixs(rock, deep, 0.4)]]); g.fill(spit);
   // The land, and what grows on it. Rocks and trees share one order, from the back to the shore.
   g.fillStyle = lgrad(g, 0, h - H, 0, h, [[0, mixs(base, deep, 0.56)], [1, mixs(base, air, 0.3)]]); g.fill(polyPath([...path, [w, h], [0, h]]));
-  const stone = { base: rock, lit: mixs(lit, k.skyMid, 0.3), deep: mixs(rock, k.leafNear, 0.5) }, rocks: Outcrop[] = [], foot = tree * 0.26;
-  if (!point) { const rw = Math.min(w * 0.19, H * 1.15); rocks.push({ x: X(end - 0.045) - (crest * rw) * 0.32, y: h + foot, w: rw, h: rise(end - 0.08) * 0.98 + foot, step: rw * 0.27, ...stone }); }
+  const stone = { base: mixs(rock, k.leafNear, 0.2), lit: vivid(mixs(lit, k.skyMid, 0.3), 1.1), deep: mixs(rock, k.leafNear, 0.62) }, rocks: Outcrop[] = [], foot = tree * 0.26;
+  if (!point) { const rw = Math.min(w * 0.19, H * 1.15); rocks.push({ x: X(end - 0.045) - (crest * rw) * 0.32, y: h + foot, w: rw, h: rise(end - 0.08) * 0.98 + foot, step: rw * 0.27, face: crest, ...stone }); }
   for (let i = 0; i < (w > h * 2 ? 2 : 1); i++) {
     const v = (point ? 0.52 : 0.2) + 0.24 * i + 0.14 * rnd(), rh = Math.min(rise(v) * 0.5, h * (0.09 + 0.12 * rnd())), rw = rh * (1.6 + 2 * rnd());
-    if (rh > h * 0.05) rocks.push({ x: X(v), y: h + foot * (rnd() < 0.5 ? 1 : 0.2), w: rw, h: rh + foot, step: rh * 0.8, base: rock, lit: mixs(rock, stone.lit, 0.55), deep: stone.deep });
+    if (rh > h * 0.05) rocks.push({ x: X(v), y: h + foot * (rnd() < 0.5 ? 1 : 0.2), w: rw, h: rh + foot, step: rh * 0.8, base: stone.base, lit: mixs(rock, stone.lit, 0.6), deep: stone.deep, face: rnd() < 0.5 ? 1 : -1 });
   }
-  woods(g, rnd, path, w, h, tree, side > 0 ? w * 4 : -w * 3, base, [lit, lit, mixs(lit, k.leafLit, 0.5)], deep, air, rocks, (x) => 0.1 + 0.8 * clamp(side > 0 ? x / w : 1 - x / w) ** 1.3);
+  woods(g, rnd, path, w, h, tree, side > 0 ? w * 4 : -w * 3, { base, deep, air, lits: [lit, mixs(lit, k.leafLit, 0.5)] }, rocks, (x) => 0.1 + 0.8 * clamp(side > 0 ? x / w : 1 - x / w) ** 1.3, grove);
   // Upside down in the water, in the lake's own deep colour.
-  if (reach > 0) mirror(c, rnd, cv, w, h * reach, mixs(mixs(k.water, k.leafTeal, 0.36), base, 0.2), mixs(k.haze, k.hill, 0.5), 0.88, clamp((H + tree * 1.1) / h, 0.3, 1));
-  c.drawImage(cv, -w / 2, -h, w, h);
+  if (reach > 0) mirror(c, rnd, cv, w, h * reach, mixs(vivid(mixs(k.water, k.leafTeal, 0.4), 1.15), base, 0.2), vivid(k.water, 1.2), mixs(k.haze, k.hill, 0.5), 0.88, clamp((H + tree * 1.1) / h, 0.3, 1));
+  c.drawImage(cv, -w / 2 - fx / s, -h - fy / s, cv.width / s, cv.height / s);
   cv.width = cv.height = 1;
   c.save(); c.translate(-w / 2, 0);
   // A pale line where the land meets the water, thin and uneven, and a last glint off each tip.
@@ -1274,7 +1421,7 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: IslandOption
     dash(tip, rnd, X(v), t * 0.3, l, t * 0.9);
     c.fillStyle = css((X(v) > w / 2 ? 1 : -1) === side ? mixs(k.skyLow, k.waterLit, 0.5) : pale, 0.8); c.fill(tip);
   }
-  c.fillStyle = css(pale, 0.7); c.fill(shore);
+  c.fillStyle = css(pale, 0.5); c.fill(shore);
   // Flat stones and little beaches reach out past the line, so it isn't ruled.
   for (let i = 0; i < 6; i++) {
     const v = 0.06 + 0.84 * ((i + rnd()) / 6), l = Math.min(w * 0.11, h * (0.12 + 0.5 * rnd())), q = Math.max(0.8, h * (0.012 + 0.016 * rnd())), stone = new Path2D(), wet = new Path2D();

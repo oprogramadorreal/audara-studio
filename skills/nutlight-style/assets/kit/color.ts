@@ -86,11 +86,12 @@ export function litBy(base: Col, light: Col, k: number): string {
 }
 /** The same colour with `k` times as much colour in it. Its lightness and hue stay. Mixing a blue with an orange loses it. */
 export const vivid = (c: Col, k: number): string => { const [L, C, H] = lch(c); return hex(fromLch([L, C * k, H])); };
-/** What a light looks like where it is nearly gone: a lamp's yellow sinks to amber and rose, a cyan to blue. */
+/** What a light looks like where it is nearly gone: a lamp's yellow sinks to amber, a cyan to blue, both richer. An orange
+ * stays orange: sent on toward rose it turns every floor and sky it falls on pink. */
 export function ebb(light: Col): string {
   const [L, C, H] = lch(light), warm = smoothstep(20, 60, (H + 360) % 360) * (1 - smoothstep(110, 135, (H + 360) % 360)), cool = smoothstep(175, 195, (H + 360) % 360) * (1 - smoothstep(250, 270, (H + 360) % 360));
   const k = smoothstep(0.03, 0.09, C) * smoothstep(0.35, 0.6, L);
-  return hex(fromLch([L * (1 - 0.16 * k * (warm + cool)), C * (1 + 0.3 * k * (warm + cool)), H + k * (cool * 26 - warm * 62)]));
+  return hex(fromLch([L * (1 - 0.16 * k * (warm + cool)), C * (1 + 0.3 * k * (warm + cool)), H + k * (cool * 26 - warm * Math.min(34, Math.max(0, H - 46)))]));
 }
 /** Scale a colour's linear value (gain > 1 glows: the engine's bloom takes values above ~0.9-1.1, per act). */
 export function gain(c: Col, g: number): RGB {

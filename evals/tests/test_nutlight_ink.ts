@@ -2258,7 +2258,8 @@ try {
   assert.ok(Math.abs(bled[1]!.side / bled[1]!.green - bled[5]!.side / bled[5]!.green) > 2, 'the plants stood still');
   // A light from behind runs along the edge of the head. As a turn
   // brings the far eye up to that edge it tinted the white of it, and
-  // the eye looked sore. The fur over the brow does take the light.
+  // the eye looked sore. The fur over the brow and beside the eye does
+  // take the light: left out there, the line broke off in two steps.
   const edges = await page.evaluate(async () => {
     const T = await import('/@id/three');
     const N = await import('/src/nutlight/index.ts');
@@ -2269,7 +2270,7 @@ try {
     const st = new N.Stage({ renderer, params: {}, W: w, H: h, id: 'edges' }, N.rig('hub'));
     const actor = new N.Squirrel(N.CAST.amber, { height: 640 }), rows: Record<string, number>[] = [];
     try {
-      for (const face of [1, -1]) for (const yaw of [42, 49, 56]) {
+      for (const face of [1, -1]) for (const [yaw, rx] of [[42, 6.7], [49, 6.2], [56, 4.8]] as const) {
         const p = { ...N.POSE.stand, yaw: (yaw * Math.PI) / 180, turn: 0 }, x = 320 - 60 * face, y = 700;
         const o = { view: 'front', face, scale: 1.2 } as const;
         for (const buffer of [plain, lit]) {
@@ -2290,7 +2291,7 @@ try {
           const X = (c * px + s * py) / k - ink.far[0], Y = (c * py - s * px) / k - ink.far[1];
           // (a pixel the contour half covers keeps up to half of the light)
           if (X < -40 || X > 40 || Math.max(...[0, 1, 2].map((q) => Math.abs(lit[4 * i + q] - plain[4 * i + q]))) < 144) continue;
-          if (X > -8 && Y > -30 && Y < 22) seen.eye++;
+          if (X > -8 && (X / rx) ** 2 + ((Y + 2) / 26) ** 2 < 0.8) seen.eye++;
           if (Y > -66 && Y < -46) seen.fur++;
         }
         rows.push(seen);

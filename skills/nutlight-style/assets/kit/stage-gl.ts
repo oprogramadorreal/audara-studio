@@ -279,13 +279,12 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
     // not a wash: a nose stays a nose)
     float edge = sat((a - a3) / max(a, 1e-3)), skirt = sat((a - b2) / max(a, 1e-3));
     if (L.w < 0.0) {
-      // A low sun behind the subject. Its line is widest where the outline looks straight at the sun and is gone a
-      // quarter turn away, and it takes the light's own gold over the fur's colour, so it never reads as a white edge.
-      // Ink keeps its dark: gold over the far eye on the edge of a turned face made it brown glass.
-      float turned = smoothstep(0.32, 0.95, facing);
-      float Ar = sat(edge * LR.z * fall * fall * k) * turned * mix(0.05, 1.0, smoothstep(0.008, 0.11, lum));
-      vec3 gold = lc * lc * mix(vec3(1.0), vec3(1.0, 0.92, 0.74), 0.6);
-      c = mix(c, max(c, mix(c, gold, 0.72) * 1.12), Ar);
+      // A low sun behind the subject (07): a bright gold line, widest where the outline looks straight at the sun and
+      // gone a quarter turn away, with some of its glow inside it. Ink keeps its dark: gold over the far eye on the
+      // edge of a turned face made it brown glass.
+      float turned = smoothstep(0.1, 0.86, facing), F = LR.z * fall * fall * k;
+      float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * turned * mix(0.05, 1.0, smoothstep(0.008, 0.11, lum));
+      c = mix(c, max(c, mix(lc, vec3(1.0, 0.7, 0.27), 0.62) * 1.16), Ar);
     } else {
       float F = LR.z * fall * fall * fall * k * facing;
       float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * mix(0.5, 1.0, smoothstep(0.02, 0.12, lum));
