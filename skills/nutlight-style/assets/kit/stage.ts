@@ -10,11 +10,12 @@ import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
-import { edgePasses, hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, type PlanetKind, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
+import { edgePasses, hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, type PlanetPart, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
 import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIVE_PAD, type Art, type ArtOwner, type Layered } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 import { breeze, movesOf, setStir, type Wind } from './stir';
+import { paintNebula, type NebulaBand } from './nebula';
 
 /** A point: {x, y} or [x, y], with an optional own depth (d / third element) for lines that recede (each point
  * then fades into the haze by its own depth), and (objects only) a width multiplier w (a road narrowing with
@@ -236,7 +237,7 @@ type Pools = {
   sprites: SpriteBatch[]; fewSprites: SpriteBatch[];
   marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[];
   ribs: RibbonBatch[]; fewRibs: RibbonBatch[];
-  sky?: QuadPass; skyClip?: QuadPass; planets: { [K in PlanetKind]?: QuadPass }; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
+  sky?: QuadPass; skyClip?: QuadPass; planets: Record<string, QuadPass>; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
   edge?: ReturnType<typeof edgePasses>;
 };
 const POOLS: Pools = { sprites: [], fewSprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [], fewRibs: [], planets: {} };
@@ -507,6 +508,14 @@ export class Stage implements ArtOwner {
       this.warned = true;
       console.warn(`[illo budget] scene '${this.ctx.id}' has baked ${(this.texels / SCALE / SCALE / 1e6).toFixed(1)} megatexels (the budget is ${TEXEL_BUDGET.perScene / 1e6} per scene at --scale 1): bake far layers at res 0.5, share an Atlas, crop`);
     }
+  }
+  /** Banks of glowing gas along paths, for a sky: an Art of w by h to draw with `sprite`, the paths and the anchor from its
+   * middle. The GPU paints it once, in the time of a frame. */
+  nebula(w: number, h: number, bands: readonly NebulaBand[], o: { res?: number; light?: readonly [number, number, number?] } = {}): Art {
+    const density = (o.res ?? 0.6) * this.paintScale, rt = paintNebula(this.renderer, w, h, density, o.light ?? this.look.L, bands);
+    BUDGET.texels += rt.width * rt.height;
+    this.own(rt, rt.width * rt.height);
+    return { tex: rt.texture, u0: 0, v0: 0, u1: 1, v1: 1, w, h, pad: 0, ax: 0.5, ay: 0.5, srcMode: 0, rim: 0 };
   }
   /** @internal Leave a check of this scene for the preview's idle moments, a step at a time. False when it can't wait:
    * a render's page has to know before its first frame. */
@@ -1428,8 +1437,13 @@ export class Stage implements ArtOwner {
   planet(x: number, y: number, r: number, o: PlanetOpts = {}) {
     if ((o.alpha ?? 1) <= 0) return;
     this.flush();
-    const sf = o.surface, kind = !sf ? 'ROCK' : sf.grid ? 'CHART' : 'WORLD';
-    const p = POOLS.planets[kind] ??= planetPass(kind), u = p.u, l = this.look;
+    const sf = o.surface, parts: PlanetPart[] = [!sf ? 'ROCK' : sf.grid ? 'CHART' : 'WORLD'];
+    if (o.ring) parts.push('RING');
+    if (sf?.map) parts.push('MAP');
+    if (!sf && (o.bands ?? 0.3) > 0.34) parts.push('BELTS');
+    if (!sf && o.craters) parts.push('CRATERS');
+    if (sf?.fields || sf?.river) parts.push('FIELDS');
+    const p = POOLS.planets[parts.join()] ??= planetPass(parts), u = p.u, l = this.look;
     const [px, py, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const R = r * s, atm = o.atm ?? 0.08, ext = R * Math.max(1 + atm * 5, o.ring ? o.ring.outer * 1.05 : 0);
     if (px + ext < 0 || px - ext > this.bounds[0] || py + ext < 0 || py - ext > this.bounds[1] || this.culledByClip(px, py, ext, o)) return;
@@ -1457,12 +1471,12 @@ export class Stage implements ArtOwner {
     if (sf) {
       const mt = l.mat, cs = sf.cityScale ?? 60;
       const drawn = sf.map === 'earth';
-      u.mapK!.value = drawn ? 1 : 0; u.map!.value = drawn ? earthMap() : null;
+      u.map!.value = drawn ? earthMap() : null;
       u.landLevel!.value = sf.level ?? (drawn ? 0 : 0.05); u.surfScale!.value = sf.scale ?? 1.6;
       u.cloudK!.value = sf.clouds ?? 0.8; u.cloudScale!.value = sf.cloudScale ?? 2.2;
       u.cityK!.value = sf.cities ?? 0; u.cityScale!.value = cs; u.pxCell!.value = R / cs; // logical px per lattice cell
       // a world is lit by its own sun, not by the air of the setting it is seen from: these are daylight's
-      set3('cLand', hzc(lin(sf.land ?? '#4A7C68'))); set3('cLand2', hzc(lin(sf.land2 ?? '#7BAA78'))); set3('cOcean', hzc(lin(sf.ocean ?? '#0C49B4')));
+      set3('cLand', hzc(lin(sf.land ?? '#2B8660'))); set3('cLand2', hzc(lin(sf.land2 ?? '#86C062'))); set3('cOcean', hzc(lin(sf.ocean ?? '#0C49B4')));
       set3('cCloud', hzc(lin(sf.cloud ?? '#F8FBFF'))); set3('cCloudSh', hzc(lin(sf.cloudShade ?? '#93B2F0'))); set3('cCity', lin(sf.city ?? mt.city));
       const hp = sf.hot ?? [0, 0, 1]; set3('hotDir', [hp[0], hp[1], hp[2]]); u.hotK!.value = sf.hotK ?? 0; u.hotR2inv!.value = 1 / Math.max(1e-4, (sf.hotR ?? 0.05) ** 2);
       u.glintK!.value = sf.glint ?? (drawn ? 0 : 0.2);
@@ -1473,7 +1487,7 @@ export class Stage implements ArtOwner {
       const rw = (0.012 * R) / 38; // the river's width in px at this size
       u.riverK!.value = (sf.river ?? 0) * smootherstep(0.6, 2.2, rw); u.riverW!.value = 0.012;
       u.hotLand!.value = sf.hotLand ?? 0; u.speckK!.value = sf.specks ?? 0;
-      set3('cField', hzc(lin(sf.field ?? '#D0A65C'))); set3('cRoad', hzc(lin(sf.road ?? mt.street))); set3('cSpeck', hzc(lin(sf.speck ?? mt.wall)));
+      set3('cField', hzc(lin(sf.field ?? '#E0A850'))); set3('cRoad', hzc(lin(sf.road ?? mt.street))); set3('cSpeck', hzc(lin(sf.speck ?? mt.wall)));
       // the half vector between the light and the viewer (0, 0, 1), from the CPU
       const hx = L3[0]! / m3, hy = L3[1]! / m3, hz2 = L3[2]! / m3 + 1, hm = Math.hypot(hx, hy, hz2) || 1;
       set3('glintH', [hx / hm, hy / hm, hz2 / hm]);

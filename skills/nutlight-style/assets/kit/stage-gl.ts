@@ -700,13 +700,14 @@ export function skyPass(opaque = true) {
 /** A planet: a shaded sphere (soft terminator toward the night colour, latitude bands, craters), a fresnel
  * atmosphere inside the limb and a glow outside it, warm where the sun grazes it; optional rings. */
 export const LOWS = 12;
-/** What a globe is made of. Each kind is a shader of its own: weather and cities take seconds to compile, and most
- * planets have neither. rock: ground, belts and craters; world: land, sea and clouds; chart: the drawn map under a
- * graticule. */
-export type PlanetKind = 'ROCK' | 'WORLD' | 'CHART';
-export function planetPass(kind: PlanetKind) {
+/** What a globe is made of: bare ground, a world of land, sea and clouds, or a chart, the drawn map under a graticule.
+ * And what it has on it. Each mix is a shader of its own, without the dearest things a planet doesn't have: a crater that
+ * isn't there takes as long to compile as one that is. (More parts than these, and two views of one planet in a video
+ * become two shaders.) */
+export type PlanetPart = 'ROCK' | 'WORLD' | 'CHART' | 'MAP' | 'BELTS' | 'CRATERS' | 'RING' | 'FIELDS';
+export function planetPass(parts: readonly PlanetPart[]) {
   return new QuadPass(/* glsl */ `
-    #define ${kind}
+    ${parts.map((part) => '#define ' + part).join('\n')}
     in vec2 vPx; in vec2 vQ;
     // every value made from uniforms alone comes from the CPU (docs/ENGINE.md, Rules): reciprocals, the light's 2D
     // direction, the AA widths
@@ -720,7 +721,7 @@ export function planetPass(kind: PlanetKind) {
     uniform vec3 cLand, cLand2, cOcean, cCloud, cCloudSh, cCity, hotDir, glintH; uniform mat3 rotM;
     uniform float meridians; uniform vec3 gridInk;
     // a drawn world instead of a random one: land, dry country and ice (earth.ts)
-    uniform sampler2D map; uniform float mapK;
+    uniform sampler2D map;
     // close to the ground: fields (a patchwork on a fine lattice), roads on some of their borders, a river; the land
     // raised around the hot point (the launch site is on land), the town as pale specks by day. Fades from the CPU.
     uniform float fieldK, fieldScale, roadW, riverK, riverW, hotLand, speckK; uniform vec3 cField, cRoad, cSpeck;
@@ -767,29 +768,24 @@ export function planetPass(kind: PlanetKind) {
     // (thick near the equator and in the middle latitudes, thin over the deserts between)
     float cloudAt(int i, vec3 q, float low) { return 0.52 * got[i] + 0.31 * got[i + 1] + 0.1 * cos(q.y * 9.5) - 0.03 + 0.2 * low + 0.17 * got[i + 2]; }
     #endif
-    // Stereographic coordinates spread the craters across the sphere.
-    // A circular lip here foreshortens toward the limb. Keep the whole
-    // bowl inside its cell even where the last pixel covers the rim.
+    // Stereographic coordinates spread the craters across the sphere: a circular lip here foreshortens toward the limb.
+    // One to a cell at most, all of it inside the cell. The wall near the light lies in shade and the one across from it
+    // is lit, the lip catches the light outside and throws a little shade behind, and the big ones have a peak.
     float basin(vec2 p, float scale, float cutoff, float px) {
-      vec2 uv = p*scale + seed;
-      vec2 id = floor(uv);
-      vec2 toss = hash22(id);
-      float size = 0.091 + 0.189*pow(toss.x,1.7);
-      float keep = step(cutoff,hash12(id+3.7));
-      vec2 offset = (hash22(id+7.1)-0.5)*(0.93 - 2.42*size);
-      vec2 v = fract(uv)-0.5-offset;
-      float d = length(v)/size;
-      float aa = clamp(px*scale/size,0.042,0.38);
-      float wall = dot(v,Lxy)/size;
-      float bowl = 1.0-smoothstep(0.86-aa,0.86+aa,d);
-      float lip = (1.0-smoothstep(1.0-aa,1.0+aa,d))-bowl;
-      float dark = smoothstep(0.02,0.42,wall);
-      float sun = 1.0-smoothstep(-0.66,-0.21,wall);
-      return (bowl*(-0.241-0.31*dark+0.34*sun) + lip*(0.33-0.47*sun)) * keep *
-        (0.56+0.62*toss.y) * (1.0-smoothstep(0.26,0.38,aa));
+      vec2 uv = p * scale + seed, id = floor(uv), toss = hash22(id);
+      float size = 0.09 + 0.2 * pow(toss.x, 1.7);
+      vec2 v = (fract(uv) - 0.5 - (hash22(id + 7.1) - 0.5) * (0.93 - 2.6 * size)) / size;
+      float d = length(v), aa = clamp(px * scale / size, 0.03, 0.4), toward = dot(v, Lxy);
+      float bowl = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, d);
+      float shade = smoothstep(0.94 - aa, 0.94 + aa, length(v + Lxy * (0.3 + 0.12 * toss.y))), lit = smoothstep(0.9 - aa, 0.9 + aa, length(v - Lxy * 0.2));
+      float lip = (1.0 - smoothstep(1.14 - aa, 1.14 + aa, d)) * (1.0 - bowl);
+      float big = step(0.2, size) * (1.0 - smoothstep(0.08, 0.16, aa)), peak = big * (1.0 - smoothstep(0.1 - aa, 0.1 + aa, length(v - 0.06 * Lxy)));
+      float behind = big * (1.0 - smoothstep(0.1 - aa, 0.1 + aa, length(v + 0.09 * Lxy))) * (1.0 - peak);
+      float k = bowl * (-0.13 - 0.36 * shade + 0.3 * lit * (1.0 - shade) + 0.34 * peak - 0.2 * behind) + lip * (toward > 0.0 ? 0.17 : -0.1);
+      return k * step(cutoff, hash12(id + 3.7)) * (0.7 + 0.45 * toss.y) * (1.0 - smoothstep(0.26, 0.4, aa));
     }
+    #ifdef RING
     vec4 ringAt(vec2 p, float front) {
-      if (ringK <= 0.0) return vec4(0.0);
       vec2 q = vec2(p.x * ringCS.x + p.y * ringCS.y, -p.x * ringCS.y + p.y * ringCS.x);
       if ((q.y > 0.0 ? 1.0 : 0.0) != front) return vec4(0.0);
       float rr = length(vec2(q.x, q.y * ringInvTilt));
@@ -802,6 +798,7 @@ export function planetPass(kind: PlanetKind) {
       c = mix(c, cNight, 0.8 * (1.0 - front) * step(0.0, -dot(p, Lxy)) * (1.0 - smoothstep(0.9, 1.0, abs(p.x * Lxy.y - p.y * Lxy.x))));
       return vec4(c * a, a);
     }
+    #endif
     void main() {
       vec2 p = (vPx - pc) * invR;
       float r2 = dot(p, p), rr = sqrt(r2);
@@ -822,8 +819,8 @@ export function planetPass(kind: PlanetKind) {
         float lat = n.y, lon = atan(n.x, n.z);
         float bnd = bandK * (0.5 + 0.5 * sin(lat * 9.0 + 1.7 * sin(lon * 2.0 + seed) + seed * 3.0));
         vec3 dc = mix(cDay, cDay2, bnd);
-        #ifdef ROCK
-        if (bandK > 0.34) {
+        #ifdef BELTS
+        {
           // A giant's belts: unequal, each with a clean edge that the next one's wind has combed into waves, finer
           // streaks along them, and one great storm.
           vec3 g = vec3(n.x, n.y, n.z), storm = normalize(vec3(0.34 * sin(seed * 5.0), 0.3 + 0.12 * sin(seed * 3.0), 0.86));
@@ -841,21 +838,21 @@ export function planetPass(kind: PlanetKind) {
           dc = mix(dc, mix(cDay, cDay2, 0.45) * 1.05, bandK * (cut(0.62, eA, eye) - cut(0.78, eA, eye)));
         }
         #endif
-        dc *= 0.82 + 0.3 * sat(lam);
+        dc *= 0.72 + 0.4 * sat(lam);
         vec3 nightC = cNight;
-        #ifdef ROCK
-        if (craterK > 0.0) {
+        #ifdef CRATERS
+        {
           vec2 disk = p / (1.0+n.z);
           float px = 0.66 / max(1.0,invAA*(0.14+0.86*n.z));
-          // Seas in rounded lobes with a ragged shore. The deeper tone inside them and the pale ground outside have
-          // shapes of their own that overlap: rings of one height, tone inside tone, look like camouflage.
+          // Seas in rounded lobes with a ragged shore. The deeper tone inside them has a shape of its own that overlaps:
+          // rings of one height, tone inside tone, look like camouflage.
           ask[0] = n*2.6+seed; ask[1] = ask[0]+9.0; ask[2] = ask[0]+17.0; ask[3] = n*12.0+seed; ask[4] = n*27.0+seed; answer(5);
           vec3 m = n + 0.17 * vec3(got[0], got[1], got[2]);
           float rag = 0.055*got[3] + 0.035*got[4];
           ask[0] = m*0.98+seed; ask[1] = m*2.05+seed+40.0; ask[2] = m*3.7+seed+80.0;
           // young craters, a white spot and rays thrown far over the plain: how far this point is from each, and its size
           vec2 young[3];
-          for (int i = 0; i < 3; i++) {
+          for (int i = 0; i < 3 * one; i++) {
             vec3 c3 = hash33(vec3(seed+3.0, float(i)*7.3+1.7, seed*0.37)), c = normalize(vec3((c3.xy-0.5)*vec2(1.5,1.4), 0.62)), v = n - c;
             vec3 tx = normalize(cross(c, vec3(0.31,0.9,0.2))), ty = cross(c, tx);
             float d = length(v); vec2 w = vec2(dot(v,tx),dot(v,ty)) / max(d,1e-4);
@@ -868,19 +865,21 @@ export function planetPass(kind: PlanetKind) {
           float sea = cut(0.09,e,0.56*nA+0.46*nB+rag);
           float deep = cut(0.02,e,0.3*nA-0.5*nB+0.5*nC+rag);
           float pale = cut(0.3,e,0.8*nC-0.3*nA+1.6*rag);
-          float mist = cut(-0.1,e*3.0,nC+0.5*nB);
-          vec3 low = mix(dc,cDay2,0.6);
-          vec3 high = dc*(1.0-0.055*mist)*(1.0+0.1*pale);
-          dc = mix(high,mix(low,cDay2*(0.84+0.08*mist),0.52*deep),sea);
+          vec3 low = mix(dc,cDay2,0.8);
+          dc = mix(dc*(1.0+0.07*pale),mix(low,cDay2*0.8,0.62*deep),sea);
           float ray = 0.0;
-          for (int i = 0; i < 3; i++) {
+          for (int i = 0; i < 3 * one; i++) {
             float d = young[i].x, size = young[i].y, reach = 0.13 + 0.62*sat(0.62*got[3+i] + 0.5*got[6+i]);
             ray = max(ray, cut(0.0,0.05,reach*size-d) * (1.0-0.75*sat(d/(reach*size+1e-3))));
             ray = max(ray, 1.3*cut(0.0,0.012+px,0.034*size-d));
           }
           dc *= 1.0 + 0.2*ray;
-          float relief = basin(disk,2.31,0.66,px) + 0.86*basin(disk,5.2,0.6,px)*(1.0-0.4*sea);
-          relief += (0.7*basin(disk,10.7,0.6,px) + 0.5*basin(disk,22.3,0.7,px))*(1.0-0.6*sea);
+          float relief = 0.0;
+          for (int i = 0; i < 5 * one; i++) {
+            float f = float(i), scale = 1.7 * exp2(1.06 * f);
+            relief += basin(disk + 3.1 * f, scale, 0.5 + 0.04 * f, px) * (1.0 - 0.1 * f) * (1.0 - 0.12 * f * sea);
+          }
+          relief *= 1.0 + 0.5 * (1.0 - sat(lam)); // (longer shadows near the night)
           float k = clamp(relief*craterK,-0.8,0.42);
           dc *= 1.0+k;
           nightC *= 1.05 + k*0.42-sea*0.24;
@@ -896,7 +895,11 @@ export function planetPass(kind: PlanetKind) {
           float footprint = 1.0 / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
           float h, shore, shelf = 0.0;
           vec3 geo = vec3(0.0);
-          askFive(0, mapK > 0.0 ? q * 11.0 + 3.0 : q * surfScale + seed);
+          #ifdef MAP
+          askFive(0, q * 11.0 + 3.0);
+          #else
+          askFive(0, q * surfScale + seed);
+          #endif
           #ifdef CHART
           answer(5);
           #else
@@ -907,17 +910,21 @@ export function planetPass(kind: PlanetKind) {
           askCloud(19, q2, wq2); askCloud(14, q, wq); // (the shade needs only its first three)
           answer(22);
           #endif
-          if (mapK > 0.0) {
+          #ifdef MAP
+          {
             vec4 drawn = textureLod(map, vec2(atan(q.x, q.z) * 0.15915494 + 0.5, asin(clamp(q.y, -1.0, 1.0)) * 0.31830989 + 0.5), 0.0);
             geo = drawn.rgb; shelf = drawn.a;
             // The outline is drawn. Noise only gives it bays and headlands.
             h = (geo.r - 0.5) * 0.9 + 0.3 * five(0);
             shore = clamp(13.0 * footprint, 0.03, 0.3);
-          } else {
+          }
+          #else
+          {
             h = five(0) + hotLand * exp(-dot(dq, dq) * hotR2inv * 0.02);
             shore = clamp(2.5 * abs(surfScale) * footprint, 0.012, 0.15);
             shelf = 0.75 * smoothstep(landLevel - 0.3, landLevel + 0.02, h);
           }
+          #endif
           float land = smoothstep(landLevel - shore, landLevel + shore, h);
           #ifdef CHART
             // A graticule fixed to the rotating drawing. Foreshorten
@@ -939,15 +946,20 @@ export function planetPass(kind: PlanetKind) {
             float h2 = got[6] + 0.5 * grain, stroke = got[7] + grain;
             vec3 ground = mix(cLand, cLand2, 0.18 + 0.5 * smoothstep(-0.5, 0.6, h2) + 0.26 * cut(0.26, px3, stroke + 0.4 * h2));
             ground *= 1.0 - 0.1 * cut(0.42, px3, -stroke - 0.2 * h2);
-            if (mapK > 0.0) {
+            #ifdef MAP
+            {
               float arid = geo.g + 0.34 * got[8] + 0.7 * grain;
               ground = mix(ground, cField, cut(0.34, px3 * 2.0, arid) * 0.5 + cut(0.58, px3, arid) * 0.36);
               ground *= 1.0 + 0.07 * cut(0.74, px3, arid + 0.2 * stroke);
               ground = mix(ground, cCloud * 0.96, cut(0.48, px3, geo.b + 0.1 * h2));
-            } else ground = mix(ground, cField, cut(landLevel + 0.33, px3, h + 0.5 * grain) * 0.5); // high inland: ochre
+            }
+            #else
+            ground = mix(ground, cField, cut(landLevel + 0.33, px3, h + 0.5 * grain) * 0.5); // high inland: ochre
+            #endif
             float high = smoothstep(0.1, 0.5, got[9]), hill = got[10] - got[11];
             ground *= 1.0 + high * (0.12 * cut(0.24, px3, hill) - 0.1 * cut(0.24, px3, -hill));
-            if (fieldK > 0.0) {
+            #ifdef FIELDS
+            {
               vec3 gf = q * fieldScale, cf = floor(gf), ff = fract(gf);
               float hv = hash13(cf + 2.3);
               vec3 fc = hv < 0.34 ? cLand : hv < 0.62 ? cLand2 : hv < 0.86 ? cField : mix(cLand, cField, 0.5);
@@ -957,14 +969,18 @@ export function planetPass(kind: PlanetKind) {
               float isRoad = step(0.55, hash13(cf + 4.4));
               ground = mix(ground, cRoad, fieldK * isRoad * (1.0 - smoothstep(roadW * 0.5, roadW, ed)));
             }
-            // deep water, lighter toward the light, a pale shelf off the coasts
-            vec3 sea = cOcean * (0.66 + 0.46 * smoothstep(-0.1, 0.95, lam));
-            sea = mix(sea, mix(cOcean, cAtm, 0.55) * 1.12, 0.5 * smoothstep(0.1, 0.62, shelf + 0.1 * got[12]));
+            #endif
+            // deep water, lighter toward the light and in broad currents, turning to turquoise over the shelf off the coasts
+            vec3 sea = cOcean * (0.62 + 0.5 * smoothstep(-0.1, 0.95, lam)) * (1.0 + 0.16 * cut(0.06, px3 * 2.0, got[9] + 0.25 * got[12]) - 0.12 * cut(0.2, px3 * 2.0, -got[9] - 0.3 * got[12]));
+            vec3 shoal = vec3(cAtm.r * 0.4, cAtm.g * 1.7, cAtm.b * 0.92);
+            sea = mix(sea, mix(cOcean, shoal, 0.6), 0.55 * cut(0.3, 0.12, shelf + 0.1 * got[12]) + 0.35 * cut(0.62, 0.08, shelf + 0.1 * got[12]));
             vec3 surf = mix(sea, ground, land);
-            if (riverK > 0.0) {
+            #ifdef FIELDS
+            {
               float rv = abs(snoise(q * 38.0 + got[13] * 0.7 + seed));
               surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
             }
+            #endif
             // A thin veil with the cloud proper inside it, both cut out, and a little shade thrown on the ground.
             float cl = cloudAt(14, q, low) + 0.1 * got[17] + 0.06 * got[18], cs = cloudAt(19, q2, low);
             float edge = clamp(3.4 * abs(cloudScale) * footprint, 0.012, 0.16), bar = 0.62 - 0.42 * min(cloudK, 1.0);
@@ -973,7 +989,7 @@ export function planetPass(kind: PlanetKind) {
             float sunny = smoothstep(0.08, 0.72, lam);
             vec3 cloudC = mix(cCloudSh, cCloud, sunny * (0.72 + 0.28 * cut(bar + 0.16, edge * 2.0, cl)));
             dc = surf * (0.8 + 0.32 * sat(lam));
-            dc = mix(dc, cAtm * (0.62 + 0.3 * sat(lam)), 0.13 + 0.3 * (1.0 - n.z) * (1.0 - n.z));
+            dc = mix(dc, cAtm * (0.62 + 0.3 * sat(lam)), 0.04 + 0.4 * (1.0 - n.z) * (1.0 - n.z));
             dc = mix(dc, mix(cCloudSh, cCloud, 0.4 * sunny), veil * 0.42 * sat(cloudK * 1.6));
             dc = mix(dc, cloudC, cloud);
             nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);
@@ -997,7 +1013,9 @@ export function planetPass(kind: PlanetKind) {
         }
         #endif
         // the near side of the ring throws its shadow on the globe, a little farther from the light than itself
-        if (ringK > 0.0) dc *= 1.0 - 0.5 * ringAt(p + Lxy * 0.075 * (0.4 + n.z), 1.0).a;
+        #ifdef RING
+        dc *= 1.0 - 0.5 * ringAt(p + Lxy * 0.075 * (0.4 + n.z), 1.0).a;
+        #endif
         vec3 col = mix(nightC, dc, day);
         col += cCity * lights * cityK * (1.0 - day);
         col += cWarm * spec * day;
@@ -1012,7 +1030,11 @@ export function planetPass(kind: PlanetKind) {
         col += mix(cAtm * 0.3, cWarm, day) * crescent * rimK;
         body = vec4(col * cov, cov);
       }
+      #ifdef RING
       vec4 c = over(ringAt(p, 1.0), over(body, over(glow, ringAt(p, 0.0) * (1.0 - cov))));
+      #else
+      vec4 c = over(body, glow);
+      #endif
       fragColor = c * (alpha * clipMask(vPx, clip));
     }`, {
     clip: { value: new THREE.Vector4() },
@@ -1020,7 +1042,7 @@ export function planetPass(kind: PlanetKind) {
     rimFloor: f1(0.03), glowFloor: f1(0.05), nightAtm: f1(0.12),
     fieldK: f1(), fieldScale: f1(300), roadW: f1(0.02), riverK: f1(), riverW: f1(0.01), hotLand: f1(), speckK: f1(), cField: v3(), cRoad: v3(), cSpeck: v3(),
     landLevel: f1(0.05), surfScale: f1(1.6), cloudK: f1(), cloudScale: f1(2.2), cityK: f1(), cityScale: f1(60), hotK: f1(), hotR2inv: f1(400), glintK: f1(), pxCell: f1(10),
-    map: { value: null }, mapK: f1(), meridians: f1(), gridInk: v3(), cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
+    map: { value: null }, meridians: f1(), gridInk: v3(), cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
     pc: v2(), invR: f1(), r: f1(), atm: f1(0.08), invAtm: f1(12.5), soft: f1(0.12), invSoft2: f1(4), invAA: f1(1), invAAr: f1(1), Lxy: { value: new THREE.Vector2(0, -1) }, bandK: f1(0.3), craterK: f1(), seed: f1(), ringIn: f1(1.4), ringOut: f1(2.1), ringInvTilt: f1(4), ringK: f1(), alpha: f1(1), rimK: f1(1), glowK: f1(1),
     L3: v3(), cDay: v3(), cDay2: v3(), cNight: v3(), cAtm: v3(), cWarm: v3(), cRing: v3(), ringCS: { value: new THREE.Vector2(1, 0) },
   });

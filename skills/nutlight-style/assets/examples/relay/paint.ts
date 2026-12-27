@@ -8,10 +8,10 @@ export const tint = { daylight: '#FFFFFF', dim: '#ACB5DC' };
 export const space = {
   sky: { top: '#030729', bottom: '#212265' },
   band: '#51A8FF',
-  river: { base: '#241C86', lit: '#6A3BB4', accent: '#F2A0B8' },
-  lane: { base: '#15559A', lit: '#3C8BD6', accent: '#E4F0FF' },
+  river: { base: '#321FC0', lit: '#A63CD6', accent: '#FF9CC4' },
+  lane: { base: '#0E7CC4', lit: '#46AEFF', accent: '#D6FAFF' },
   earth: { day: '#5FA0EF', night: '#171046', atmosphere: '#3186FF', warm: '#DCF5FF' },
-  surface: { ocean: '#0A48B8', land: '#46806A', land2: '#80B27A' },
+  surface: { ocean: '#0A48C6', land: '#1F8A5E', land2: '#8CCB5C', field: '#E8AC4E' },
   moon: { day: '#F5E6D1', day2: '#A097AE', night: '#221F53', atmosphere: '#ADA9FF', warm: '#FFE5B1' },
 };
 

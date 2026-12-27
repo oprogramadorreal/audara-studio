@@ -71,49 +71,48 @@ let map: THREE.DataTexture | undefined;
 /** Equirectangular, north in the first row: land in red and dry country in green and ice in blue, each with a soft edge for the shader to cut along, and the land spread wide in alpha (the shelf round it). */
 export function earthMap(): THREE.DataTexture {
   if (map) return map;
-  const W = 1024, H = 512, cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  const c = cv.getContext('2d', { willReadFrequently: true })!;
-  const channel = (blur: number, paint: () => void) => {
-    c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.fillStyle = '#fff';
-    paint();
-    const px = c.getImageData(0, 0, W, H).data;
-    let a = Float32Array.from({ length: W * H }, (_, i) => px[4 * i]!), b = new Float32Array(W * H);
-    // Three box blurs come close to a round one. The rows wrap round the globe.
-    for (let pass = 0; pass < 3; pass++) {
-      for (let y = 0; y < H; y++) {
-        let sum = 0;
-        for (let i = -blur; i <= blur; i++) sum += a[y * W + ((i + W) % W)]!;
-        for (let x = 0; x < W; x++) { b[y * W + x] = sum / (2 * blur + 1); sum += a[y * W + ((x + blur + 1) % W)]! - a[y * W + ((x - blur + W) % W)]!; }
-      }
-      const at = (y: number) => clamp(y, 0, H - 1) * W;
-      for (let x = 0; x < W; x++) {
-        let sum = 0;
-        for (let i = -blur; i <= blur; i++) sum += b[at(i) + x]!;
-        for (let y = 0; y < H; y++) { a[y * W + x] = sum / (2 * blur + 1); sum += b[at(y + blur + 1) + x]! - b[at(y - blur) + x]!; }
-      }
-    }
-    return a;
+  // Drawn with room all round, for the blur: the map goes on round the globe, and past the south pole there is only ice.
+  const W = 1024, H = 512, room = 32;
+  const sheet = () => {
+    const cv = document.createElement('canvas');
+    cv.width = W + 2 * room; cv.height = H + 2 * room;
+    const c = cv.getContext('2d', { willReadFrequently: true })!;
+    c.translate(room, room);
+    return c;
   };
-  const shapes = (all: Record<string, number[]>, col = '#fff') => {
-    c.fillStyle = col;
+  const shapes = (c: CanvasRenderingContext2D, all: Record<string, number[]>) => {
     for (const p of Object.values(all))
       for (const turn of [-W, 0, W]) {
         c.beginPath();
         for (let i = 0; i < p.length; i += 2) c.lineTo(((p[i]! + 180) / 360) * W + turn, ((90 - p[i + 1]!) / 180) * H);
         c.fill();
       }
+    if (all === ICE) c.fillRect(-room, H - 4, W + 2 * room, room + 4);
   };
-  const land = channel(1, () => { shapes(LAND); shapes(ICE); shapes(WATER, '#000'); });
-  const dry = channel(5, () => {
-    for (const [x, y, rx, ry, k] of DRY) { c.globalAlpha = k; c.beginPath(); c.ellipse(((x + 180) / 360) * W, ((90 - y) / 180) * H, (rx / 360) * W, (ry / 180) * H, 0, 0, 7); c.fill(); }
-    c.globalAlpha = 1;
+  /** Add a layer in one channel (its colour), softened. */
+  const layer = (to: CanvasRenderingContext2D, col: string, blur: number, paint: (c: CanvasRenderingContext2D) => void) => {
+    const c = sheet();
+    c.fillStyle = col;
+    paint(c);
+    to.filter = `blur(${blur}px)`;
+    to.globalCompositeOperation = 'lighter';
+    to.drawImage(c.canvas, -room, -room);
+  };
+  const black = () => { const c = sheet(); c.fillRect(-room, -room, W + 2 * room, H + 2 * room); return c; };
+  const drawn = black(), wide = black();
+  layer(drawn, '#f00', 1.4, (c) => {
+    shapes(c, LAND); shapes(c, ICE);
+    c.globalCompositeOperation = 'destination-out';
+    shapes(c, WATER);
   });
-  const ice = channel(3, () => { shapes(ICE); c.fillRect(0, 0, W, (9 / 180) * H); });
-  const shelf = channel(9, () => { shapes(LAND); shapes(ICE); });
-  const data = new Uint8Array(W * H * 4);
-  for (let i = 0; i < W * H; i++) { data[4 * i] = land[i]!; data[4 * i + 1] = dry[i]!; data[4 * i + 2] = ice[i]!; data[4 * i + 3] = shelf[i]!; }
-  map = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  layer(drawn, '#0f0', 5.5, (c) => {
+    for (const [x, y, rx, ry, k] of DRY) { c.globalAlpha = k; c.beginPath(); c.ellipse(((x + 180) / 360) * W, ((90 - y) / 180) * H, (rx / 360) * W, (ry / 180) * H, 0, 0, 7); c.fill(); }
+  });
+  layer(drawn, '#00f', 3.5, (c) => { shapes(c, ICE); c.fillRect(-room, -room, W + 2 * room, room + (9 / 180) * H); });
+  layer(wide, '#f00', 9.5, (c) => { shapes(c, LAND); shapes(c, ICE); });
+  const data = drawn.getImageData(room, room, W, H).data, shelf = wide.getImageData(room, room, W, H).data;
+  for (let i = 0; i < data.length; i += 4) data[i + 3] = shelf[i]!;
+  map = new THREE.DataTexture(new Uint8Array(data.buffer), W, H, THREE.RGBAFormat);
   map.wrapS = THREE.RepeatWrapping; map.minFilter = map.magFilter = THREE.LinearFilter;
   map.needsUpdate = true;
   return map;

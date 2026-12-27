@@ -1,12 +1,11 @@
 // Paint shared by the halls, instruments and outdoor structures.
 // All geometry lives in the caller's coordinate system, including the light.
 import { css, ebb, litBy, mixs } from './color';
-import { sheetOver } from './nature';
 import { ell, lgrad, rgrad } from './props';
-import { rr, smooth, type Pt } from './art';
+import { rr } from './art';
 import type { Rig } from './light';
 import type { Path } from './motion';
-import { clamp, fbm1, mulberry32 } from '../engine/util';
+import { fbm1, mulberry32 } from '../engine/util';
 
 export type C2 = CanvasRenderingContext2D;
 type Fill = string | CanvasGradient;
@@ -264,11 +263,10 @@ export function gleam(
   c.restore();
 }
 
-/** A painted bank of light or dust along any path: a nebula, distance haze, steam, sediment. It gathers in a few masses
- * of unequal length. Each is heaped up like cloud on one side, its heads cut out clean and sinking into its own colour
- * behind them, and trails off in a long slow line on the other. The brighter tones are smaller heaps inside. Bake it
- * once in a soft layer. Width is the radius of the main mass. Leave another width free at its edges. `dust` is the
- * number of small flecks near its light, `lean` the side that billows (1 or −1, across the path; default the upper). */
+/** A painted bank following any path, for distance haze, steam,
+ * suspended sediment or a band of stars. Bake once in a soft layer.
+ * Width is the radius of the main mass. Leave another width free
+ * at its edges. Dust is the number of small flecks near the light. */
 export function paintMist(
   c: C2,
   R: Rig,
@@ -281,87 +279,50 @@ export function paintMist(
     seed?: number;
     dust?: number;
     alpha?: number;
-    lean?: 1 | -1;
   } = {}
 ) {
   if (!(width > 0 && path.len > 0)) return;
   const { base = R.c.cloud, lit = R.c.cloudLit, accent = R.c.paper, seed = 19, dust = 0, alpha = 1 } = o;
-  const lean = o.lean ?? (path.atU(1).x < path.atU(0).x ? 1 : -1);
   const rng = mulberry32(seed);
-  const at = (u: number, d: number): Pt => {
-    const p = path.atU(u);
-    return [p.x - d * Math.sin(p.angle), p.y + d * Math.cos(p.angle)];
-  };
-  const span = path.len / width;
+  const rate = Math.min(36, Math.max(2, path.len / width));
   c.save();
   c.globalAlpha *= alpha;
-  // The air around it, before any edge.
-  const halo = Math.min(60, Math.ceil(span * 5));
-  for (let i = 0; i < halo; i++) {
-    const u = (i + rng()) / halo,
-      [x, y] = at(u, width * 0.5 * (rng() - 0.5)),
-      r = width * (0.9 + 0.8 * rng());
-    pool(c, x, y, r * 1.3, r, base, 0.13 * Math.sin(Math.PI * u) ** 0.6);
-  }
-  const line = (u: number) => width * 0.42 * fbm1(u * span * 0.5, 3, seed + 57) * lean;
-  // One long bank, and on it the masses where it thickens.
-  const masses: [from: number, long: number, size: number][] = [[0, span, 0.74]];
-  for (let v = 0.2 * rng(); v < span - 0.5; ) {
-    const long = Math.min(span - v, 1.2 + 2.4 * rng());
-    masses.push([v, long, 0.62 + 0.5 * rng()]);
-    v += long * (0.62 + 0.34 * rng());
-  }
-  const pts = Array.from({ length: 25 }, (_, i) => path.atU(i / 24)), pad = width * 2.2;
-  const x0 = Math.min(...pts.map((p) => p.x)) - pad, y0 = Math.min(...pts.map((p) => p.y)) - pad;
-  const bw = Math.max(...pts.map((p) => p.x)) + pad - x0, bh = Math.max(...pts.map((p) => p.y)) + pad - y0;
-  const tones = [base, mixs(base, lit, 0.4), mixs(base, lit, 0.8), mixs(lit, accent, 0.24), mixs(lit, accent, 0.62)];
-  tones.forEach((tone, n) => {
-    c.save();
-    c.globalAlpha *= [0.4, 0.5, 0.5, 0.42, 0.4][n]!;
-    sheetOver(c, x0, y0, bw, bh, (g) => {
-      for (const [from, long, size] of n ? masses.slice(1) : masses) {
-        const wide = width * size * [0.86, 0.66, 0.43, 0.24, 0.11][n]!, trim = long * [0, 0.05, 0.13, 0.22, 0.3][n]! * (0.6 + 0.8 * rng());
-        const a = from + trim * rng() * 1.6, len = long - trim * 1.7;
-        if (len < 0.3) continue;
-        const swell = (v: number) => Math.sin(Math.PI * clamp((v - a) / len)) ** 0.7;
-        const heads: { x: number; y: number; r: number; in: Pt }[] = [], crest: Pt[] = [], tail: Pt[] = [];
-        for (let v = a; v < a + len; ) {
-          const u = v / span, k = wide * swell(v), up = 0.2 + 0.42 * rng();
-          // never so big that its underside shows below the long edge
-          const r = Math.min(Math.max(k * (0.24 + 0.2 * n * rng() + 0.62 * rng() ** 2.4), width * 0.035 * swell(v)), k * (up + 0.36)) + 0.5, d = line(u) + lean * k * up, [x, y] = at(u, d);
-          heads.push({ x, y, r, in: at(u, d - lean * r * 0.5) });
-          crest.push([x, y]);
-          v += (r / width) * (0.7 + 1.05 * rng() ** 1.5) + 0.02;
+  // Broad changes of value first. A narrower broken edge, displaced
+  // along the normal, leaves a darker lane between two lit banks.
+  for (let layer = 0; layer < 4; layer++) {
+    const count = Math.ceil(rate * (4 + layer * 7));
+    for (let i = 0; i < count; i++) {
+      const u = (i + 0.6 * rng()) / count;
+      const p = path.atU(u),
+        v = u * rate;
+      const amount = Math.sin(Math.PI * u);
+      const r = (width * (0.38 + 0.93 * rng()) * (0.28 + amount * 0.72)) / Math.pow(1.964, layer);
+      const q = fbm1(v * 0.64, 3, seed + 68);
+      const lane = fbm1(v * 1.264, 4, seed + 57);
+      const b = width * (0.42 * lane + (layer === 1 ? 0.22 : layer === 2 ? -0.196 : 0) + 0.21 * (rng() - 0.5));
+      const fill =
+        layer === 0 ? base : layer === 1 ? mixs(base, lit, 0.47 + 0.43 * q) : layer === 2 ? lit : mixs(lit, accent, 0.57);
+      c.save();
+      c.translate(p.x, p.y);
+      c.rotate(p.angle);
+      const power = amount * (0.64 + 0.48 * q);
+      pool(c, 0, b, r * 1.27, r * (0.47 + 0.41 * rng()), fill, power * (layer === 0 ? 0.48 : layer === 1 ? 0.36 : 0.215));
+      if (layer > 0) {
+        for (let j = 0; j < 7; j++) {
+          const f = r * (0.22 + 0.42 * rng());
+          pool(c, (rng() - 0.5) * r * 1.11, b + (rng() - 0.5) * r * 0.71, f, f * 0.57, fill, power * 0.103);
         }
-        for (let i = 0; i <= 16; i++) {
-          const v = a + (len * i) / 16, u = v / span;
-          tail.push(at(u, line(u) - lean * wide * swell(v) * (0.34 + 0.5 * fbm1(v * 0.7, 2, seed + 13 * n + 5))));
-        }
-        g.fillStyle = tone;
-        g.fill(smooth([...crest, ...tail.reverse()], true, 0.5));
-        for (const p of heads) g.fill(ell(p.x, p.y, p.r, p.r));
-        // Behind its bright brow each head sinks back into the mass.
-        g.save();
-        g.globalCompositeOperation = 'source-atop';
-        const deep = n ? mixs(tone, tones[n - 1]!, 0.8) : mixs(tone, R.hex.shadow, 0.3);
-        for (const p of heads) {
-          g.fillStyle = rgrad(g, ...p.in, p.r * 1.4, [[0, css(deep, 0.62)], [0.5, css(deep, 0.42)], [1, css(deep, 0)]]);
-          g.fill(ell(p.x, p.y, p.r, p.r));
-        }
-        g.restore();
       }
-    });
-    c.restore();
-  });
+      c.restore();
+    }
+  }
   for (let i = 0; i < dust; i++) {
     const u = rng(),
-      off = width * ((rng() + rng() + rng() - 1.5) * 0.62 + 0.1 * lean),
-      [x, y] = at(u, off);
-    // Flecks gather into swarms rather than an even sprinkle.
-    if (fbm1(u * span * 1.7, 3, seed + 91) + 0.3 * rng() < 0.5) continue;
-    const r = width * (0.0012 + 0.0042 * rng() ** 4);
-    c.fillStyle = css(i % 3 ? accent : lit, (0.16 + 0.7 * rng()) * Math.sin(Math.PI * u));
-    c.fill(ell(x, y, r, r));
+      p = path.atU(u);
+    const off = width * (rng() + rng() + rng() - 1.5) * 0.549;
+    const r = width * (0.00124 + 0.00442 * rng() ** 3);
+    c.fillStyle = css(i % 3 ? accent : lit, (0.11 + 0.66 * rng()) * Math.sin(Math.PI * u));
+    c.fill(ell(p.x - off * Math.sin(p.angle), p.y + off * Math.cos(p.angle), r, r));
   }
   c.restore();
 }

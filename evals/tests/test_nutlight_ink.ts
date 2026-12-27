@@ -4357,6 +4357,51 @@ try {
       renderer.dispose();
     }
   });
+  // Gas painted by the GPU: the same each time, round its path and nowhere else, cut out clean on the side of the light.
+  // The renderer is left as it was, and the sheet goes with its stage.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { BUDGET } = await import('/src/nutlight/art.ts');
+    const { W, H, makeRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), out = makeRT(8, 8), texels = BUDGET.texels;
+    const st = new N.Stage({ renderer, params: {}, W, H, id: 'gas' }, N.rig('space'));
+    try {
+      renderer.setRenderTarget(out);
+      renderer.setClearColor(0x336699, .4);
+      const path = N.Path.bezier({ x: -330, y: 0 }, { x: -110, y: -12 }, { x: 110, y: 12 }, { x: 330, y: 0 });
+      const paint = (light, seed = 3) => {
+        const art = st.nebula(800, 600, [{ path, width: 80, base: '#321FC0', lit: '#A63CD6', accent: '#FF9CC4', seed }], { res: .5, light });
+        const rt = st.owned.at(-1), px = new Uint8Array(4 * rt.width * rt.height);
+        if (art.tex !== rt.texture) throw Error('The sheet of a nebula belongs to nobody');
+        renderer.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, px);
+        return { w: rt.width, h: rt.height, a: (x, y) => px[4 * (Math.round(y * rt.height) * rt.width + Math.round(x * rt.width)) + 3], px };
+      };
+      const one = paint([0, -1]), two = paint([0, -1]), under = paint([0, 1]);
+      if (renderer.getRenderTarget() !== out || renderer.getClearAlpha() !== .4 || renderer.getClearColor(new T.Color()).getHex() !== 0x336699) throw Error('A nebula left the renderer changed');
+      if (one.px.some((v, i) => v !== two.px[i])) throw Error('A nebula came out in two ways');
+      if (!(one.a(.5, .5) > 60) || one.a(.5, .02) || one.a(.5, .97) || one.a(.02, .1)) throw Error('Gas off its path: ' + [one.a(.5, .5), one.a(.5, .02), one.a(.5, .97), one.a(.02, .1)]);
+      // The clean cuts met on the way down each column, into the gas and out of it.
+      const cuts = (p) => {
+        let into = 0, outOf = 0;
+        for (let x = 0; x < p.w; x++) for (let y = 1; y < p.h; y++) {
+          const d = p.px[4 * (y * p.w + x) + 3] - p.px[4 * ((y - 1) * p.w + x) + 3];
+          if (d > 50) into++; else if (d < -50) outOf++;
+        }
+        return [into, outOf];
+      };
+      const lit = cuts(one), turned = cuts(under);
+      if (!(lit[0] > 2 * lit[1] && turned[1] > 2 * turned[0])) throw Error('Gas is not cut out toward its light: ' + [lit, turned].join(' / '));
+      let refused = false;
+      try { st.nebula(100, 100, [{ path, width: 0, base: '#000', lit: '#000', accent: '#000' }]); } catch { refused = true; }
+      if (!refused) throw Error('A nebula took a bank of no width');
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+    if (BUDGET.texels !== texels) throw Error('A nebula outlived its stage');
+  });
   // A render rehearses before its first frame. The preview shows the picture first and rehearses in its idle moments,
   // sample after sample all the same, and what it finds comes up at that scene's next frame.
   await page.evaluate(async () => {

@@ -904,9 +904,13 @@ keeps one sprite out of it.
   `Flight`. Use `roll(t)` from 0 to 1 to interpolate all three coordinates.
 - Bake a band of mist or suspended flecks along any path with
   `paintMist(c, R, path, width, {base, lit, accent, dust:970, seed:4})`.
-  Width is a radius. Leave space on either side for the fading edges. `lean` (1 or −1) is the side that billows,
-  the upper one unless you say.
-  `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands.
+  Width is a radius. Leave space on either side for the fading edges.
+- For a sky in space, `st.nebula(w, h, [{path, width, base, lit, accent, seed}], {light})` paints banks of glowing gas in
+  folds, cut out clean where they face the light and dissolving on the other side. It returns an Art for `st.sprite`
+  with the paths and the anchor from its middle. The GPU paints it in the time of a frame, so make it as large as the
+  camera travels, and give each bank a sheet and a `depth` of its own: they slide past each other. Vivid colours hold
+  up there: a deep `base`, a strong `lit`, and a pale `accent` for the hottest edges.
+- `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands.
   Craters face the light, thin out at a distance and give way to `surface`
   when drawing a map. `surface: {clouds:.8, cities:1, drift:.02*t}` is a living world, whose storms turn as `drift`
   grows. `surface: {map:'earth', spin:-.35, tilt:.7}` draws the real continents, here with the North

@@ -4,6 +4,7 @@ export * from './light';
 export { band, enamel, moulding, paintCabinet, stud, paintMist, paintRays, metal, pool, halo, strip, gleam, reflectedBars, type Reflections, relief, paving, type ReliefOptions, type C2 } from './finish';
 export * from './squirrel';
 export { spriteSpace } from './bend';
+export { type NebulaBand } from './nebula';
 export { breeze, type BreezeOptions, type Wind, type Flex, type SunPath } from './stir';
 export { measureArm, armOf, paceGesture, paceReaches, checkArms, limbKnots, profile, smoothOutline, type ProfileSegment, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
 export * from './props';
