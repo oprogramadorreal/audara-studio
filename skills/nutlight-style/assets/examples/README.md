@@ -92,7 +92,7 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   The camera pulls back and turns. One gust ripples through 614 clumps of flowers and grass
   and turns each mill as it gets there. See `st.stir` for a wind of your own, `st.batch` to animate
   many drawings together and `st.socket` to put one on another.
-- **chimes.ts** runs for 6 seconds. A squirrel climbs a staircase made of organ keys.
+- **chimes.ts** runs for 8 seconds. A squirrel climbs a staircase made of organ keys.
   Each planted foot starts a light and a flying note. At the top it turns round to us, the whole
   body in one piece, and waves (`fromSide`, `turnTo`). The camera moves around the stairs,
   catching the low sun in the panorama. See how to paint one trim across the top and

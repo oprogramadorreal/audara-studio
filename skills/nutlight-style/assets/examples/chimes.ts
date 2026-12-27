@@ -283,7 +283,8 @@ export default class Chimes extends Scene {
     const { x, y, pose } = N.climb(t, from, to, this.marks);
     this.card.mesh.position.set(x * h, -y * h, 0);
     const aim = N.window01(t, 0.98, 3.52, 0.27, 0.21),
-      final = N.smootherstep(to + 0.08, to + 0.86, t);
+      final = N.smootherstep(to + 0.08, to + 0.86, t),
+      held = N.smootherstep(6.7, 7.3, t); // the wave over, a smile that reaches his eyes
     const side = N.fromSide({ ...pose, turn: 0.62 - 0.44 * (pose.gait ?? 0) });
     const facing = N.turnTo(
       {
@@ -295,7 +296,9 @@ export default class Chimes extends Scene {
           lookX: 0.45 * (1 - final),
           lookY: 0.4 - 0.61 * aim - 0.44 * final,
           smile: final,
-          open: N.window01(t, 1.15, 1.81, 0.32, 0.41) * 0.51 + N.window01(t, to + 0.6, 5.9, 0.27, 0.41) * 0.72,
+          open: N.window01(t, 1.15, 1.81, 0.32, 0.41) * 0.51 + N.window01(t, to + 0.6, 7.1, 0.27, 0.6) * 0.72,
+          lidL: 0.24 * held,
+          cheek: 0.4 * held,
           round: 0.54 * aim,
         },
       },
@@ -305,7 +308,7 @@ export default class Chimes extends Scene {
       1
     );
     const p = N.alive(N.wavePaw(facing, t, to + 0.62), t, 4, 1, lids);
-    const u = N.smootherstep(-1.2, 6.6, t);
+    const u = N.smootherstep(-1.2, 7.4, t);
     this.st.frameOn(
       [x * h, -y * h + 0.89, 0],
       1,
@@ -323,7 +326,7 @@ export default class Chimes extends Scene {
     const mouth = [N.outlinePart('rim', rim)];
     const pipes = this.pipes.map((pipe) => ({ pipe, plane: st.plane(pipe) }));
     const against = this.keys.map((key) => key.solid);
-    N.rehearse(0, 6, (t, check) => {
+    N.rehearse(0, 8, (t, check) => {
       const { p } = this.act(t);
       const { parts } = check(actor, p, { card, against, margin: 6, draw: view });
       const issues = [];

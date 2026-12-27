@@ -223,19 +223,24 @@ export default class Gestures extends Scene {
     N.enamel(c, R, [0, -50, 66, 100], k.metal, { trim: k.windowWarm, radius: 12 });
   });
 
-  // Top left. A free swing from a tight curl into a full extension.
+  // Top left. A free swing from a tight curl to a pointing finger, his eyes along it. Then he turns to us with an open
+  // hand: a second reach has something new to say.
   extend(t: number) {
-    const u = N.smoothKeys(t, [
-      [0, 0.28],
-      [0.86, 0],
-      [1.92, 1],
-      [2.63, 1],
-      [3.74, 0.17],
-      [4.96, 0.89],
-      [6, 0.28],
-    ]);
-    const pose = { ...stand, turn: 1, armN: { sh: -0.71 + 2.29 * u, el: 2.63 * (1 - u) }, pointN: u };
-    return N.alive(N.express(pose, 'smile', u), t, 4, 1, [1.16, 3.38]);
+    const [sh, el, pointN, turn] = [0, 1, 2, 3].map((i) =>
+      N.smoothKeys(t, ([
+        [0, -0.07, 1.89, 0.28, 0.9],
+        [0.86, -0.71, 2.63, 0, 0.5],
+        [1.92, 1.58, 0, 1, 0.35],
+        [2.63, 1.58, 0, 1, 0.35],
+        [3.62, -0.2, 2.2, 0, 1.1],
+        [4.5, 0.86, 0.8, 0, 1.6],
+        [5.24, 0.92, 0.72, 0, 1.55],
+        [6, -0.07, 1.89, 0.28, 0.9],
+      ] as const).map((key) => [key[0], key[i + 1]!]))
+    ) as [number, number, number, number];
+    const told = N.window01(t, 3.7, 5.9, 0.6, 0.6);
+    const pose = { ...stand, turn, armN: { sh, el }, pointN, head: 0.05 * (told - pointN) };
+    return N.alive(N.express(N.express(pose, 'smile', 0.7 * pointN), 'eager', 0.85 * told), t, 4, 1, [0.62, 3.2]);
   }
 
   // Top centre. The wrist follows the elbow. The other hand answers.
@@ -267,14 +272,14 @@ export default class Gestures extends Scene {
     return { solid, edge, hit, pose: this.worker.watch(...foot, ...edge.point, side, arm, ready) };
   }
 
-  // Bottom centre. Grip the same tablet with both hands, even while tilting it.
+  // Bottom centre. Grip the same tablet with both hands. It is held still to be read, and tilted once, to read it better.
   carry(t: number) {
-    const pivot: N.Pt = [-70 + 13 * Math.sin(t * 1.6), -126 - 37 * N.window01(t, 0.61, 5.39, 0.82, 0.94)];
-    const study = N.window01(t, 0.21, 5.83, 0.61, 0.93);
-    const p = N.alive({ ...stand, head: 0.23 * study, turn: 0.34 + 0.1 * Math.sin(t), reachK: 1.1, reachKF: 1.205 }, t, 9);
+    const near = N.window01(t, 2.35, 5.1, 0.72, 0.8), study = N.window01(t, 0.21, 5.83, 0.61, 0.93);
+    const pivot: N.Pt = [-70 + 8 * near, -126 - 37 * N.window01(t, 0.61, 5.39, 0.82, 0.94) + 1.6 * Math.sin(1.3 * t)];
+    const p = N.alive(N.express({ ...stand, head: 0.23 * study, turn: 0.3 + 0.16 * near, reachK: 1.1, reachKF: 1.205 }, 'smile', 0.8 * N.window01(t, 2.95, 5.7, 0.4, 0.6)), t, 9, 1, [2.42, 5.2]);
     // Watch can nod the head. Include the nod when clearing the chin.
     const draw: N.SqDrawOpts = { ...front, face: -1 };
-    const card = new N.Attachment(pivot, 0.23 * Math.sin(1.93 * t));
+    const card = new N.Attachment(pivot, -0.1 * study + 0.29 * near);
     const look = this.reader.watch(...foot, ...card.point([68, 0]), draw, p, study);
     return N.grasp(this.reader, foot, look, this.tablet, card, draw, { other: [137, 0], chin: { point: [68, -55] } });
   }
