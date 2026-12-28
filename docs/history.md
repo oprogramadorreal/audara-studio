@@ -3103,11 +3103,11 @@ his way round, more so than before. From the side he had looked better in 0.30.0
 colours of every scene. The scenes took longer to open while showing about as much.
 
 **What changed.** All of it is in `skills/nutlight-style/assets/kit`, apart from the few lines that let the engine start
-its shaders early. design.md has the reasons ("The body leads and the loose parts follow", "A setting moves without
-being asked", "A richer picture still opens quickly", "A hard edge is paid for many times over", "Painted in the order
-the references are painted", "As much colour as before", "A place is made of what someone keeps in it", "A load is one
-thing to ask for", "A face reads from any side", "One squirrel, all the way round", "What the kit can see, it says",
-"A name doesn't say how a thing looks").
+its shaders early. design.md has the reasons ("The body leads and the loose parts follow", "Acts overlap", "A setting
+moves without being asked", "A richer picture still opens quickly", "A hard edge is paid for many times over", "Painted
+in the order the references are painted", "As much colour as before", "A place is made of what someone keeps in it", "A
+load is one thing to ask for", "A face reads from any side", "One squirrel, all the way round", "What the kit can see,
+it says", "A name doesn't say how a thing looks").
 - The squirrels (`squirrel.ts`). One face holds at every angle, and the front view turns on into profile with the whole
   body, what it wears and what it carries, without a cut (`turnTo`, `fromSide`, `morph.ts`). The body in profile has
   the sweep it had in 0.30.0. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach
@@ -3115,7 +3115,8 @@ thing to ask for", "A face reads from any side", "One squirrel, all the way roun
   follow-through, and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in
   three quarters and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view,
   still or walking, and from the front only the paws come round its edges, so what is drawn on it can be read. A hand
-  goes straight from one mark to the next (`hands.ts`).
+  goes straight from one mark to the next (`hands.ts`). Acts can be laid over one another, and whatever starts, ends
+  or gives way does it without a jump.
 - The settings, redrawn from 03–08: open country (`nature.ts`, `peaks.ts`, `shrubs.ts`), city towers (`towers.ts`) and
   a waterfront with lived-in terraces, ferries and searchlights (`vista.ts`), the computing hall (`hall.ts`) with a
   wall of books for an archive, rooms with what people keep and read in them (`room.ts`), a square of stone
@@ -3132,9 +3133,9 @@ thing to ask for", "A face reads from any side", "One squirrel, all the way roun
 - Paint drawn far above its baked size is read smoothly (`stage-gl.ts`). `bakeFit` finds the box of a prop by itself.
 - What a first scene trips over. `Stage.begin` empties the frame to the sky colour, and the console names an edge no
   layer covers or a bake that came out empty. A view with its own air takes no second haze. Meadows, hills and lakes
-  have colours of their own under `morning`, `dusk` and `ember`. A rehearsal names every kind of fault it finds and not
-  only the first. The guide opens with "Ready-made" and seven pages of pictures, everything the kit draws under its
-  name (`kit-sheet.ts`).
+  have colours of their own under `morning`, `dusk` and `ember`. A rehearsal names every kind of fault it finds in
+  every actor, and not only the first. The guide opens with "Ready-made" and seven pages of pictures, everything the
+  kit draws under its name (`kit-sheet.ts`).
 - The examples and the two starter scenes in the guides use all of this, so a session that copies one has it from
   the start.
 
@@ -3154,18 +3155,22 @@ the paws jump from behind it to before it, which led to the way a load is held n
 in the kit and its guide, and three in part.
 
 What the eye takes for a glitch was searched for, down to a millionth of a move. Of 480 grips and touches drawn in
-every view, 94 had something that changed at once in 0.30.0. Two are left, a faint edge in a fade and an elbow at a mark
-almost under its shoulder, which a rehearsal names. No pickup, lift or turn into profile has one, in any outfit.
-`verify` caught the frame before leaving a trace twice: the wind was laid out round the camera of the last frame, and
-the sky layer of a lake view ended in a half clear row at the horizon. It can't see into what `perform` remembers, as
-one page keeps its first answer, so the console says when an act reads what another has moved. A render of every example
-with the cut sides of its paintings marked in magenta found two laptops without the top of their lids, both from before
-this change.
+every view, 94 had something that changed at once in 0.30.0. One is left, a faint edge in a fade. No pickup, lift or
+turn into profile has one, in any outfit. `verify` caught the frame before leaving a trace twice: the wind was laid out
+round the camera of the last frame, and the sky layer of a lake view ended in a half clear row at the horizon. It can't
+see into what `perform` remembers, as one page keeps its first answer, so the console says when an act reads what
+another has moved. A render of every example with the cut sides of its paintings marked in magenta found two laptops
+without the top of their lids, both from before this change.
 
-`alive` gives a squirrel glances and blinks of his own. In 0.30.0 a look that the scene directed stopped one from a frame
-to the next in 139 of 400 tries. They fade now, and a turn says beforehand when it will blink. Of 1,530 turns with a
-change of pose or a hand setting off in the middle of them, one still has a jump: the mark is up behind the shoulder,
-where the arm can go either way round. None of 1,344 turns with a load loses it.
+`alive` gives a squirrel glances and blinks of his own. In 0.30.0 a look that the scene directed stopped one from one
+frame to the next in 139 of 400 tries. They fade now, and a turn says beforehand when it will blink.
+
+That was one case of a wider fault. A scene lays acts over one another, a hand that sets off in a turn or a cheer over
+a press, and several such pairs could jump, each in its own way. So acts were stacked at random, two to six deep, and
+searched for a joint that is somewhere else an instant later. Of 11,620 stacks six still have one. Most of those take
+what no scene sets out to do: a slope laid over a slope, a mark inside his own shoulder, a turn changed after the hand
+was placed. Of 1,877 hands that set off for a mark in reach while he turns, one has a jump, two units at an elbow, and
+none goes through the surface it comes to. None of 1,344 turns with a load loses it.
 
 On an RTX 5070 Laptop, nine scenes took 1.5 to 3.4 seconds to open in a new browser with 0.30.0 and take 1.2 to 1.9. A
 reload took 0.4 to 2.1 seconds and takes 0.4 to 1.2, the same for the starter and the library and shorter for the

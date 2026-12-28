@@ -20,6 +20,15 @@ export const marked = (p: SqPose, arm: Arm) => !!armOf(p, arm).own || !!reachOf(
 export const dress = (a: ArmAngles, to: Partial<ArmAngles>): ArmAngles => (a.own ? { ...a, own: { ...a.own, ...to } } : { ...a, ...to });
 /** From the front, how far the far palm has turned over from the near one's mirror image: 0 … 1. */
 export const palmOf = (a: ArmAngles) => a.palm ?? (a.across ? 1 : 0);
+/** The same change for a hand's arm, for the one under its mark and, while it is between two, for its arm on each, which
+ * is what he is drawn from. `free` is how much of the arm no mark holds. */
+export const eachArm = ({ arm, reach, weight }: Held, change: (a: ArmAngles, free: number) => ArmAngles): ArmAngles => {
+  const { own, over } = arm, on = (h: Held): Held => ({ ...h, arm: eachArm(h, change) });
+  return {
+    ...change(arm, reach ? 1 - clamp(weight ?? 1) : 1), ...(own && { own: change(own, 1) }),
+    ...(over && { over: { was: on(over.was), now: on(over.now), k: over.k } }),
+  };
+};
 /** One hand off its mark, the arm as the pose had it. */
 export const release = (p: SqPose, arm: Arm): SqPose => arm === 'N'
   ? { ...p, armN: p.armN.own ?? p.armN, reachN: null, reachNw: undefined, touchN: undefined }
@@ -36,13 +45,19 @@ const closer = ({ arm, weight = 1, touch, ...held }: Held, by: number): Held => 
   arm: arm.over ? { ...arm, over: { ...arm.over, was: closer(arm.over.was, by), now: closer(arm.over.now, by) } } : arm,
 });
 
+/** How much of a hand a surface keeps out (0..1). It does from the moment there is a mark on one, before the hand leaves for it. */
+const walled = ({ arm: { over, clear }, touch }: Held): number => over ? lerp(walled(over.was), walled(over.now), clamp(over.k))
+  : Math.max(clear?.k ?? 0, touch?.guards?.reduce((all, [, share]) => all + share, 0) ?? +!!touch?.guard);
+
 /** A hand that had a mark in `was` gets the one it has in p, w of the way. It goes from the first to the second and never
  * by way of its rest: that has just the share the two leave it. Solve p from release(), its hand closed by both
  * (w and what the first has of the remainder). */
 export function handOver(was: SqPose, p: SqPose, arm: Arm, w: number): SqPose {
-  const near = arm === 'N', had = reachOf(was, arm), left = had * (1 - w), all = w + left;
-  if (!left) return p;
-  const k = w / all, a = closer(heldBy(was, near), all / had), b = heldBy(p, near), u = a.touch, v = b.touch;
+  const near = arm === 'N', had = reachOf(was, arm), left = had * (1 - w), all = w + left, first = heldBy(was, near), b = heldBy(p, near);
+  // (a surface counts a little before its hand has left for it, or it would be forgotten at once as another mark comes)
+  const here = .25 * walled(first) * (1 - w) ** 2, there = .25 * walled(b) * (1 - had) ** 2;
+  if (!(left + here)) return p;
+  const k = (w + there) / (all + here + there), a = had ? closer(first, lerp(1, all / had, left / (left + here))) : first, u = a.touch, v = b.touch;
   const hand: ArmAngles = { ...b.arm, over: { was: a, now: b, k } };
   if (a.arm.curl !== undefined || b.arm.curl !== undefined) hand.curl = lerp(a.arm.curl ?? 0, b.arm.curl ?? 0, k);
   if (palmOf(a.arm) !== palmOf(b.arm)) hand.palm = lerp(palmOf(a.arm), palmOf(b.arm), k);

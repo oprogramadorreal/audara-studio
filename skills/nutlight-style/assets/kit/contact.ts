@@ -584,7 +584,7 @@ export interface PinOptions {
 export function pin(actor: Squirrel, origin: Pt, p: SqPose, target: Pt | Edge, o: SqDrawOpts = {}, how: PinOptions = {}): SqPose {
   const arm = how.joint === 'tipF' || how.joint === 'gripF' ? 'F' : 'N', key = arm === 'F' ? 'armF' : 'armN';
   const held = reachOf(p, arm), w = Math.max(0, Math.min(1, how.weight ?? 1));
-  if (held && !w) return p;
+  if (held >= 1 && !w) return p;
   const from = marked(p, arm) ? release(p, arm) : p, q = land(actor, origin, from, target, o, how, w + held * (1 - w));
   if (q === from) return p;
   return handOver(p, { ...q, [key]: { ...q[key], own: from[key] } }, arm, w);
@@ -696,7 +696,7 @@ function land(
   const route = handle && endOn(o.view) && (hold < 1 || turn > 0);
   // From the front a grip is lifted off a surface as it is drawn. Solving
   // again from the lifted hand could reverse the elbow, and lost its turn.
-  const size = Math.abs(o.scale ?? 1), clear = normal && handle && endOn(o.view) && !via && weight < 1 ? {
+  const size = Math.abs(o.scale ?? 1), clear = normal && handle && !via ? {
     nx: (face * normal[0]) / len, ny: normal[1] / len,
     offset: ((at[0] - origin[0]) * normal[0] + (at[1] - origin[1]) * normal[1]) / (len * size),
     room: (1 - weight) * (clearance === undefined ? 35 : clearance / size), k: 1,
@@ -708,7 +708,7 @@ function land(
     a.handle = route ? actor.local(...origin, ...at, o) : undefined;
     p = { ...p, [key]: a };
   }
-  if (weight >= 1 && h.short > tolerance) throw Error(`${joint} missed its mark by ${h.short.toFixed(3)}: [${at.map((v) => v.toFixed(0))}] is too far from the shoulder, or too close to it. Move the actor or the mark (${far ? '' : "standFor() says where he'd reach it, "}joints() where his shoulder is), or give the pose a longer ${far ? 'reachKF' : 'reachK'}`);
+  if (weight >= 1 && h.short > tolerance) throw Error(`${actor.spec.name} ${joint} missed its mark by ${h.short.toFixed(3)}: [${at.map((v) => v.toFixed(0))}] is too far from the shoulder, or too close to it. Move the actor or the mark (${far ? '' : "standFor() says where he'd reach it, "}joints() where his shoulder is), or give the pose a longer ${far ? 'reachKF' : 'reachK'}`);
   if (toward) {
     const aim = far ? p.touchF! : p.touchN!;
     if (h.angle !== undefined) aim.angle = h.angle;
@@ -1232,7 +1232,22 @@ type Tracks = Map<Squirrel | Cutout | string, {
   walls: Map<string, ReturnType<typeof Solid.trace>>;
 }>;
 
-function checkSample(before: Tracks, now: Tracks, staged: boolean, cards: Set<Cutout>): CheckActor {
+/** One kind of fault in a rehearsal, and when it was first and last there. */
+interface Fault {
+  /** Whose it is. What the scene itself returns or throws has none. */
+  key?: Squirrel | Cutout | string;
+  name: string;
+  /** The check that found it, or the scene's own words. */
+  kind: string;
+  /** All it was found on, after the words that lead up to them. */
+  found: string[]; lead: string;
+  from: number; to: number;
+  /** The error for it, and whether that was thrown, which ends a sample. */
+  e: unknown; thrown: boolean;
+}
+type Note = (kind: string, found: readonly string[], o?: Partial<Pick<Fault, 'key' | 'name' | 'lead' | 'e' | 'thrown'>>) => void;
+
+function checkSample(before: Tracks, now: Tracks, staged: boolean, cards: Set<Cutout>, note: Note): CheckActor {
   return (actor, pose, o = {}) => {
     const { at = [0,0], draw = {}, card, key = card ?? actor } = o;
     if (card) cards.add(card);
@@ -1249,11 +1264,11 @@ function checkSample(before: Tracks, now: Tracks, staged: boolean, cards: Set<Cu
       const point = marks[id];
       if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) throw Error(label + ' invalid ' + id);
     }
-    const issues = [
-      ...checkArms(joints, last?.joints),
-      ...checkHands(guides.reach, o.layeredHands ?? (!endOn(draw.view) || pose.turn > 1), o.clearForearms),
-      ...actor.checkFeet(...at, pose, draw, joints),
-    ];
+    // A fault is noted and the sample goes on: the actors after this one are checked too.
+    const tell = (kind: string, found: readonly string[], lead = '') => note(kind, found, { key, name: label, lead });
+    tell('arms', checkArms(joints, last?.joints));
+    tell('hands', checkHands(guides.reach, o.layeredHands ?? (!endOn(draw.view) || pose.turn > 1), o.clearForearms));
+    tell('feet', actor.checkFeet(...at, pose, draw, joints));
     // (his marks belong to the pose he is drawn in, which can have turned since the walk)
     card?.follow(actor, pose, draw);
     if (o.floor) {
@@ -1261,14 +1276,14 @@ function checkSample(before: Tracks, now: Tracks, staged: boolean, cards: Set<Cu
         throw Error('Check the floor after card.walk');
       for (const [i, sole] of card.soles.entries()) {
         if (!o.floor.onTop(sole.ground) || (sole.lift <= 1e-6 && !o.floor.onTop(sole.at)))
-          issues.push('heel' + (i ? 'F' : 'N') + ' off floor');
+          tell('floor', ['heel' + (i ? 'F' : 'N') + ' off floor']);
       }
     }
     if (o.extra) guides.parts.push(...o.extra);
     if (o.measure) {
       if (staged) throw Error('Measure in a rehearsal without a stage: what is built from it cannot wait');
       o.measure.add(guides.parts);
-    } else if (card) for (const part of card.clipped(guides.parts, o.margin)) issues.push(part + ' cropped');
+    } else if (card) tell('crop', card.clipped(guides.parts, o.margin), 'cropped at ');
     for (const id of Object.keys(o.lock ?? {}) as Joint[]) {
       const target = o.lock![id];
       if (!target) continue;
@@ -1282,7 +1297,7 @@ function checkSample(before: Tracks, now: Tracks, staged: boolean, cards: Set<Cu
         const [x,y] = 'point' in target ? target.point : target;
         onMark = Math.hypot(point[0] - x, point[1] - y) <= .001;
       }
-      if (!onMark) issues.push(id + ' off mark');
+      if (!onMark) tell(id, [id + ' off mark']);
     }
 
     // Sweep named joints. The number of knots in a sleeve or tail
@@ -1292,17 +1307,14 @@ function checkSample(before: Tracks, now: Tracks, staged: boolean, cards: Set<Cu
       const boxes = Object.entries(o.against), { parts } = guides;
       const region = boxes.length > 2 ? regionOf(parts) : undefined;
       for (const [name, box] of boxes) {
-        const trace = last?.walls.get(name) ?? Solid.trace();
         const hits = box.crossings(parts, card, region);
-        if (hits.length) issues.push(name + ' intersects ' + hits.join(', '));
-        else {
-          const swept = trace(box, marks, card);
-          if (swept.length) issues.push(name + ' crossed by ' + swept.join(', '));
-        }
+        // (coming out of a solid he was in is no fault of its own)
+        const trace = (!hits.length && last?.walls.get(name)) || Solid.trace();
+        tell('in ' + name, hits, name + ' intersects ');
+        if (!hits.length) tell('through ' + name, trace(box, marks, card), name + ' crossed by ');
         walls.set(name, trace);
       }
     }
-    if (issues.length) throw Error(label + ' ' + issues.join(', '));
     now.set(key, { joints, walls });
     return guides;
   };
@@ -1319,7 +1331,8 @@ export interface RehearseOptions {
  * with the very same pose function as render. Return names (or throw)
  * on a failure. The optional second callback argument does the routine
  * checks on a pose and returns its guides for any further tests.
- * The error names every kind of fault and when it lasts. One found in the preview's idle moments comes up alone.
+ * The error names every actor's faults, one line for each kind, and when they last. The preview's idle moments stop at
+ * the first sample with any. An error thrown by the callback ends its sample, with whatever was still to be checked there.
  * Returns the number of samples, or 0 when the stage left them for later. */
 export function rehearse(
   start: number, end: number,
@@ -1339,37 +1352,58 @@ export function rehearse(
   while (!run.next().done);
   return count + 1;
 }
-const NUMBER = /(\[[-\d., ]+\]|(?:\bby )?(?<![\w.])-?\d+(?:\.\d+)?(?:e[-+]\d+)?(?: ?(?:px|ms|s|units?|degrees)\b| ?[%°])?)/;
-/** The same fault at another place or by another amount is one kind. A whole number alone can be a name, like courier 2. */
+const NUMBER = /(\[[-\d. ]+,[-\d., ]+\]|(?:\bby )?(?<![\w.])-?\d+(?:\.\d+)?(?:e[-+]\d+)?(?: ?(?:px|ms|s|units?|degrees)\b| ?[%°])?)/;
+/** The same fault at another place or by another amount is one kind. A whole number alone can be a name, like courier 2 or
+ * courier[2]. */
 const sameFault = (a: string, b: string) => {
   const p = a.split(NUMBER), q = b.split(NUMBER), whole = /^-?\d+$/;
   return p.length === q.length && p.every((x, i) => x === q[i] || (i % 2 === 1 && !(whole.test(x) && whole.test(q[i]!))));
 };
+/** With this many kinds of fault a rehearsal ends early. */
+const MOST = 40;
 /** One sample a step. What a sample needs of the one before it stays in here, so a run can stop between any two. */
 function* samples(start: number, end: number, count: number, hz: number, check: Parameters<typeof rehearse>[2], how: { staged: boolean; all: boolean }) {
   // Both maps belong to this run. Seeking in the player never writes them.
   const a: Tracks = new Map(), b: Tracks = new Map();
   // (a sample starts as a frame does, with no walk left on a card)
   const cards = new Set<Cutout>();
-  const even = checkSample(b, a, how.staged, cards), odd = checkSample(a, b, how.staged, cards);
-  const faults: { from: number; to: number; text: string; e: unknown }[] = [];
+  const faults: Fault[] = [];
+  let t = start;
+  const note: Note = (kind, found, { key, name = '', lead = '', thrown = false, e = undefined } = {}) => {
+    if (!found.length) return;
+    const seen = faults.find((f) => f.key === key && (key === undefined ? sameFault(f.kind, kind) : f.kind === kind));
+    if (seen) {
+      seen.to = t;
+      if (key !== undefined) seen.found.push(...found.filter((x) => !seen.found.includes(x)));
+    } else faults.push({ key, name, kind, lead, found: [...found], from: t, to: t, thrown, e: thrown ? e : Error((name && name + ' ') + lead + found.join(', ')) });
+  };
+  const even = checkSample(b, a, how.staged, cards, note), odd = checkSample(a, b, how.staged, cards, note);
   for (let i = 0; i <= count; i++) {
     if (i) yield;
-    const t = i === count ? end : start + i / hz;
+    t = i === count ? end : start + i / hz;
     for (const card of cards) card.rest();
     try {
       (i % 2 ? b : a).clear();
       const result = check(t, i % 2 ? odd : even);
-      if (result && (typeof result === 'string' || Array.isArray(result)) && result.length)
-        throw Error(typeof result === 'string' ? result : result.join(', '));
+      if (typeof result === 'string') { if (result) note(result, [result]); }
+      else if (Array.isArray(result)) for (const x of result) note(x, [x]);
     } catch (e) {
-      const text = e instanceof Error ? e.message : String(e), seen = faults.find((f) => sameFault(f.text, text));
-      if (seen) seen.to = t;
-      else faults.push({ from: t, to: t, text, e });
-      if (!how.all || faults.length > 7) break;
+      const text = e instanceof Error ? e.message : String(e);
+      note(text, [text], { e, thrown: true });
     }
+    if (faults.length && (!how.all || faults.length >= MOST)) break;
   }
   if (!faults.length) return;
-  const found = faults.map(({ from, to, text }) => `${from.toFixed(5)} s: ${text}${to > from ? ` (until ${to.toFixed(5)} s)` : ''}`);
-  throw Error('Rehearsal at ' + found.join('\n  and at ') + (faults.length > 7 ? '\n  (it stopped there)' : ''), { cause: faults[0]!.e });
+  // What one actor has over the very same time goes on one line.
+  const lines: Fault[][] = [];
+  for (const f of faults) {
+    const line = lines.find(([g]) => g!.key === f.key && g!.from === f.from && g!.to === f.to);
+    if (line) line.push(f); else lines.push([f]);
+  }
+  const found = lines.map((line) => {
+    const { name, from, to } = line[0]!, says = line.map((f) => f.lead + f.found.join(', ')).join(', ');
+    return `${from.toFixed(5)} s: ${name && name + ' '}${says}${to > from ? ` (until ${to.toFixed(5)} s)` : ''}`;
+  });
+  const cut = faults.some((f) => f.thrown) ? '\n  (an error ends its sample: what it still had to check there comes once that is mended)' : '';
+  throw Error('Rehearsal at ' + found.join('\n  and at ') + cut + (faults.length >= MOST ? '\n  (it stopped there)' : ''), { cause: faults[0]!.e });
 }

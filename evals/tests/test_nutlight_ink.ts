@@ -4689,6 +4689,28 @@ try {
       let refused = false;
       try { st.nebula(100, 100, [{ path, width: 0, base: '#000', lit: '#000', accent: '#000' }]); } catch { refused = true; }
       if (!refused) throw Error('A nebula took a bank of no width');
+      // A piece in depth and a panorama take the gas once and keep it. It comes back there too.
+      const deep = new N.DepthStage({ renderer, params: {}, W, H, id: 'deep' }, N.rig('space')), seen = new T.WebGLRenderTarget(960, 540), size = 4 * 960 * 540;
+      try {
+        const bank = (seed) => deep.nebula(800, 600, [{ path, width: 80, base: '#321FC0', lit: '#A63CD6', accent: '#FF9CC4', seed }], { res: .5 });
+        for (const [where, put] of [['set in depth', () => deep.place(bank(3), 4, [0, 0, 0], { facing: 'fixed' })], ['round a panorama', () => deep.panorama(bank(4), 80)]]) {
+          const piece = put(), gas = deep.owned.filter((x) => x.isWebGLRenderTarget).at(-1);
+          const look = () => {
+            deep.begin(seen); deep.clear('#000000'); deep.view([.2, 0, 5], [0, 0, 0], 50); deep.show(); deep.end();
+            const px = new Uint8Array(size);
+            renderer.readRenderTargetPixels(seen, 0, 0, seen.width, seen.height, px);
+            return px;
+          };
+          const before = look(), lit = before.filter((v, i) => i % 4 < 3 && v > 60).length;
+          gas.dispose();
+          const off = look().filter((v, i) => v !== before[i]).length;
+          if (lit < 5e3 || off) throw Error(`A nebula ${where}: ${lit} lit, ${off} other than before`);
+          piece.visible = false;
+        }
+      } finally {
+        deep.dispose();
+        seen.dispose();
+      }
     } finally {
       st.dispose();
       out.dispose();

@@ -251,12 +251,12 @@ c.restore()
   far side of the scene in `'away'`). It stops at either end of that turn. It moves the eyes, nose, ears, glasses, hat and joint
   guides together without moving a hand on a prop. `head` tilts in the picture. `nod` (−0.21 to
   +0.21 radians) turns the face up or down over the cheeks. Its effect fades toward profile.
-  `watch` moves the eyes first, then turns and tips the head a little after them. It keeps a `yaw` or
-  `nod` the pose gives, however many looks follow. Use `nod: 0` for an eyes-only glance. From the front `tilt` puts the weight over
-  one foot and `headTilt` tips the head to a side (.1 shows, .2 is a question). Both are radians, positive to
-  the drawing's right before `face` mirrors it. To look down at a partner
-  without turning the body back, and let both resting forearms drop toward the belly, use
-  the same pose with either a Stage or a card in space.
+  `watch` moves the eyes first, then turns and tips the head a little after them. It keeps a `yaw` the pose
+  gives, however many looks follow, and leaves the whole head to a pose that gives its `nod`: use `nod: 0` for an
+  eyes-only glance. To nod during a look, add the nod to the pose `watch` returns. From the front `tilt` puts the
+  weight over one foot and `headTilt` tips the head to a side (.1 shows, .2 is a question). Both are radians, positive
+  to the drawing's right before `face` mirrors it. To look down at a partner without turning the body back, and let
+  both resting forearms drop toward the belly, use the same pose with either a Stage or a card in space.
 
   ```ts
   const p = POSE.stand

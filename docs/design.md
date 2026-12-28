@@ -1174,13 +1174,16 @@ the user's own library. They wanted it repeatable without a session reading the 
   one mark a hand, so the second wiped out the first, and a finger that had pointed at a button fell to the chest
   before it pressed it. The arm now knows both, and goes across (`hands.ts`).
   A hand on its way may not change at once either. A grip beside a surface was solved again from where it had been
-  lifted to, and the elbow could come out on the other side, so now it is lifted as it is drawn. An arm that turns
-  (`swivel`) turned about a point in line with the forearm. On the way the paw still hangs from its wrist, so that
-  isn't where the hand is, and the turn took it off its way and once into the wall it had been lifted from. Now it
-  leaves the hand where it is drawn. In profile the way over the lip of a table could lead the hand behind its own
-  shoulder, and the elbow went right round. It stays ahead of the shoulder. The far paw became its mirror image on the
-  first frame of a press or a two-handed hold. How far a palm has turned over is a number now, and half way the paw is
-  drawn the same on both sides.
+  lifted to, and the elbow could come out on the other side, so now it is lifted as it is drawn. In profile, where
+  neither half of an arm can come toward us, the arm bends to it with its own lengths. A surface keeps a hand out from
+  before the hand leaves for it, or a paw would come up through the table. Whatever took that hand next, another pose,
+  another mark or something to point at, forgot the table from one frame to the next. Now the table lets go bit by bit.
+  An arm that turns (`swivel`) turned about a point in line with the forearm. On the way the paw still hangs from its
+  wrist, so that isn't where the hand is, and the turn took it off its way and once into the wall it had been lifted
+  from. Now it leaves the hand where it is drawn. In profile the way over the lip of a table could lead the hand behind
+  its own shoulder, and the elbow went right round. It stays ahead of the shoulder. The far paw became its mirror image
+  on the first frame of a press or a two-handed hold. How far a palm has turned over is a number now, and half way the
+  paw is drawn the same on both sides.
   What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
   asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
   the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five
@@ -1191,6 +1194,18 @@ the user's own library. They wanted it repeatable without a session reading the 
   look it kept, and the console says so if the answer has changed.
   Turned down: a wind-up before every gesture (mannered, as in 0.21.0), a simulation carried from frame to
   frame, and body movement added after the hands are solved (it pulls them off the thing they hold).
+- **Acts overlap.** A scene rarely has one thing going on. He looks at someone while he turns, breathes with a hand on
+  its way, points as his mood changes. Each act had been checked by itself, on a pose at rest. Laid over one that was
+  still changing it could move something from one frame to the next: the eyes as a turn began, an elbow as the pose
+  under a hand on its mark gave way, a blink the next pose knew nothing of. The rule is now that whatever starts, ends
+  or gives way amounts to nothing at that moment, whatever it is laid on. An arm goes from pose to pose in one way,
+  with a mark or without. A hand between two marks is drawn from two arms, and what changes one changes both
+  (`eachArm`). A pose passes on the times of its own blinks, so `alive` leaves out one of its schedule's beside them.
+  What a scene sets on a pose itself stays as set, and it may start from nothing too: a nod keyed up from 0, a foot
+  lifted off the floor.
+  Such a moment lasts one frame, so nobody finds it by watching. It took a search: random acts on top of each other by
+  the thousand, each step that looks too long halved until it is a fast move or a jump. The unit tests keep one of
+  every kind that turned up.
 - **A setting moves without being asked.** The references are stills, and a scene built to match one was a
   still with actors in it. One wind, a function of time and place, now reaches the grass, the crowns, a flag
   and a mill one after another. A painting says how it gives when it is baked: where its roots are, where its
@@ -1318,11 +1333,16 @@ the user's own library. They wanted it repeatable without a session reading the 
   first. What he carries in both arms goes round with him, from before his chest to between the chest and the far arm,
   where the side view has it. The near arm comes over it first and then the chest, each from the side it is on. On the
   way he is drawn between two arms, each bent in its own way. A pin says which point of the hand goes to the mark, and
-  each of the two brings it there by itself. Turned down: one reach worked out for both, which lost loads held at a tilt
-  and now and then a mark that either arm could touch.
+  each of the two brings it there from the shoulder he has at that moment. So they stay close together, and a finger
+  comes to a button or a table top from outside it. A mark too near for that, one the shoulder passes over, they reach
+  each from its own. An arm can go round its shoulder either way, and somewhere it has to change over. That lies behind
+  his back, on the side the arm is on, and a mark that comes past it takes the arm over bit by bit. Turned down: one
+  reach worked out for both, which lost loads held at a tilt and now and then a mark that either arm could touch, and
+  each from its own shoulder all the way, which swung the finger round when a button was as high as that shoulder.
   `turnTo` makes it a step, with the eyes first and the tail last. `fromSide` turns a pose of the side view round, so a
-  walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, with their depth and their
-  footprints. A walker still walks in one view: a turn in the middle of a step would slide the foot that carries him.
+  walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, also where it curves, with
+  their depth, their footprints and what a wet floor shows of them. A walker still walks in one view: a turn in the
+  middle of a step would slide the foot that carries him.
 - **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from
   what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed through,
   so a second came out differently after a seek and nothing told the author why. A frame now starts from the rig's sky
@@ -1331,11 +1351,13 @@ the user's own library. They wanted it repeatable without a session reading the 
   over it, which took the golden hour to one flat peach. The picture now carries that fact with it. The session had
   also painted a meadow and hills of its own in a few lobes, while a finished hillside stood far down the guide. The
   guide now opens with what is ready to use and what most often goes wrong. A rehearsal had stopped at the first fault,
-  so five faults took five renders to find. It runs to the end and names each kind once for each actor, with when it
-  begins and ends. It stands him where the picture will: on the marks of the pose he is drawn in, not on those the walk
-  left behind before he turned. A missed mark names the two calls that answer where to stand. Turned down: an error in
-  place of the notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in
-  eight, a render looks once at each frame, and neither waits for the GPU).
+  so five faults took five renders to find. It runs to the end and names each kind once for every actor, also when
+  several go wrong at once, with when it begins and ends. Only an error that is thrown ends its sample, and the report
+  says so. A pin out of reach is one: a function that catches it to try another hold has to find in a rehearsal what it
+  will find in a frame. It stands him where the picture will: on the marks of the pose he is drawn in, not on those the
+  walk left behind before he turned. A missed mark names the two calls that answer where to stand. Turned down: an
+  error in place of the notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one
+  in eight, a render looks once at each frame, and neither waits for the GPU).
 - **A name doesn't say how a thing looks.** A session new to the kit meets it as a list of painters. One gave its
   librarian `vest` and got someone from a road crew. It built a second project just to look round in, and asked for
   pictures before anything else. The guide now opens with seven pages of them: all that the kit draws, each thing under

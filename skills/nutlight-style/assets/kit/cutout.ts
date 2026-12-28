@@ -164,10 +164,12 @@ export class Cutout {
   private toeZ = new THREE.Vector3();
   private walking = false;
   private plantBias = { value: 0 };
-  /** This sample's walk: the view it was asked in, where each foothold in profile meets the floor (N, F), and its lens in
-   * card space with its depth scale. */
+  private bias = 0;
+  /** This sample's walk: the view it was asked in, where each foothold in profile meets the floor (N, F), a floor that
+   * bends (its height and, in `up`, its slope), and its lens in card space with its depth scale. */
   private walked?: 'side' | 'front' | 'away';
   private floors: Pt = [0, 0];
+  private bends?: (x: number, z: number, up: THREE.Vector3) => number;
   private lensAt = new THREE.Vector4();
 
   /** Shader inputs borrowed by a floor reflection. */
@@ -187,7 +189,7 @@ export class Cutout {
     this.depthN.z = this.depthF.z = 0;
     this.toeZ.set(0, 0, 0);
     this.walked = undefined;
-    this.plantBias.value = 0;
+    this.plantBias.value = this.bias = 0;
     for (const sole of this.soles) {
       sole.lift = Infinity;
       sole.inset = undefined;
@@ -207,6 +209,7 @@ export class Cutout {
   private v = new THREE.Vector3();
   private u = new THREE.Vector3();
   private inv = new THREE.Matrix4();
+  private turned = new THREE.Matrix4();
   private normals = new THREE.Matrix3();
   /** Up from the support under the body, in world space. */
   readonly up = new THREE.Vector3(0, 1, 0);
@@ -422,7 +425,7 @@ export class Cutout {
     const height = -this.u.setFromMatrixPosition(world).sub(eye).dot(up);
     const factor = 0.5 * camera.projectionMatrix.elements[14];
     const bias = (-0.25 * factor * this.u.setFromMatrixColumn(world, 1).length()) / Math.max(0.16, height);
-    this.plantBias.value = bias;
+    this.plantBias.value = this.bias = bias;
     // One pair of transforms for both feet and both toes.
     eye.applyMatrix4(this.inv.copy(world).invert());
     this.inv.copy(this.mesh.matrix).invert();
@@ -431,6 +434,7 @@ export class Cutout {
     this.toeZ.z = front ? 0 : face;
     this.lensAt.set(eye.x, eye.y, eye.z, factor);
     this.walked = view;
+    this.bends = typeof deck === 'function' ? floor : undefined;
     let { footN, footF } = pose;
     // In perspective, depth is A + B/w. Along the projecting ray
     // w(step)/w(paper) = (eye.z - step.z) / eye.z in card space.
@@ -515,16 +519,30 @@ export class Cutout {
   follow(actor: Squirrel, pose: SqPose, o: Dressing = {}) {
     const { walked } = this, turned = o.view === 'front' && (walked === 'side' ? pose.turn < 2 : walked === 'front' && pose.turn > 0);
     if (!pose.treads && !turned) return;
-    const { mesh, toeZ, lensAt: { x: ex, y: ey, z: ez, w: factor }, plantBias } = this, face = o.face ?? 1;
-    const { soles, side } = actor.footing(pose, o);
+    const { mesh, toeZ, lensAt: { x: ex, y: ey, z: ez, w: factor }, bends } = this, face = o.face ?? 1;
     mesh.updateWorldMatrix(true, false);
-    const world = mesh.matrixWorld;
-    // (the floor passes through the pivot. Its normal in card space)
-    const { x: nx, y: ny, z: nz } = this.u.copy(this.up).transformDirection(this.inv.copy(world).transpose());
-    // (how far past the card its ray meets that floor, for a point so far above it)
-    const along = (x: number, y: number, lift: number) => { const q = nx * x - ny * y; return (q - ny * lift) / (nx * ex + ny * ey + nz * ez - q); };
+    const world = mesh.matrixWorld, n = this.u, at = this.step, up = this.v, back = this.inv.copy(mesh.matrix).invert();
+    // How far past the card its ray meets the floor, for a point so far above it. The floor passes through the pivot. One
+    // that bends is flat enough around a point near where they meet. `up` is left as its normal there, in world space.
+    const along = (x: number, y: number, lift: number) => {
+      let c = 0, t = 0;
+      n.copy(up.copy(this.up)).transformDirection(this.turned.copy(world).transpose());
+      for (let i = bends ? 4 : 0; ; i--) {
+        const q = n.x * x - n.y * y;
+        t = (q - n.y * lift - c) / (n.x * ex + n.y * ey + n.z * ez - q);
+        if (!i) break;
+        at.set((1 + t) * x - t * ex, 0, -t * ez).applyMatrix4(mesh.matrix);
+        at.y = bends!(at.x, at.z, up);
+        c = n.copy(up).transformDirection(this.turned.copy(mesh.matrix).transpose()).dot(at.applyMatrix4(back));
+      }
+      if (bends && mesh.parent) up.applyNormalMatrix(this.normals.getNormalMatrix(mesh.parent.matrixWorld));
+      return t;
+    };
     const depth = (t: number) => (-t / (1 + t)) * factor;
-    this.normals.getNormalMatrix(world);
+    // (between its two drawings a foot can reach a unit or two under the line from heel to toe: it gets that much more
+    // room there, and the floor's reflection takes back the same)
+    const { soles, side } = actor.footing(pose, o), between = pose.treads ? 0 : 4 * side * (1 - side);
+    const room = this.plantBias.value = this.bias * (1 + 7 * between);
     if (!pose.treads) toeZ.z = side && face;
     for (const i of [0, 1] as const) {
       const mark = this.soles[i], plant = i ? pose.plantF : pose.plantN, [x, y, slope] = soles[i]!;
@@ -533,7 +551,7 @@ export class Cutout {
         mark.lift = pose.treads[i]! - y;
         mark.at.set(x, -y, 0).applyMatrix4(world);
         mark.ground.set(x, -pose.treads[i]!, 0).applyMatrix4(world);
-        mark.normal.set(0, 1, 0).applyNormalMatrix(this.normals);
+        mark.normal.set(0, 1, 0).applyNormalMatrix(this.normals.getNormalMatrix(world));
         mark.inset = 25 * face * side;
         continue;
       }
@@ -542,11 +560,10 @@ export class Cutout {
       const step = i ? pose.stepF : pose.stepN;
       const lift = lerp(step, plant ? this.floors[walked === 'side' ? 1 - i : i]! - plant[1] : step, side);
       const t = along(x, y, lift), z = depth(t);
-      // (between its two drawings a foot can reach a unit or two under the line from heel to toe)
-      (i ? this.depthF : this.depthN).set(x, 14 - y, z - 8 * plantBias.value, slope);
-      toeZ.setComponent(i, (depth(along(x + 54 * face, y + 54 * face * slope, lift)) - z) / (54 * face));
+      (i ? this.depthF : this.depthN).set(x, 16 - 2 * between - y, z - room, slope);
       mark.lift = lift;
-      mark.normal.copy(this.up);
+      mark.normal.copy(up);
+      toeZ.setComponent(i, (depth(along(x + 54 * face, y + 54 * face * slope, lift)) - z) / (54 * face));
       mark.at.set((1 + t) * x - t * ex, -(1 + t) * y - t * ey, -t * ez);
       mark.ground.copy(mark.at).y -= lift;
       mark.ground.applyMatrix4(world);

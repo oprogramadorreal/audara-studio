@@ -215,7 +215,7 @@ export default class Mail extends Scene {
     lid.scale.y = s * (31 - 15 * tap.sink);
     const arm = slide(h, ...extend) * (1 - slide(h, ...retract));
     const reach =
-      slide(t, 0.176, 1.037) * (1 - slide(t, 1.27, 1.973)) + slide(t, 5.374, 6.202) * (1 - slide(t, 6.744, 7.35));
+      slide(t, 0.176, 1.037) * (1 - slide(t, 1.27, 1.973)) + slide(t, 5.374, 6.202) * (1 - slide(t, 6.45, 7.1));
     const look = slide(t, 0.03, 0.45) * (1 - slide(t, 1.257, 1.816)) + slide(t, 5.084, 5.704) * (1 - slide(t, 8.71, 9.325));
     const joy = slide(t, 9.41, 9.95),
       lift = slide(t, 9.01, 9.49);
@@ -286,7 +286,7 @@ export default class Mail extends Scene {
         other,
         weight: hold,
         swivel,
-        via: { clear: [-129, -95], over: [31, -91] },
+        via: { clear: [-145, -105], over: [31, -91] },
         otherVia: [-81, -72],
         lead: 0.116,
       });

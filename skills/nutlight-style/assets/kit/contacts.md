@@ -93,7 +93,8 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   in either end view. `pad:1` or `-1` picks the tangent in the actor's coordinates.
   In both views the shoulder rises as needed and the wrist slides along the surface
   while turning. The fingers and folded sleeve still need room at zero weight.
-  Keep calling `pin` there while the arm rests against the surface.
+  Keep calling `pin` there while the arm rests against the surface. Another pin, a `mixPose`
+  or an `indicate` that names this arm, laid over it, takes the hand from there bit by bit.
   With the finger tucked (`pointN:0`), take `armN.curl` from 0 to 1 to bring the other
   two fingers down around the mark. The middle finger stays put, even on a moving edge.
   Use `pointF` and `armF.curl` for the other paw.
@@ -179,7 +180,9 @@ N.rehearse(0, 2.5, (t, check) => {
 
 - `rehearse` visits both ends and the interval at 240 Hz by default. It runs to the end and reports each kind of
   fault once, with its first and last time, so you can mend them together: the actor, the part and by how much. The same
-  fault by another amount is one kind. Two actors have one each, under their `key` or name.
+  fault by another amount is one kind. Every actor has their own, under their `key` or name, also when two go wrong at
+  once. Only an error that is thrown, like a pin out of reach, ends its sample: what your function does after it is
+  checked once that is mended, and the report says so.
   The second callback argument checks one actor. Pass the same
   `draw` options as for paint. On Stage use `{ at: origin, draw: opts, against: { button: solid } }`
   with the flat solid. On a cutout the default origin is [0,0]. If one rig plays two characters,

@@ -366,6 +366,7 @@ export class Stage implements ArtOwner {
   private mag: { x: number; y: number; m: number } | null = null;
   /** the baked textures this stage's scene made (bake / Atlas / label … register themselves) */
   private owned: (THREE.Texture | THREE.WebGLRenderTarget)[] = [];
+  private gases: (() => void)[] = [];
   /** physical texels baked by this scene */
   texels = 0;
   /** @internal PixelStage fixes this before baking any of the scene. */
@@ -550,10 +551,13 @@ export class Stage implements ArtOwner {
     const { rt, paint } = nebula(this.renderer, w, h, (o.res ?? 0.6) * this.paintScale, o.light ?? this.look.L, bands);
     BUDGET.texels += rt.width * rt.height;
     this.own(rt, rt.width * rt.height);
-    let bare = true;
+    let bare = true, shown = false;
+    const fill = () => { if (bare) { bare = false; paint(); } };
     rt.addEventListener('dispose', () => { bare = true; });
+    // (a piece in depth takes the texture once and keeps it)
+    this.gases.push(() => { if (shown) fill(); });
     return {
-      get tex() { if (bare) { bare = false; paint(); } return rt.texture; },
+      get tex() { shown = true; fill(); return rt.texture; },
       u0: 0, v0: 0, u1: 1, v1: 1, w, h, pad: 0, ax: 0.5, ay: 0.5, srcMode: 0, rim: 0,
     };
   }
@@ -629,6 +633,7 @@ export class Stage implements ArtOwner {
     this.bounds[0] = W; this.bounds[1] = H;
     setArtOwner(this); // art baked lazily in render() is this scene's too
     this.touch();
+    for (const refill of this.gases) refill();
     this.fsi = 0; this.fri = 0;
     this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.fi = 0; this.fli = 0; this.cur = null;
     this.rn = 0; this.rfull = false;
