@@ -3106,18 +3106,20 @@ colours of every scene. The scenes took longer to open while showing about as mu
 its shaders early. design.md has the reasons ("The body leads and the loose parts follow", "A setting moves without
 being asked", "A richer picture still opens quickly", "Painted in the order the references are painted", "As much colour
 as before", "A place is made of what someone keeps in it", "A load is one thing to ask for", "A face reads from any
-side", "One squirrel, all the way round", "What the kit can see, it says").
+side", "One squirrel, all the way round", "What the kit can see, it says", "A name doesn't say how a thing looks").
 - The squirrels (`squirrel.ts`). One face holds at every angle, and the front view turns on into profile with the whole
-  body and what it wears, without a cut (`turnTo`, `fromSide`, `morph.ts`). The body in profile has the sweep it had in
-  0.30.0. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach and a walk seen
-  head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through,
-  and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in three quarters
-  and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view, still or walking. A
-  hand goes straight from one mark to the next (`hands.ts`).
-- The settings, redrawn from 03–08: open country (`nature.ts`, `peaks.ts`, `shrubs.ts`), city towers (`towers.ts`) and a
-  waterfront with lived-in terraces, ferries and searchlights (`vista.ts`), the computing hall (`hall.ts`), rooms with
-  what people keep in them (`room.ts`), a square of stone (`stone.ts`), the Moon base with a rover that has its old
-  shape and a driver (`rover.ts`), planets with weather, the Earth's coastlines (`earth.ts`) and nebulas (`nebula.ts`).
+  body, what it wears and what it carries, without a cut (`turnTo`, `fromSide`, `morph.ts`). The body in profile has
+  the sweep it had in 0.30.0. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach
+  and a walk seen head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its
+  follow-through, and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in
+  three quarters and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view,
+  still or walking, and from the front only the paws come round its edges, so what is drawn on it can be read. A hand
+  goes straight from one mark to the next (`hands.ts`).
+- The settings, redrawn from 03–08: open country (`nature.ts`, `peaks.ts`, `shrubs.ts`), city towers (`towers.ts`) and
+  a waterfront with lived-in terraces, ferries and searchlights (`vista.ts`), the computing hall (`hall.ts`) with a
+  wall of books for an archive, rooms with what people keep and read in them (`room.ts`), a square of stone
+  (`stone.ts`), the Moon base with a rover that has its old shape and a driver (`rover.ts`), planets with weather, the
+  Earth's coastlines (`earth.ts`) and nebulas (`nebula.ts`).
 - What moves by itself. `stir.ts` is one wind for both stages, and `valley` a lake view whose clouds and sun path
   move. `aloft.ts` has birds and petals. `hover` floats a camera at rest, for a scene that asks for it.
 - What it costs. A page's shaders compile side by side while the scene paints, the preview shows the picture before it
@@ -3125,7 +3127,9 @@ side", "One squirrel, all the way round", "What the kit can see, it says").
 - Paint drawn far above its baked size is read smoothly (`stage-gl.ts`). `bakeFit` finds the box of a prop by itself.
 - What a first scene trips over. `Stage.begin` empties the frame to the sky colour, and the console names an edge no
   layer covers or a bake that came out empty. A view with its own air takes no second haze. Meadows, hills and lakes
-  have colours of their own under `morning`, `dusk` and `ember`. The guide opens with "Ready-made".
+  have colours of their own under `morning`, `dusk` and `ember`. A rehearsal names every kind of fault it finds and not
+  only the first. The guide opens with "Ready-made" and seven pages of pictures, everything the kit draws under its
+  name (`kit-sheet.ts`).
 - The examples and the two starter scenes in the guides use all of this, so a session that copies one has it from
   the start.
 
@@ -3136,6 +3140,13 @@ after 05. A session with the skills and no sight of this work was asked in one s
 cache is. In about twelve minutes it had eight seconds in the style, one squirrel acting the idea out, and `verify`
 passed. The frames held up where they used the kit's painters and looked thin where it had painted its own meadow, path
 and tree. Of the eight things it said had cost it time, six were changed in the kit and two in the guide.
+
+A second session came after those changes, on how a search engine finds a page so fast. It took about 22 minutes, with
+a set of its own in a gallery, two squirrels acting and `verify` passed. What had helped most were the ready-made walls
+and the functions for acting. It named eighteen things that had held it up. The first was working out where to stand
+for a hand to reach. Seeing what the painters paint had taken a project of its own. The page in its last seconds showed
+the paws jump from behind it to before it, which led to the way a load is held now. Twelve of the eighteen are answered
+in the kit and its guide, and three in part.
 
 What the eye takes for a glitch was searched for, down to a millionth of a move. Of 480 grips and touches drawn in
 every view, 94 had something that changed at once in 0.30.0. Two are left, a faint edge in a fade and an elbow at a mark
@@ -3151,6 +3162,9 @@ reload took 0.4 to 2.2 seconds and takes 0.4 to 1.2. It is about half for most, 
 for the library, which has far more in it. Playback keeps up with the display in both, at about 170 frames a second.
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Systems other than
-Windows, and GPUs other than the two of one laptop.
+Windows, and GPUs other than the two of one laptop. From the second session's list: a silent video in the engine's
+guide, smaller Look and Cast steps for one short scene, plainer words in one of `verify`'s notices, and a drawer that
+opens.
+
 Turned down: a wind-up before each gesture, a simulation carried from frame to frame, and a camera that never rests as
 a rule. A project's kit is its own copy, so finished videos stay as they were.

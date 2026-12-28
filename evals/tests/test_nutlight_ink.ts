@@ -3325,8 +3325,10 @@ try {
           samples++;
         }
       if (DataUtils.fromHalfFloat(worst) > 0.157) throw Error('blue through wrist: ' + DataUtils.fromHalfFloat(worst));
-      // Both arms come round a load from its sides. At every moment each
-      // point of the card is either behind an arm or in front of it.
+      // Both arms come from behind a load and stay there. Only the paws
+      // come round it, from outside its edges, and never as far as its
+      // middle. At every moment each point of the card is either behind
+      // a paw or in front of it.
       const across = 280 * SCALE, down = 126 * SCALE, front = new Uint16Array(across * down * 4);
       for (const who of [actor, dressed]) for (const face of [-1, 1]) {
         let last = 0;
@@ -3336,15 +3338,17 @@ try {
           card.draw(st, who, pose, opts);
           renderer.readRenderTargetPixels(card.image, SCALE * (card.x - 140), card.image.height - SCALE * (card.y - 104), across, down, front);
           st.end();
-          let half = 0, arms = 0;
+          let half = 0, arms = 0, middle = 0;
           for (let j = 2; j < front.length; j += 4) {
-            const b = DataUtils.fromHalfFloat(front[j]!);
-            arms += +(b < .25); half += +(b > .25 && b < .7);
+            const b = DataUtils.fromHalfFloat(front[j]!), arm = +(b < .25);
+            arms += arm; half += +(b > .25 && b < .7);
+            if (Math.abs(((j >> 2) % across) / SCALE - 140) < 64) middle += arm;
           }
-          if (half > 2600 || arms < last - 400) throw Error('arms fade over a load ' + [who === dressed, face, i, half, arms, last]);
+          if (half > 2600 || i > 17 && arms < last - 400) throw Error('paws fade over a load ' + [who === dressed, face, i, half, arms, last]);
+          if (middle || i < 15 && arms > 200) throw Error('an arm over the load ' + [who === dressed, face, i, middle, arms]);
           last = arms;
         }
-        if (last < 9000) throw Error('no arms over the load ' + [who === dressed, face, last]);
+        if (last < 9000) throw Error('no paws over the load ' + [who === dressed, face, last]);
       }
       // None of it comes at once, and nothing counts twice. As they start round the load, are round it and close, the
       // picture is the same just before and just after: with a paw on the middle of it, through a fade, and in a clip
@@ -4521,8 +4525,11 @@ try {
     try {
       const sure = samples({ stage: stage('render', { export: true }) }), plain = samples({});
       if (sure.n !== 121 || sure.at.length !== 121 || plain.n !== 121) throw Error('A render left its rehearsal for later');
-      const fault = message(() => N.rehearse(0, .5, bad, { stage: stages[0] }));
-      if (fault !== 'Rehearsal at 0.10417 s: dropped it') throw Error('A render did not stop at the fault: ' + fault);
+      const fault = 'Rehearsal at 0.10417 s: dropped it', full = message(() => N.rehearse(0, .5, bad, { stage: stages[0] }));
+      if (full !== fault + ' (until 0.50000 s)') throw Error('A render did not stop at the fault: ' + full);
+      // Each kind of fault is named once, with the time it lasts, however its numbers change.
+      const both = message(() => N.rehearse(0, .5, (t) => [t > .1 && t < .2 && 'dropped it', t > .3 && 'sank ' + (9 * t).toFixed(1) + ' px'].filter(Boolean)));
+      if (both !== fault + ' (until 0.19583 s)\n  and at 0.30417 s: sank 2.7 px (until 0.50000 s)') throw Error('Two faults came out as ' + both);
       // The page of render.ts --as-preview draws the preview's path, and is a render all the same.
       history.replaceState(null, '', '?export=1&preview=1');
       const offline = samples({ stage: stage('as preview') });
@@ -4595,14 +4602,18 @@ try {
     const squirrel = (gear, more = {}) => new N.Squirrel({ ...N.CAST.amber, gear, ...more }, { height: 520 });
     const bare = squirrel({}), coat = squirrel({ vest: true, cap: true, backpack: true }), suit = squirrel({ suit: true, backpack: true });
     const seat = (who) => who.onSeat({ ...N.POSE.sit }), folded = { ...stand, foldArms: 1 };
+    const load = (wide, high) => N.bakeAt(wide, high, wide / 2, high / 2, (c) => { c.fillStyle = '#f4ead2'; c.fillRect(-wide / 2, -high / 2, wide, high); c.fillStyle = '#7a4a22'; c.fillRect(10 - wide / 2, 12 - high / 2, wide - 20, 12); });
+    const page = load(110, 140), book = load(190, 130), sheet = load(250, 126);
+    const carried = (who, p, art, o) => { const k = N.carry(who, [960, 1000], p, art, { face: 1, ...o }); return shot(who, k.pose, k.opts); };
     const seen = { step: ['', 0], joins: ['', 0], through: ['', 0], ends: 0, guide: ['', 0], vest: ['', 0], bare: ['', 0] };
     const most = (key, name, v) => { if (v > seen[key][1]) seen[key] = [name, v]; };
     try {
-      for (const [name, who, pose, face = 1] of [
+      for (const [name, who, pose, face = 1, art] of [
         ['bare stand', bare, stand], ['bare startled', bare, N.POSE.startled], ['bare walk', bare, N.walk(.3)], ['bare folded', bare, folded, -1],
         ['coat stand', coat, stand, -1], ['coat walk', coat, N.walk(.6), -1], ['coat sit', coat, seat(coat)], ['suit stand', suit, stand], ['suit walk', suit, N.walk(.3), -1],
+        ['bare page', bare, stand, 1, page], ['coat book', coat, stand, -1, book], ['suit sheet', suit, stand, 1, sheet],
       ]) {
-        const steps = [], at = (turn) => shot(who, { ...pose, turn }, { face });
+        const steps = [], at = (turn) => art ? carried(who, { ...pose, turn }, art, { view: 'front', face }) : shot(who, { ...pose, turn }, { face });
         let last = at(.9);
         for (let i = 1; i <= 44; i++) {
           const now = at(Math.min(2, .9 + i * .025));
@@ -4613,6 +4624,8 @@ try {
         for (const [a, b] of [[1, 1.0002], [1.9998, 2]]) most('joins', name + ' ' + b, Math.max(...change(at(a), at(b))));
       }
       seen.ends = Math.max(...change(shot(coat, { ...stand, turn: 2 }), shot(coat, { ...stand, turn: 0 }, { view: 'side' })));
+      seen.load = Math.max(...[[bare, page, 1], [coat, book, -1], [suit, sheet, 1]].map(([who, art, face]) =>
+          Math.max(...change(carried(who, { ...stand, turn: 2 }, art, { view: 'front', face }), carried(who, { ...stand, turn: 0 }, art, { view: 'side', face })))));
 
       // Black fur, white cream and no light: whatever is drawn in part comes out grey, on his own body or on a white wall.
       const pale = ['cream', 'creamShade', 'muzzle', 'sclera', 'scleraShade', 'glint'];
@@ -4675,6 +4688,7 @@ try {
   assert.ok(round.step[1] < .08, 'the turn into profile jumps: ' + round.step);
   assert.ok(round.joins[1] < .04, 'the turn into profile starts or ends with a jump: ' + round.joins);
   assert.equal(round.ends, 0, 'a front view turned into profile is not the side view');
+  assert.ok(round.load < .03, 'what he carries into profile is not where the side view carries it: ' + round.load);
   assert.ok(round.through[1] < 60, 'something shows through on the way into profile: ' + round.through);
   assert.ok(round.guide[1] < 2.5, 'the guides lose the legs on the way into profile: ' + round.guide);
   assert.ok(round.vest[1] < 40, 'the fur shows through a vest on the way into profile: ' + round.vest);
@@ -4689,7 +4703,14 @@ try {
     const st = new N.Stage({ renderer, params: {}, W, H, id: 'wall' }, R), out = makeRT(W, H, { pxScale: .25 });
     const w = 122, h = 95, px = new Uint16Array(4 * w * h), seen = { kept: [0, 0], any: [0, 0] };
     try {
-      for (const [wall, seed] of [['racks', 1], ['racks', 6], ['offices', 4], ['offices', 8]]) {
+      // A place on it can be asked for again once it stands.
+      const marks = [], hall = new N.Gallery(R, { bay: (_, row, column, seed, point) => { marks.push([column, row, point(40, 200), point(150)]); } });
+      for (const [column, row, a, b] of marks) if ([...hall.at(column, row, 40, 200), ...hall.at(column, row)].some((v, i) => Math.abs(v - [...a, ...b][i]) > 1e-6)) throw Error('a place moved on the wall: ' + [column, row]);
+      if (marks.length < 12) throw Error('no bays to ask for');
+      let lost = '';
+      try { hall.at(40, 0); } catch (e) { lost = e.message; }
+      if (!lost.includes('no bay in column 40')) throw Error('a bay that is not there: ' + lost);
+      for (const [wall, seed] of [['racks', 1], ['racks', 6], ['offices', 4], ['offices', 8], ['shelves', 3], ['shelves', 12]]) {
         for (const name of ['kept', 'any']) {
           const g = new N.Gallery(R, { wall, seed, pitch: 470, cx: 968, folk: 4, clear: name === 'kept' ? [[760, 1250]] : [] });
           const look = (t) => {

@@ -2,6 +2,7 @@
 
 The examples are ordinary code-video scenes. They have no generator, downloaded art, sound or video dependency.
 Use them for the moving parts you need. Give each new story its own setting, action, characters and timing.
+[A still from each](../kit/sheet-places.jpg) shows which is which.
 
 ## Start small
 

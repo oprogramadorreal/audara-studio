@@ -1,6 +1,6 @@
 // bun evals/tests/test_nutlight.ts — run the rig without baking its sprites or starting WebGL.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -21,6 +21,7 @@ export const W = 1920, H = 1080, SCALE = 2;
 export const makeRT = (w, h, { pxScale }) => ({ texture: {}, width: Math.round(w * pxScale), height: Math.round(h * pxScale), dispose() {} });
 `);
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
+await Bun.write(path.join(dir, 'engine/type.ts'), 'export const F = {}, font = null, measure = null');
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
 export const smooth = null, rr = null, polyPath = null, warmBrush = null, BUDGET = { texels: 0 }, paintScale = () => 2;
@@ -58,6 +59,19 @@ const { mixPost, lin, hex } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
 
+// The picture catalogue shows everything the kit can paint, and the guide links each of its pages. (The three left out
+// have no picture of their own: they paint a part of something else.)
+{
+  const read = (file: string) => Bun.file(path.join(kit, file)).text(), index = await read('index.ts'), names = new Set<string>();
+  for (const [, file] of index.matchAll(/^export \* from '\.\/(\w+)'/gm))
+    for (const [, name] of (await read(file + '.ts')).matchAll(/^export (?:function|const) (paint[A-Z]\w*)/gm)) names.add(name!);
+  for (const [, list] of index.matchAll(/^export \{([^}]*)\}/gm)) for (const [name] of list!.matchAll(/\bpaint[A-Z]\w*/g)) names.add(name);
+  const sheet = await read('../kit-sheet.ts');
+  assert.ok(names.size > 80);
+  assert.deepEqual([...names].filter((name) => !sheet.includes('N.' + name + '(')).sort(), ['paintInset', 'paintLimb', 'paintShine']);
+  const pages = readdirSync(kit).filter((file) => /^sheet-.*\.jpg$/.test(file)), linked = [...(await read('README.md')).matchAll(/\]\((sheet-\w+\.jpg)\)/g)].map(([, file]) => file);
+  assert.deepEqual([...new Set(linked)].sort(), pages.sort());
+}
 // A resting camera keeps sliding, slowly, and leaves the exact frame
 // alone where a join asks for it.
 {
@@ -2522,16 +2536,17 @@ if (project) {
         carry(actor, [0, 0], pose, mug, { view: 'front' }, { rest: { at: [0, -158], k: 1 } });
       }
       assert.ok(said.splice(0).length, 'the place was not looked at again');
-      // Seen from the front the open arms are behind the load. The paws swing out to its sides and come round it.
-      for (const [w, h] of [[170, 124], [120, 150], [60, 66]]) for (let i = 0; i <= 200; i++) {
+      // Seen from the front the open arms are behind the load. The paws swing out clear of its sides, and only then come
+      // round it.
+      for (const [w, h] of [[170, 124], [120, 150], [60, 66], [240, 150]]) for (let i = 0; i <= 200; i++) {
         const box = { ...actor.toolbox, w, h, ax: .5, ay: 1 }, weight = i / 200;
         const { pose: p, opts } = carry(actor, [0, 0], POSE.stand, box, { view: 'front' }, { weight, rest: { at: [0, h - 230], k: 1 } });
         const [round, meet] = opts.holdRound!, { pawN, pawF } = actor.joints(0, 0, p, opts);
-        assert.ok(weight > .5 ? round > 0 : round === 0);
+        assert.ok(weight > .74 ? round > 0 : round === 0);
         // (all the way round just before they close, or the last sliver of the load lingers over the arms)
         assert.ok(weight < .95 ? round < 1 : weight < .97 || round === 1);
         assert.ok(Math.abs(meet) < 1e-9, 'the arms do not meet between the paws');
-        if (weight > .6 && weight < .8) assert.ok(Math.min(pawN[0], -pawF[0]) > w / 2 - 14, 'a paw comes through the front of a load ' + w + ' wide at ' + weight);
+        if (weight > .7 && weight < .8) assert.ok(Math.min(pawN[0], -pawF[0]) > w / 2 + 5, 'a paw comes through the front of a load ' + w + ' wide at ' + weight);
       }
       assert.equal(carry(actor, [0, 0], POSE.stand, actor.toolbox).opts.holdRound, undefined);
       for (const face of [1, -1] as const) assert.equal(carry(actor, [0, 0], POSE.stand, actor.toolbox, { view: 'front', face }, { grips: [[-60, 40], [0, 40]] }).opts.holdRound![1], -30);
@@ -2552,6 +2567,26 @@ if (project) {
         assert.ok(prop.pivot[1] < 820 + 1e-6, 'the crate sank at ' + t);
         // (it dips with the knees as the walker arrives)
         if (t > 1.6 && t < 4.8) assert.ok(prop.pivot[1] < 805, 'the crate was not lifted at ' + t);
+      }
+      assert.equal(said.length, 0);
+      // And its other one: a page flies in and is caught. It goes where the flight takes it, slows down into the paws and
+      // stays there, never through the face.
+      {
+        const O: [number, number] = [960, 1010], o = { view: 'front' as const, scale: 1.5 }, land = 1.7, page = { ...actor.toolbox, w: 158, h: 188, ax: .5, ay: .5 };
+        const to = carry(actor, O, POSE.stand, page, o).prop.pivot;
+        const trip = new Flight(Path.bezier({ x: 120, y: 60 }, { x: 330, y: 560 }, { x: 600, y: 820 }, { x: to[0], y: to[1] }), .6, land, { launch: .2, brake: .35 });
+        let last: [number, number] | undefined, pace = 0;
+        for (let i = 0; i <= 600; i++) {
+          const t = i / 240, at = trip.point(t), pose = alive(POSE.stand, t, 7);
+          const { pose: p, opts, prop, grip, gripF } = carry(actor, O, actor.watch(...O, at.x, at.y, o, pose, 1), page, o, {
+            weight: smootherstep(land - .5, land + .2, t), rest: { at: [at.x, at.y], angle: -.5 * (1 - smootherstep(.7, land, t)), k: 1 - smootherstep(land, land + .4, t) },
+          });
+          const step = last ? dist(prop.pivot, last) : 0;
+          assert.ok(Math.abs(step - pace) < 1 && step < 12, 'the page jumped at ' + t);
+          assert.ok(!new Solid([5 - 79, 5 - 94], [79 - 5, 94]).follow(prop).crossings(actor.bounds(...O, p, opts)).some(n => n === 'head' || n === 'muzzle'), 'the page is in the face at ' + t);
+          if (t > land + .2) { const j = actor.joints(...O, p, opts); assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF!) < 1e-6 && dist(prop.pivot, to) < 12, 'the page was not caught'); }
+          [last, pace] = [prop.pivot, step];
+        }
       }
       assert.equal(said.length, 0);
       // Standing higher it would be in the face, and then sink. The console says so once for each place.

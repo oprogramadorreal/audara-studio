@@ -1232,21 +1232,23 @@ the user's own library. They wanted it repeatable without a session reading the 
   the eye goes: the darks were paler, the lit accents fewer, and hues that stood apart had been drawn together toward
   pink. Each place now starts from the older one's values and hues, compared at the same size, and what is new comes
   on top of them. `vivid` gives a colour more of itself without making it lighter. A blue mixed with an orange loses
-  its colour, so a lamp's reach has a clear edge there and doesn't fade across the whole wall.
+  its colour, so a lamp's reach has a clear edge there and doesn't fade across the whole wall. The light a lamp leaves
+  along warm fur was cream laid half over deep orange, which is pink. It goes through gold now.
 - **A place is made of what someone keeps in it.** A wall of equal books and a row of equal windows read as a pattern,
   however well each is painted. The references fill a room with its owner's things and a view with other people's
   lives. The kit paints those too: shelves with uneven rows, a globe, an hourglass, a jar of nuts, a ladder and the
   window's light across the floor (`room.ts`), columns, an inlaid floor and a watchtower of stone (`stone.ts`), birds
-  and petals on the wind (`aloft.ts`), and a bay with lived-in terraces, ferries and searchlights (`vista.ts`). All of
-  them take the setting's light, so a new room is a choice of pieces. A copy beside its original gives the trick away:
-  four clocks one above another, or the same print at both sides of a window. A shelf goes through eight things and a
-  frame through five prints before one comes again, and neighbours start at different ones. Warm light and movement
-  draw the eye wherever they are. An office with its lamp on had stood right behind the gold contacts of the starter's
-  processor, and they were lost in it. A gallery is told which stretches of its wall have something before them that
-  has to read (`clear`), and keeps those blue and empty. The six gestures had acted on an empty backdrop and now each
-  has a room. The rover went back to the compact shape it had in 0.30.0, which the director preferred to a larger one
-  with more machinery, and is drawn with more care instead. Turned down: butterflies, whose outlined wings read as
-  clip art at every size tried.
+  and petals on the wind (`aloft.ts`), and a bay with lived-in terraces, ferries and searchlights (`vista.ts`). A
+  gallery's wall can be books from floor to ceiling, and it says where each shelf is, for the one that has to light up.
+  What people read is there too, a page and an open book. All of them take the setting's light, so a new room is a
+  choice of pieces. A copy beside its original gives the trick away: four clocks one above another, or the same print
+  at both sides of a window. A shelf goes through eight things and a frame through five prints before one comes again,
+  and neighbours start at different ones. Warm light and movement draw the eye wherever they are. An office with its
+  lamp on had stood right behind the gold contacts of the starter's processor, and they were lost in it. A gallery is
+  told which stretches of its wall have something before them that has to read (`clear`), and keeps those blue and
+  empty. The six gestures had acted on an empty backdrop and now each has a room. The rover went back to the compact
+  shape it had in 0.30.0, which the director preferred to a larger one with more machinery, and is drawn with more care
+  instead. Turned down: butterflies, whose outlined wings read as clip art at every size tried.
 - **A load is one thing to ask for.** Holding something in both arms took two marks, a clearance under the chin, a
   lean and the sway of the walk, each solved by the scene. A session new to the kit found four helpers and none that
   did all of it, and its load hung from one paw. `carry` takes the picture of the load and the pose, and finds a hold
@@ -1257,13 +1259,16 @@ the user's own library. They wanted it repeatable without a session reading the 
   as they will hold and the shoulder as far forward as it will come. Measured without that, the arms seemed too short
   for a tipped load and pulled it up into the chin. In profile the load is painted between the far arm and the body.
   Over the near sleeve the paws floated on it, and under that sleeve the shoulder showed as a stump. From the front the
-  open paws had lain on a box like two loose hands. They are behind it now with their arms, swing out past its sides and
-  come round it from there. Faded in, they looked like arms seen through the load. So the load is drawn in two parts,
-  what the arms have passed behind them and a slice still in front, which narrows to a line between the paws. That
-  takes a drawing in one piece. Of a picture in layers each would show the one under it along the cut, so the stage
-  refuses it. The arms had been the part that was cut, drawn once behind the load and once in front. They doubled in a
-  fade, and the fingers of a paw on the middle of the load came all at once. A prop held in the hands keeps its arms
-  behind it, since in front they hid the label of a mail tube and the corner of a tablet.
+  open paws had lain on a box like two loose hands. Arms laid right over it held it well and hid what was drawn on it,
+  and a page nobody can read is no use in an explainer. The label of a mail tube and the corner of a tablet had gone
+  the same way. So the arms stay behind what he holds and only the paws come round its edges. Where a paw belongs well
+  inside the edge its arm lies over the load after all, or the hand is a loose one again. A pick-up starts with the
+  open paws behind it as well. They swing out until they are clear of its sides and close round it from outside. Any
+  sooner, and they seemed to come up through a slit in the page. Faded in, they looked like paws seen through it. So
+  the load is drawn in two parts, what the paws have passed behind them and a slice still in front, which narrows to a
+  line between them. That takes a drawing in one piece. Of a picture in layers each would show the one under it along
+  the cut, so the stage refuses it. The arms had been the part that was cut, drawn once behind the load and once in
+  front. They doubled in a fade, and the fingers of a paw on the middle of the load came all at once.
   A load at rest stays exactly where the scene stands it, so nothing takes it out of the face when it stands too high.
   The guide's own example did, and it took a look at every frame to see it. A low load placed by the height that fixed
   this stood above where it is carried, and sank through its table on the way to the arms. The guide now gives one height
@@ -1292,7 +1297,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   had been a bib on a bare back, and the rest of it faded in on the way to profile. The far arm keeps its full
   thickness, comes in to lie along the edge of the chest, and is covered there from the inside. Squeezed sideways it had
   shown a seam, and then a pointed sliver of a paw. A grip, a press or a hand on a wall holds all the way round, and a
-  palm resting flat on a desk has to come off first.
+  palm resting flat on a desk has to come off first. What he carries in both arms goes round with him, from before his
+  chest to between the chest and the far arm, where the side view has it. The near arm comes over it first and then the
+  chest, each from the side it is on.
   `turnTo` makes it a step, with the eyes first and the tail last. `fromSide` turns a pose of the side view round, so a
   walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, with their depth and their
   footprints. A walker still walks in one view: a turn in the middle of a step would slide the foot that carries him.
@@ -1303,9 +1310,17 @@ the user's own library. They wanted it repeatable without a session reading the 
   camera. A painter that drew outside its box is named too. A lake view had its air painted in and the stage laid a
   second haze over it, which took the golden hour to one flat peach. The picture now carries that fact with it. The
   session had also painted a meadow and hills of its own in a few lobes, while a finished hillside stood far down the
-  guide. The guide now opens with what is ready to use and what most often goes wrong. Turned down: an error in place
-  of the notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in eight and
-  never waits for the GPU, and an export looks at them all).
+  guide. The guide now opens with what is ready to use and what most often goes wrong. A rehearsal had stopped at the
+  first fault, so five faults took five renders to find. It runs to the end and names each kind once, with when it
+  begins and ends. A missed mark names the two calls that answer where to stand. Turned down: an error in place of the
+  notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in eight and never
+  waits for the GPU, and an export looks at them all).
+- **A name doesn't say how a thing looks.** A session new to the kit meets it as a list of painters. One gave its
+  librarian `vest` and got someone from a road crew. It built a second project just to look round in, and asked for
+  pictures before anything else. The guide now opens with seven pages of them: all that the kit draws, each thing under
+  the name it is called by, and a still from every example. A page holds many, since choosing is comparing. The kit
+  draws them itself (`kit-sheet.ts`), so after a change to the look they are one render away, and a test fails when a
+  painter is on none of them.
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. One smooth ramp spread the movement
@@ -2089,7 +2104,7 @@ audara-studio/
     ├── shorts/                      # SKILL.md, references (cut, captions), scripts/shorts.ts
     ├── social-package/              # SKILL.md, references/platforms.md, scripts/social.ts
     └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), scripts/setup.ts,
-                                     # assets (reference images, code kit, cast sheet and examples)
+                                     # assets (reference images, code kit, the scenes that picture it, examples)
 ```
 
 `soundtrack` always ends with the same output, whichever path it takes: audio files plus `data/*.json` in

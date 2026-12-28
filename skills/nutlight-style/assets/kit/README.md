@@ -25,11 +25,16 @@ to draw them. Derive every frame from time so the player can seek to any moment.
 Look here before painting a place or a move. These already have the references' depth, light and motion, and a set
 painted from scratch looks thin beside them. Put your own hand into the thing the story is about.
 
+There are pictures of all of it, each thing under the name you call it by. Open the ones your scene needs:
+[the cast](sheet-cast.jpg), [poses, moves and looks](sheet-acting.jpg), [props](sheet-props.jpg),
+[rooms, halls and machines](sheet-halls.jpg), [out of doors](sheet-outside.jpg), [the gallery's rooms](sheet-gallery.jpg)
+and [whole places](sheet-places.jpg), one from each example.
+
 | For | Use | Rigs |
 |---|---|---|
 | A hillside over a lake (07) | [`Hillside`](#individual-parts). The view alone is `valley`, with strips of `paintMeadow` in front | `golden`, or any outdoor one |
 | A city on the water with its trains and ferries (08) | [`Vista`](#building-sets-from-drawings). Towers alone `paintSkyline`, a balcony over it `paintTerrace`, a line of your own `Skyrail` | `blueHour`, `city`, `morning` |
-| A computing hall, a lab, offices, an archive (03, 06) | [`Gallery`](#building-sets-from-drawings). Behind things that hang, `paintDepths` | `hub`, `prize`, `atrium` |
+| A computing hall, a lab, offices, a wall of books (03, 06) | [`Gallery`](#building-sets-from-drawings). Behind things that hang, `paintDepths` | `hub`, `prize`, `atrium` |
 | A home or a workroom, cut open (05) | `paintInterior`, `paintWorktop`, [shelves with what people keep on them](#furnishing-a-room-roomts), the lamps and chairs | `city`, `cabin`, `office` |
 | A library in real depth | [The walking shot](depth.md#a-walking-shot) | `cabin` |
 | A temple, a square, a tower with a fire on it | [Old stone](#old-stone-stonets): columns, flags, a star in the floor, balustrades, towers | `golden`, `dusk`, any |
@@ -47,8 +52,9 @@ What goes wrong most often in a new scene:
 - **A layer stops inside the frame.** Carry each one past all four edges for the whole camera move. A gap shows the
   rig's sky colour, and the console names the side.
 - **The painter's origin.** `bakeFit(paint)` finds the box around whatever you paint and keeps your origin as the
-  anchor, so use it for props. `bakeAt(w, h, x, y, paint)` puts the origin at (x, y) in a box of that size and
-  `bake(w, h, paint)` at its top left. What falls outside those two is cut. The console says so when nothing is left.
+  anchor, so use it for props. It looks 2048 units each way from there. `bakeAt(w, h, x, y, paint)` puts the origin at
+  (x, y) in a box of that size and `bake(w, h, paint)` at its top left. What falls outside those two is cut. The console
+  says so when nothing is left.
 - **Haze twice.** `depth` puts a thing in the air. A picture that painted its own (`valley`) takes no more.
 - **Colours typed by hand.** Painters that take `R` find their own. The ones that take `base` and `lit` instead
   (`paintBushes`, `paintPines`, `paintLeaf`) want a pair from `R.c`, e.g. `leafMid` and `plantLit`.
@@ -158,14 +164,16 @@ export default class Stack extends Scene {
   order (on a tie the earlier source; a third that overtakes one takes its place at once): close round each
   (`near` of the reach, about a paw's length by default on a squirrel) the surface turns to its colour at about
   its own value, the patch drawing in as the light weakens; the edge facing it is painted in it, strongest where the
-  edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside); the
-  catchlight moves with the iris and disappears under the lid. A local light leaves the ears, tail and fur on
+  edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside), on warm fur
+  by way of gold; the catchlight moves with the iris and disappears under the lid. A local light leaves the ears, tail and fur on
   the limbs free of a rim. A window or low sun can reach the ears and tail from behind. Give that
   source `backlight: true` and a broad `near` such as `0.8`. The lit side of the fur brightens and
   the pale markings and the eyes keep their colour. A lamp behind someone at night (05) takes it too. `backRim` on a sprite
   sets its response at the edge. The dark suit catches a little on its sleeve and thigh. A narrow `width` (3 px
   at scale 1) keeps that edge thin. A strong source takes over from the counter light. `SOURCE` holds the
-  defaults for `wash`, `near`, `rim` and `width`. Silhouettes and `light: false` skip the effect. For a lamp
+  defaults for `wash`, `near`, `rim` and `width`. `wash` is how far what is close to the light takes its colour, all
+  the way unless you say less. The lights fall on what he holds too, so a white page by a lamp goes gold: `wash: .1`
+  keeps it white and still lights its edge. Silhouettes and `light: false` skip the effect. For a lamp
   changing from cyan to gold, fade two sources at the same point. Mixing the colours of a single source turned
   the fur grey partway through the change. For a draw in screen px, the source is in screen px too. If three
   lights trade strength, a face can switch colour in one frame. For nearby lights that make one reflection, pass
@@ -210,8 +218,9 @@ c.restore()
   short one), `creamCheeks` (.06 by default, golden cheeks as in 01. At 1 the muzzle's cream runs back past the eye as
   in 03 and 04), `plume` (tail size, 1 for an adult),
   `darkTip` (`'roll'` for the two broad bands in 02, `true` for the shaded curl in 08,
-  `'coil'` for the round roll in 03 and 04), `gear` (`hat`, `vest`, `glasses`, `backpack`,
-  `suit`, `cap`). Use `coat(baseColour, overrides, FUR.tan)` for a new fur with a related palette.
+  `'coil'` for the round roll in 03 and 04), `gear`: `hat` (a yellow hard hat), `cap` (a plain red one), `glasses`
+  (round, dark), `vest` (yellow, high-visibility), `backpack` (teal) and `suit` (navy with cyan lines and a small
+  planet on the chest). Use `coat(baseColour, overrides, FUR.tan)` for a new fur with a related palette.
   Keep the design. A fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
   by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
@@ -299,7 +308,8 @@ c.restore()
 
   Seen from the front `armN` is on the side he turns to, so it is the far arm in profile (a walk's near arm is
   `armF`), and a prop in one paw goes to the far side with it. Turn him before you call `pin`, `grasp` or `carry`:
-  a fingertip, a grip and a load stay on their marks all the way round. Only a palm lying flat on a desk has to come off for the turn.
+  a fingertip and a grip stay on their marks all the way round, and a load in both arms goes round with him to where the
+  side view carries it. Only a palm lying flat on a desk has to come off for the turn.
 - `hop` starts its crouch about 0.3 s before `t0` and is home about 0.6 s after landing: leave it that room on
   either side of the beat. The top is at half its `dur`, at `height`. Height also scales the crouch. The default
   is 40 rig units. In a small hop, check that the crouch is visible at the size the character plays.
@@ -454,7 +464,8 @@ pip.draw(st, x, y, this.act(t), o)
   move the target or the seat if needed.
 - `carry(actor, origin, pose, art, o, {weight, rest})` puts a load in both arms, from a mug to a crate, standing, walking
   or running, in any view. It finds where to hold it, moves it with the shoulders and keeps it off the face. From the
-  front both arms come round it from its sides as they close. Draw with the returned `pose` and `opts`, which draw the
+  front the arms stay behind it: the paws swing out clear of its sides and close round its edges, so what is drawn on it
+  can be read. Draw with the returned `pose` and `opts`, which draw the
   load as well. To pick it up or set it down give `rest`, its place on
   the table: close the paws with `weight` while `k` is 1, then bring `k` to 0. Reverse both to put it back.
 
@@ -475,7 +486,24 @@ pip.draw(st, x, y, this.act(t), o)
   what it stands on. In profile its middle belongs 100 to 140 × scale ahead, in the `'back'` view 80 to 100, and from the
   front or `'away'` within 40 of the actor's own line, on the side they turn to. A place out of reach reports the miss.
   `grips: [[-60,40], [60,40]]` names two points of the art to hold it by, `shift` moves the hold forward and down,
-  `angle` tips it, up to .3 either way or .2 for one that comes off a table.
+  `angle` tips it, up to .3 either way or .2 for one that comes off a table. A paw more than 44 × scale in from the edge
+  brings its whole arm over the front.
+
+  To catch what flies in, aim its flight at the place he will hold it and let `rest` follow it there. Bring it in from
+  the side at the height of his chest: from the front a load is drawn below the head.
+
+  ```ts
+  // fields: where he'll hold it, and the way there
+  const O: N.Pt = [960, 1010], o = { view: 'front' as const, scale: 1.5 }, land = 1.7
+  const to = N.carry(pip, O, N.POSE.stand, page, o).prop.pivot
+  const trip = new N.Flight(N.Path.bezier({ x: 120, y: 60 }, { x: 330, y: 560 }, { x: 600, y: 820 }, { x: to[0], y: to[1] }), .6, land, { launch: .2, brake: .35 })
+  // in the act
+  const at = trip.point(t), pose = N.alive(N.POSE.stand, t, 7)
+  const held = N.carry(pip, O, pip.watch(...O, at.x, at.y, o, pose, 1), page, o, {
+    weight: N.smootherstep(land - .5, land + .2, t),
+    rest: { at: [at.x, at.y], angle: -.5 * (1 - N.smootherstep(.7, land, t)), k: 1 - N.smootherstep(land, land + .4, t) },
+  })
+  ```
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
   The art's pivot is the first handle unless you give `handle`. Both `handle` and `other`
   (a second handle) are offsets from the pivot in the art.
@@ -589,7 +617,7 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   For a fixed focus add `defocus: 2` at setup. It softens the far wall by two drawing units
   and the floor by about one, once. The same option on `bake` or `bakeAt` works on custom art.
   Use `draw(st,t,{depth,blur,lights})`. The optional `blur` adds mip bias during playback.
-  Choose `racks`, `offices`, `lab`, `window` for a glass
+  Choose `racks`, `offices`, `lab`, `shelves` for walls of books, `window` for a glass
   wall or `open` for pillars. Each floor runs rooms of two to four bays with open bays (`view`) between them.
   Those show the deep hall behind, with its lifts running, and the warm rooms keep to the sides so the middle
   stays blue behind whoever stands there. Stairs go on the right (1), left (−1) or neither (false).
@@ -605,6 +633,8 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   from bottom centre (side −1 or 1), `false` removes them. `furnish(c)` starts on the floor
   at cx, in front of the rails. `floorDepth` trims the baked floor below the wall.
   Count camera travel when reducing it from 650.
+  `hall.at(col,row,u,v)` finds a place on the wall later, in the same 300 × 320 of a bay (without `v`, the floor under
+  it): a book that lights up, the shelf something flies to. What you draw there takes the wall's `depth: hall.depth`.
   `paintDepths(c,R,{from,to,top,foot})` paints that deep hall by itself, behind anything that hangs in one.
   `paintFolk(c,R,x,y,size,{pose,fur,face,far})` puts a small squirrel in a lit window or on a far balcony. It is
   too small to act. For anyone who moves use a real `Squirrel`.
@@ -756,7 +786,9 @@ A view over open land has something crossing it. These bake nothing and cost a f
   gives x (−1 left to 1 right), half width in those units and colour. For custom metal clip to
   its shape, then `reflectedBars(c,centreX,top,radius,height,reflections,polish)` with polish
   from 0 to 1. Use `st.reflect` for a moving subject.
-  `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
+  `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `light` colours its edge and its sheen,
+  `tint` the pane, `frost` (0–1) covers what is behind it, for text that has to read, and `radius` rounds the corners.
+  `paintConsole`
   takes a draw function for its sloping screen (`{ draw }`, 490 × 275). `paintGripper` takes elbow and
   wrist points from its mounting. `paintDome` sits on its baseline, broad bands with tall lit glass between them and a garden behind it, and
   takes `inside(c)` for the middle bay. In that callback the dome is 2 units wide and 1.12 high, with the origin under
@@ -824,7 +856,7 @@ A view over open land has something crossing it. These bake nothing and cost a f
 - Interiors: `paintDeskLamp` (it warms the edge of what it stands on by itself; `pool: 0` on a surface seen from
   above), `paintPendant` (`crown`: the deep bell of reference 05, with that much more room baked above),
   `drawLampLight` (the bulb, a halo out of the shade's mouth along `dir`, a faint cone, a pool; `wall`: a patch of
-  the wall right behind it), `drawMotes`, `paintMug`, `drawSteam` (wisps over a cup), `paintReadingChair`,
+  the wall right behind it), `drawMotes` (dust in the light: draw it before an actor, whose face it would speckle), `paintMug`, `drawSteam` (wisps over a cup), `paintReadingChair`,
   `paintChairBack` (`reach: 40` draws the seat out under the feet of someone in profile), `paintHighChair`,
   `paintLowChair` and `paintArmchair`.
   The last two split into `'seat'` and `'back'`. Draw the sitter between them. For a low
@@ -890,9 +922,9 @@ A view over open land has something crossing it. These bake nothing and cost a f
 
 A shelf looks lived with when its books differ in height, lean, and make room for something kept there.
 
-- `paintCabinet(c,R,[x,y,w,h],{rows,cols,lamp,fill})` is the bookcase, or a bank of drawers where `fill` leaves a cell
-  closed. A `lamp` colour hangs a slim light under every board. `fill(c,{w,h,row,col})` starts at the middle of a
-  shelf's edge:
+- `paintCabinet(c,R,[x,y,w,h],{rows,cols,lamp,fill,label})` is the bookcase, or a bank of drawers: without `fill`, or where
+  it returns `false`, a drawer closes the cell. `label: (row, col) => 'A – C'` writes on its plate. A `lamp` colour hangs
+  a slim light under every board. `fill(c,{w,h,row,col})` starts at the middle of a shelf's edge:
 
   ```ts
   const shelves = N.bake(720, 540, c => N.paintCabinet(c, R, [0, 0, 720, 540], {
@@ -905,7 +937,12 @@ A shelf looks lived with when its books differ in height, lean, and make room fo
 
 - `paintBookRow(c,R,w,h,seed)` starts at the left end of a shelf: volumes in sets, a few odd ones, one leaning, a pile
   lying flat, and where there is room something kept among them. `keep: false` leaves only the books.
-  `paintBooks(c,R,w)` is a stack of three for a table or the foreground.
+  `paintBooks(c,R,w,{n})` is a stack for a table or the foreground, of three unless `n` says otherwise. It returns the
+  height of the top cover, for what lies on it.
+- `paintPage(c,R,w,h,{heading,picture,lines})` is a sheet of paper round its middle, to hold, to send or to pin up.
+  `picture(c,w,h)` draws in a box of its own above the text. `paintOpenBook(c,R,w)` stands on the foot of its spine with
+  its covers to us, a book someone else is reading. With `pages: true` it is open to us, or `pages(c,w,h,side)` draws on
+  each page. Both go straight into `carry`. `paintAcorn(c,R,r)` is one acorn, about 2 × r tall.
 - `paintKeepsake(c,R,kind,h,seed)` is one thing on a shelf, a desk or a sill: `lamp`, `globe`, `acorns`, `clock`,
   `picture`, `sand`, `plant` or `vase`. The lamp lights what is round it, so paint it after its neighbours.
 - `paintPicture(c,R,[x,y,w,h],{print})` hangs a framed print on a wall: `peaks` (the moon over mountains, as in 05),
@@ -1062,6 +1099,11 @@ warm while the rest goes to the shade's violet.
   // After drawing the set, draw a visible signal, or place your own art at trip.point(t).
   N.drawSignal(st, R, trip, t, { r:12, trail:.32 })
   ```
+
+  A signal comes up over the .28 s before it leaves and stays on its mark once it has landed, until `alpha` takes it
+  away. With a `from` it is there from the start, in the hand. `r` is its size (10), `color` its light, `trail` the
+  seconds of its way that glow behind it (.27) and `pulse` the ring as it lands (1, or 0 for none).
+  `trip.point(t)` is an `{x, y}`. A joint or a point of a prop is an `[x, y]`.
 
 - For a subject shared by two live scenes, give each its own world mark
   `{x,y,r}`. Use a centre and one length, such as the radius of a globe.
@@ -1288,4 +1330,5 @@ For a close-up, spend the extra resolution on export. For example, try
 `new Squirrel(CAST.amber, { res: this.ctx.export ? 1.9 : 1 })` and check the shot with `render.ts perf`.
 Take times from the words and beat grid. Keep frames independent of one another and of `Math.random`,
 `Date` and `performance.now`. `cast-sheet.ts`, in the skill's `assets/`, is a scene that renders the cast in its views and poses: copy it
-into a video's `scenes/` to check a new character against references 01 and 02.
+into a video's `scenes/` to check a new character against references 01 and 02. `kit-sheet.ts` beside it is the scene
+behind the [pictures above](#ready-made), for seeing them in this video's own light.
