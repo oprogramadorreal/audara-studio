@@ -3048,8 +3048,6 @@ const SIDE_EDGE = smoothOutline(SIDE_BODY);
 function bodyShape(slim: number): Path2D {
   return smooth(slimX(SIDE_BODY, slim));
 }
-/** A vest's shade down the back. */
-const bodyBackPlane = (slim: number) => smooth(slimX([[-8, -252], [-34, -212], [-54, -170], [-62, -140], [-59, -119], [-48, -104], [-30, -94], [-14, -80], [-6, -56], [-6, -20], [-10, 10], [-10, 40], [-130, 40], [-130, -252]], slim), true, 0.5);
 /** The shade down the side body's back: a crescent inside the contour from the nape to the rump, which leaves the edge
  * itself a strip of lit fur against the tail. Below the rump's widest part it runs out to the contour, behind and under
  * the haunch. */
@@ -3189,15 +3187,21 @@ const TURN_FAR = [31, 55, 67, 75, 84, 93, 98, 98, 94, 83, 67, 50, 36, 24];
 /** ...and on a step, when the far haunch swings clear and no longer closes the space beside it. */
 const STEP_FAR = [31, 55, 67, 75, 84, 95, 103, 107, 108, 103, 92, 77, 59, 41];
 const TURN_NEAR = [36, 69, 88, 101, 113, 124, 133, 139, 141, 137, 126, 106, 82, 55];
+const stepIn = (walk: number, y: number) => 1 - .31 * walk * smootherstep(-159,-48,y);
 function frontPoints(walk: number, tuck: number, turn = 0): Pt[] {
   // At rest the two haunches fill the pear. On a step they travel
   // separately. Tuck the lower flanks in behind the moving knees.
   const side = (to: number[]) => FRONT_R.map(([x, y], i): Pt => [
-    lerp(lerp(x, BREAST_R[i]![0], tuck), to[i]!, turn) * (1 - .31 * walk * smootherstep(-159,-48,y)), y,
+    lerp(lerp(x, BREAST_R[i]![0], tuck), to[i]!, turn) * stepIn(walk, y), y,
   ]);
   const far = side(TURN_FAR.map((x, i) => lerp(x, STEP_FAR[i]!, walk))), near = side(TURN_NEAR);
   return [[-3 * turn, -247], ...far, [0, 11 - 6 * walk], ...near.map(([x, y]) => [-x, y] as Pt).reverse()];
 }
+/** What a vest hangs from: his back on our side, and beyond the far shoulder as wide as from the front. */
+const coatPoints = (walk: number, turn: number): Pt[] => [
+  [0, -247], ...FRONT_R, [0, 11],
+  ...FRONT_R.map(([x, y], i): Pt => [-lerp(x, TURN_NEAR[i]! * stepIn(walk, y), turn), y]).reverse(),
+];
 // The lower tangents of the two breast drawings blend linearly.
 const SEAT_FRONT = smoothOutline(frontPoints(0, 0)), SEAT_TUCK = smoothOutline(frontPoints(0, 1)),
   SEAT_TURN = smoothOutline(frontPoints(0, 0, 1));
@@ -4651,20 +4655,17 @@ function vestTape(c: C2, y: number) {
   tape.addColorStop(1, mixs(g.stripe, g.hardhat, .36));
   c.strokeStyle = tape; c.lineWidth = 16; c.stroke(path);
 }
-function paintVest(c: C2, slim: number, back: boolean, as?: Path2D) {
-  const g = GEAR, sh = as ?? (back ? backShape(slim) : bodyShape(slim));
-  c.save(); c.clip(sh);
-  const vest = new Path2D();
-  if (back) vest.rect(-140, -230, 280, 168);
-  else vest.addPath(smooth(([[-90, -200], [-40, -240], [22, -240], [55, -200], [86, -163], [102, -140], [110, -112], [112, -62], [-110, -62]] as Pt[]).map(([x, y]) => [x * slim, y] as Pt), true, 0.3));
-  if (back) cel(c, vest, g.vest, g.vestShade, ell(30 * slim, -150, 96 * slim, 110));
-  else { c.fillStyle = g.vest; c.fill(vest); c.save(); c.clip(vest); c.fillStyle = g.vestShade; c.fill(bodyBackPlane(slim)); c.restore(); }
+function paintVestBack(c: C2, slim: number) {
+  const g = GEAR, vest = new Path2D();
+  c.save(); c.clip(backShape(slim));
+  vest.rect(-140, -230, 280, 168);
+  cel(c, vest, g.vest, g.vestShade, ell(30 * slim, -150, 96 * slim, 110));
   c.save(); c.clip(vest);
   gradE(c, 13, -154, 76, 132, [[0,css(g.hardhat,.53)], [1,css(g.hardhat,0)]]);
   vestTape(c, -138); vestTape(c, -91);
   c.restore();
   c.fillStyle = g.stripe;
-  if (back) { c.save(); c.translate(0, -175); c.rotate(0.6); c.fillRect(-120, -6, 240, 12); c.rotate(-1.2); c.fillRect(-120, -6, 240, 12); c.restore(); }
+  c.translate(0, -175); c.rotate(0.6); c.fillRect(-120, -6, 240, 12); c.rotate(-1.2); c.fillRect(-120, -6, 240, 12);
   c.restore();
 }
 function vestPanels(slim: number, bend: Bend = still) {
@@ -4674,25 +4675,55 @@ function vestPanels(slim: number, bend: Bend = still) {
     [-139,-66], [-83,-143], [-48,-177], [-44,-206],
   ], slim).map(bend), true, .22);
 }
-/** The hi-vis vest from the front: two panels over the chest with a V between them, the reflective stripes. `round` is
- * how far its opening has gone on to the side he turns to, past three quarters. */
-function paintVestFront(c: C2, slim: number, turn = 0, as?: Path2D, round = 0) {
-  const g = GEAR, sh = as ?? frontShape(slim);
-  c.save(); c.clip(sh);
+/** The edge of a vest, facing us and in profile: from the shoulder down the V to the zip and up the other side, round
+ * the far armhole to the hem, and along that and up our own armhole. In profile only the near side of the V is in sight. */
+const VEST_EDGE: [front: Pt, side: Pt][] = [
+  [[-59, -223], [-60, -262]], [[-30, -228], [22, -240]], [[-20, -207], [55, -200]], [[-10, -187], [86, -163]], [[0, -166], [110, -130]],
+  [[30, -228], [170, -228]], [[59, -223], [200, -223]], [[44, -206], [200, -206]], [[48, -177], [200, -177]], [[83, -143], [200, -143]], [[132, -66], [200, -62]],
+  [[-139, -66], [-190, -62]], [[-83, -143], [-190, -143]], [[-48, -177], [-180, -177]], [[-44, -206], [-150, -206]],
+];
+/** Where its shade starts down the back in profile, by height. */
+const VEST_BACK: Pt[] = [
+  [-2, -262], [-16, -240], [-27, -222], [-39, -204], [-47, -186], [-54, -170], [-59, -155], [-62, -140], [-61, -125], [-53, -110], [-34, -96], [-18, -84], [-10, -72], [-6, -58], [-5, -44], [-5, -34],
+];
+/** The hi-vis vest from the front by three quarters (`turn` 1) into profile (`v` 1). One drawing goes all the way: its
+ * back comes round behind the arm once there is any of it to see, and its opening goes on to the side he turns to. */
+function paintVest(c: C2, slim: number, turn = 0, v = 0, inside = smooth(slimX(v ? SIDE_BODY : coatPoints(0, turn), slim))) {
+  const g = GEAR, dx = 23 * turn, wrap = smootherstep(0, .56, turn), S = (pts: Pt[], closed = true, t = .3) => smooth(slimX(pts, slim), closed, t);
   // (wider than the pear all the way down: the outline cuts it, so it wraps the flanks; its hem between the haunches)
-  c.translate(23 * turn * slim, 0);
-  const vest = vestPanels(slim, round ? ([x, y]) => [x + round * smoothstep(-125, -12, x), y] : still);
-  cel(c, vest, g.vest, g.vestShade, ell(0, -150, 84 * slim, 120));
-  c.save(); c.clip(vest);
-  gradL(c, 0, -207, 0, -68, [[0,css(g.hardhat,.48)], [1,css(g.hardhat,0)]]);
-  vestTape(c, -142); vestTape(c, -95);
-  c.lineWidth = 7; c.strokeStyle = g.vestShade; c.stroke(vest);
-  c.lineWidth = 3.5; c.strokeStyle = g.hardhat; c.stroke(vest);
-  c.translate(round, 0);
+  const edge: Pt[] = [];
+  through(traceInto(edge, 6), VEST_EDGE.map(([[x, y], side], i): Pt => lerpP([x + dx - (i === 11 ? 51 : i === 12 ? 67 : 0) * wrap, y - (i === 12 ? 7 * wrap : 0)], side, v)), true, lerp(.22, .3, v));
+  const front = polyPath(slimX(edge, slim)), part = (i: number, j: number) => { const p = new Path2D(); slimX(edge.slice(6 * i, 6 * j + 1), slim).forEach(q => p.lineTo(...q)); return p; };
+  // (dressed shoulders come round by .58: the back is whole by then)
+  const x = lerp(-176, -52, smootherstep(.06, .56, turn));
+  const back = S([[-230, -262], [x + 16, -262], [x + 8, -225], [x - 4, -190], [x - 3, -165], [x + 12, -140], [x + 34, -112], [-230, -112]]), whole = union(front, back);
+  const wide = (y: number) => 84 * Math.sqrt(1 - ((y + 150) / 120) ** 2);
+  c.save(); c.clip(inside);
+  cel(c, whole, g.vest, g.vestShade, S([
+    ...VEST_BACK.map(([to, y]): Pt => [lerp(dx - wide(y), to, v), y]), ...VEST_BACK.map(([, y]): Pt => [lerp(dx + wide(y), 170, v), y]).reverse(),
+  ], true, .5));
+  c.clip(whole);
+  c.save(); c.globalAlpha *= 1 - v;
+  gradL(c, 0, -207, 0, -68, [[0,css(g.hardhat,.48)], [1,css(g.hardhat,0)]]); c.restore();
+  c.save(); c.globalAlpha *= v;
+  gradE(c, 13, -154, 76, 132, [[0,css(g.hardhat,.53)], [1,css(g.hardhat,0)]]); c.restore();
+  c.save(); c.translate(dx * (1 - v) * slim, 4 * v); vestTape(c, -142); vestTape(c, -95); c.restore();
+  const trim = (line: Path2D) => {
+    c.lineWidth = 7; c.strokeStyle = g.vestShade; c.stroke(line);
+    c.lineWidth = 3.5; c.strokeStyle = g.hardhat; c.stroke(line);
+  };
+  // (our armhole is under the arm by the time it closes)
+  const open = 1 - smootherstep(0, .2, v);
+  if (open) {
+    c.save(); c.globalAlpha *= open;
+    c.save(); c.clip(front); c.clip(outside(back), 'evenodd'); trim(part(11, 15)); c.restore();
+    c.clip(back); c.clip(outside(front), 'evenodd'); trim(S([[x + 16, -262], [x + 8, -225], [x - 4, -190], [x - 3, -165], [x + 12, -140]], false)); c.restore();
+  }
+  c.clip(front); trim(part(0, 11));
+  c.translate(lerp(dx, 110, v) * slim, 26 * v);
   c.fillStyle = g.vestShade; c.fillRect(-3, -194, 7, 129);
   c.fillStyle = g.hardhat; c.fillRect(2, -194, 2, 129);
   c.fillStyle = g.strap; c.fillRect(-5, -163, 10, 11);
-  c.restore();
   c.restore();
 }
 /** the lenses' radii (head units: the profile's, the turned head's), round the eyes as draws them */
@@ -5958,7 +5989,7 @@ export class Squirrel {
       ['paw', 84, 48, 24, 24, (c) => paintPaw(c, f, 0, 0, 0, 0, 0, 18, g.suit ? 0 : undefined)],
       ['pawPoint', 84, 48, 24, 24, (c) => paintPaw(c, f, 1, 0, 0, 0, 0, 18, g.suit ? 0 : undefined)],
     ];
-    if (g.vest) { L.push(['vest', BW, 262, BX, 250, (c) => paintVest(c, slim, false)], ['vestBack', KW, 280, KX, 262, (c) => paintVest(c, slim, true)], ['vestFront', FW, 262, FX, 250, (c) => paintVestFront(c, slim)]); }
+    if (g.vest) { L.push(['vest', BW, 262, BX, 250, (c) => paintVest(c, slim, 1, 1)], ['vestBack', KW, 280, KX, 262, (c) => paintVestBack(c, slim)], ['vestFront', FW, 262, FX, 250, (c) => paintVest(c, slim)]); }
     if (g.backpack) L.push(['backpack', 110, 170, 140, 222, (c) => paintBackpack(c), 0.3], ['straps', FW, 262, FX, 250, (c) => paintStrapsFront(c, slim, 0, !g.vest && !g.suit)]);
     if (g.suit) {
       L.push(
@@ -7066,7 +7097,7 @@ export class Squirrel {
     const body = (walk: number, tuck: number, turn: number) => turned(rays(smoothOutline(slimX(frontPoints(walk, tuck, turn), this.slim))), side, v);
     const torso = suit ? body(0, 0, 0) : body(clamp(p.gait ?? 0), 1 - R.quarter, R.quarter);
     // (a vest hangs wider than the fur at three quarters, and closes on him as he goes on)
-    const wide = rays(smoothOutline(slimX(frontPoints(0, 0, 0), this.slim)));
+    const wide = rays(smoothOutline(slimX(coatPoints(clamp(p.gait ?? 0), R.quarter), this.slim)));
     const coat = suit ? torso : { ...torso, line: turned(wide, rays(torso.line), smootherstep(0, .28, v)).line };
     // (the torso again, on the rig)
     const c = Math.cos(R.hipRoll), s = Math.sin(R.hipRoll);
@@ -7333,7 +7364,7 @@ export class Squirrel {
         const cast = () => { c.save(); seen(); c.fill(shadow); c.restore(); };
         if (g?.suit) paintSuitBody(c, this.slim, true);
         else paintRear(c, fur, this.slim, cast);
-        if (g?.vest) paintVest(c, this.slim, true);
+        if (g?.vest) paintVestBack(c, this.slim);
         // The visible shoulder follows the same stroke as the arm
         // behind this layer. Reveal its outside edge through the ribcage.
         if (sleeve) {
@@ -7374,7 +7405,7 @@ export class Squirrel {
     }
     if (turn && !away) {
       add('suit', P.suitFront, c => paintSuitFront(c, this.slim, turn));
-      add('vest', P.vestFront, c => paintVestFront(c, this.slim, turn));
+      add('vest', P.vestFront, c => paintVest(c, this.slim, turn, 0, smooth(slimX(coatPoints(stride, turn), this.slim))));
       add('straps', P.straps, c => paintStrapsFront(c, this.slim, turn, !g?.vest && !g?.suit));
     }
     if ((turn || away) && !noLegs) {
@@ -7424,10 +7455,7 @@ export class Squirrel {
       worn('front', shapes.body, false, (c, s, f) => paintFront(c, fur, slim, q, stride, g?.vest, { shape: s, cream: cream(f) }));
       worn('side', shapes.body, true, (c, s, f) => paintBody(c, fur, slim, { shape: s, cream: cream(f) }));
     }
-    if (g?.vest) {
-      worn('vest', shapes.coat, false, (c, s) => paintVestFront(c, slim, q, s, 58 * round));
-      worn('vestSide', shapes.coat, true, (c, s) => paintVest(c, slim, false, s));
-    }
+    if (g?.vest) live.vest = [box.w, box.h, box.w * box.ax, box.h * box.ay, c => paintVest(c, slim, q, v, polyPath(shapes.coat.line)), box.rim, false];
     if (g?.backpack) {
       const over = g.vest || g.suit ? shapes.coat : shapes.body;
       live.straps = [box.w, box.h, box.w * box.ax, box.h * box.ay, c => paintStrapsTurned(c, slim, q, v, over.a, over.b, polyPath(over.line)), box.rim, false];
@@ -7631,6 +7659,8 @@ export class Squirrel {
     const tuck = R.quarter * Math.max(hanging, smootherstep(6, 88, reach)) * (1 - wrap);
     // How much of the side view's drawing shows over the front one.
     const inSide = smootherstep(.1, .78, past), under = 1 - smootherstep(.78, 1, past);
+    // (the ruff or the vest slides off an arm as the arm comes round)
+    const clear = 90 * smootherstep(0, .22, past);
     // (from the front an arm folded over the other lies on it, from the side the one nearest us does)
     const first = 1 - smootherstep(0, .16, past);
     const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
@@ -7657,7 +7687,7 @@ export class Squirrel {
       }
       if (weight) return { dx, dy, tone };
     };
-    const paintArmFront = (c: C2, A: ArmSolved, K: Knot[], out: 1 | -1, part: number, grip: number, flatPaw: number, gleam?: ReturnType<typeof rearLight>, clear = 0) => {
+    const paintArmFront = (c: C2, A: ArmSolved, K: Knot[], out: 1 | -1, part: number, grip: number, flatPaw: number, gleam?: ReturnType<typeof rearLight>) => {
       const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
         (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R, grip, flatPaw, away, gleam);
       if (!away && front && !g.suit && part !== 2 && P2.front && P2.body) revealChest(c, this.spec.fur, this.slim, !!g.vest, R.chest, A, K, joint, out, clear);
@@ -7684,7 +7714,7 @@ export class Squirrel {
             c.fillStyle = rearShade(this.spec.fur); c.fill(headCast(p, R, this.headK));
             c.restore();
           }
-        }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
+        }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang, clear,
           R.quarter, ...R.root, R.lean, R.hipRoll, R.sy, R.bow, !!(front && !g.suit && P2.front), !!P2.body, back, away, grip, flatPaw, gleam?.dx, gleam?.dy, gleam?.tone,
           ...(away && !g.suit ? [...R.neck, R.headA, p.turn, p.yaw, p.nod] : [])], part === 2 ? 'visible' : true);
         return { arm, side, x, y, scale };
@@ -7809,16 +7839,11 @@ export class Squirrel {
     };
     const nearCast = away ? undefined : contact(R.armN);
     const farCast = front && !away ? contact(R.armF) : undefined;
-    const armCast = (arts: (Art | undefined)[], shadow: typeof nearCast, weights: number[] = []) => {
-      if (!shadow) return;
-      const isFur = (a: Art) => a === P2.body || a === P2.back || a === breast || a === flankFur;
-      arts.forEach((a, i) => {
-        const k = weights[i] ?? 1;
-        if (!a || k <= .01) return;
-        // Keep the shadow on the fur just inside a vest's soft edge.
-        const fur = isFur(a), inset = fur && arts.some((b) => b && !isFur(b)) ? 1.5 : 0;
-        castOn(a, R.root, R.hipRoll, 1, R.sy, shadow.circles, mul(fur ? armCastTint(this.spec.fur).chest : ARM_CAST.gear), shadow.alpha * k, inset, R.bow);
-      });
+    // (each layer takes the arms' shadow before the next goes on: the shaded fur never shows through what covers it)
+    const armCast = (a: Art | undefined, shadow: typeof nearCast, k = 1) => {
+      if (!a || !shadow || k <= .01) return;
+      const fur = a === P2.body || a === P2.back || a === breast || a === flankFur;
+      castOn(a, R.root, R.hipRoll, 1, R.sy, shadow.circles, mul(fur ? armCastTint(this.spec.fur).chest : ARM_CAST.gear), shadow.alpha * k, 0, R.bow);
     };
     const armCastTail = (A: ArmSolved, rot: number, sx: number, sy: number) => {
       const kS = ahead * unflat * smootherstep(0.6, 1, o.alpha ?? 1), a = tailArt;
@@ -7926,7 +7951,7 @@ export class Squirrel {
       // from the start, and what still shows of them in front of the body goes round with the chest or is swept over.
       const stride = clamp(p.gait ?? 0), art = this.turningSheet(st, R, shapes!, stride, !!o.noLegs);
       const over = 1 - smootherstep(.12, .62, past), shade = mul(FAR_TINT.map(k => lerp(1, k, past)) as RGB), sweeps = past < .62;
-      const drop = 1 - smootherstep(.6, 1, past), side = inSide;
+      const side = inSide;
       // (once swept, a copy in front of him gives way to the same part behind him)
       const swept = 1 - smootherstep(.46, .62, past);
       const slung = (alpha: number) => put(P2.backpack, lerpP(R.chest.root, R.root, past), lerp(R.chest.lean, R.hipRoll, past),
@@ -7976,8 +8001,7 @@ export class Squirrel {
         const from = (before(inner, shapes.flank) - 6) * (1 - smootherstep(.16, .62, past));
         const page = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
-          // (the ruff slides off the arm as the arm comes round)
-          paintArmFront(c, A, K, 1, section, grip, flatPaw, undefined, 90 * smootherstep(0, .22, past));
+          paintArmFront(c, A, K, 1, section, grip, flatPaw);
           if (paw) {
             // (inside its own outline, or the edge of a suit's cuff would run on over the sleeve)
             const mouth = paw.how[6];
@@ -8007,14 +8031,12 @@ export class Squirrel {
       arm(true, 1);
       if (!o.holdBoth) load(1, false);
       // the body and what it wears
-      const layers: [Art | undefined, number][] = [[art.front, 1], [art.side, side], [art.vest, drop], [art.vestSide, side]];
       if (!g.suit) { breast = art.front; flankFur = art.side; }
-      for (const [a, k] of layers) put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false, alpha: k });
       // (one shadow for the two drawings of the body, or it comes out twice as dark)
-      layers[0]![1] = 1 - side;
-      for (const [cast, k] of [[farCast, 1], [nearCast, over]] as const) armCast(layers.map(l => l[0]), cast, layers.map(l => l[1] * k));
-      put(art.straps, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
-      armCast([art.straps], farCast); armCast([art.straps], nearCast, [over]);
+      for (const layer of [[[art.front, 1, 1 - side], [art.side, side, side]], [[art.vest, 1, 1]], [[art.straps, 1, 1]]] as [Art | undefined, number, number][][]) {
+        for (const [a, alpha] of layer) put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false, alpha });
+        for (const [cast, k] of [[farCast, 1], [nearCast, over]] as const) for (const [a, , w] of layer) armCast(a, cast, w * k);
+      }
       if (g.backpack) put(art.pack, lerpP(R.chest.root, R.root, past), lerp(R.chest.lean, R.hipRoll, past), { sy: R.sy, bend: past * R.bow, counter: false });
       if (!o.noLegs) {
         const passing = g.suit ? 0 : R.quarter * (1 - .8 * stride);
@@ -8111,11 +8133,10 @@ export class Squirrel {
       };
       const passing = away || g.suit || o.noLegs ? 0 : turn * (1 - .8 * stride);
       if (P2.thighFront) haunch(R.legN, P2.thighFar, smoothstep(.2, .5, passing));
-      // (the straps go on over the shadow, then take their own: the vest's edge would show through it on them)
-      for (const layers of [[torso, vest], [straps]]) {
-        for (const a of layers) put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
-        armCast(layers, farCast);
-        armCast(layers, nearCast);
+      for (const a of [torso, vest, straps]) {
+        put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
+        armCast(a, farCast);
+        armCast(a, nearCast);
       }
       if (!o.noLegs) {
         const stock = g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront;
@@ -8161,11 +8182,10 @@ export class Squirrel {
     // (no counter rim on the body: its back edge lies over the tail, where a back light can't reach)
     const torso = (back ? P2.suitBack : P2.suit) ?? (back ? P2.back : P2.body);
     const vest = back ? P2.vestBack : P2.vest;
-    put(torso, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
-    put(vest, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
-    armCast([torso, vest], nearCast);
-    // (the pack over the body's shadow, then its own: a paw reaching back casts on the pack, never the fur's tone on it)
-    if (g.backpack && !back) { put(P2.backpack, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false }); armCast([P2.backpack], nearCast); }
+    for (const a of [torso, vest, g.backpack && !back ? P2.backpack : undefined]) {
+      put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
+      armCast(a, nearCast);
+    }
     // 4 near leg
     if (!o.noLegs) {
       if (!back) leg(R.legN, true);

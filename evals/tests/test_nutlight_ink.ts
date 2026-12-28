@@ -4595,7 +4595,7 @@ try {
     const squirrel = (gear, more = {}) => new N.Squirrel({ ...N.CAST.amber, gear, ...more }, { height: 520 });
     const bare = squirrel({}), coat = squirrel({ vest: true, cap: true, backpack: true }), suit = squirrel({ suit: true, backpack: true });
     const seat = (who) => who.onSeat({ ...N.POSE.sit }), folded = { ...stand, foldArms: 1 };
-    const seen = { step: ['', 0], joins: ['', 0], through: ['', 0], ends: 0, guide: ['', 0] };
+    const seen = { step: ['', 0], joins: ['', 0], through: ['', 0], ends: 0, guide: ['', 0], vest: ['', 0], bare: ['', 0] };
     const most = (key, name, v) => { if (v > seen[key][1]) seen[key] = [name, v]; };
     try {
       for (const [name, who, pose, face = 1] of [
@@ -4618,16 +4618,28 @@ try {
       const pale = ['cream', 'creamShade', 'muzzle', 'sclera', 'scleraShade', 'glint'];
       const fur = Object.fromEntries(Object.keys(N.FUR.amber).map((k) => [k, pale.includes(k) ? '#ffffff' : '#000000'])), ink = squirrel({}, { fur, darkTip: false });
       const mug = N.bakeAt(60, 60, 30, 30, (c) => { c.fillStyle = '#000'; c.fillRect(-14, -26, 28, 34); });
-      const grey = (p, clear, o) => {
-        const g = shot(ink, p, { clear, light: false, rim: 0, clip: { x: 960, y: 700, r: 5000 }, ...o }), mid = (i) => g[4 * i + 1] > 12 && g[4 * i + 1] < 153;
-        let n = 0;
-        for (let i = 2 * w; i < w * h - 2 * w; i++) if (mid(i) && mid(i - 2) && mid(i + 2) && mid(i - 2 * w) && mid(i + 2 * w)) n++;
-        return n;
-      };
+      const plain = { light: false, rim: 0, clip: { x: 960, y: 700, r: 5000 } };
+      const patches = (is) => { let n = 0; for (let i = 2 * w; i < w * h - 2 * w; i++) if (is(i) && is(i - 2) && is(i + 2) && is(i - 2 * w) && is(i + 2 * w)) n++; return n; };
+      const grey = (p, clear, o) => { const g = shot(ink, p, { clear, ...plain, ...o }); return patches((i) => g[4 * i + 1] > 12 && g[4 * i + 1] < 153); };
       for (const [name, p, o] of [['stand', stand], ['startled', N.POSE.startled], ['cheer', N.POSE.cheer], ['point', N.POSE.point], ['walk', N.walk(.3)], ['mug', N.POSE.hold, { hold: mug }]]) {
         for (const clear of ['#000000', '#ffffff']) {
           const all = Array.from({ length: 11 }, (_, i) => grey({ ...p, turn: 1 + i / 10 }, clear, o)), least = Math.max(all[0], all[10]);
           all.forEach((n, i) => most('through', [name, 1 + i / 10, clear].join(' '), n - least));
+        }
+      }
+
+      // A vest is one garment from every side. Its picture is the same on black fur as on white, or the fur shows through
+      // it, and it goes on round to the edge of his back.
+      const [night, snow] = ['#000000', '#ffffff'].map((c) => squirrel({ vest: true }, { fur: Object.fromEntries(Object.keys(fur).map((k) => [k, c])), darkTip: false }));
+      for (const [name, pose] of [['stand', stand], ['cheer', N.POSE.cheer], ['point', N.POSE.point]]) for (let i = 0; i <= 10; i++) {
+        const p = { ...pose, turn: 1 + i / 10 }, [a, b] = [night, snow].map((who) => shot(who, p, { clear: '#000000', rim: 0 }));
+        most('vest', name + ' ' + p.turn, patches((j) => a[4 * j] > 10 && Math.abs(a[4 * j + 2] - b[4 * j + 2]) > 8));
+        const line = night.bounds(0, 0, p, { view: 'front', face: 1 }).find((q) => q.name === 'body').outline;
+        for (let y = -174; y < -142; y += 8) {
+          let x = 0, edge = 0;
+          while (x < w && a[4 * (((64 - y) / 2) * w + x)] < 84) x++;
+          line.forEach(([u, v], j) => { const [k, l] = line[(j + 1) % line.length]; if ((v - y) * (l - y) < 0) edge = Math.min(edge, u + (k - u) * (y - v) / (l - v)); });
+          most('bare', [name, p.turn, y].join(' '), Math.abs(2 * x - 468 - edge));
         }
       }
 
@@ -4665,6 +4677,8 @@ try {
   assert.equal(round.ends, 0, 'a front view turned into profile is not the side view');
   assert.ok(round.through[1] < 60, 'something shows through on the way into profile: ' + round.through);
   assert.ok(round.guide[1] < 2.5, 'the guides lose the legs on the way into profile: ' + round.guide);
+  assert.ok(round.vest[1] < 40, 'the fur shows through a vest on the way into profile: ' + round.vest);
+  assert.ok(round.bare[1] < 8, 'a vest leaves his back bare on the way into profile: ' + round.bare);
   // Behind what has to read a gallery's wall keeps to the blue: no lit room there, and nobody passing.
   const wall = await page.evaluate(async () => {
     const T = await import('/@id/three');

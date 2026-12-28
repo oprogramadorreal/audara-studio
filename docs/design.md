@@ -1287,10 +1287,12 @@ the user's own library. They wanted it repeatable without a session reading the 
   from one drawing to the other (`morph.ts`). Nothing dissolves: two bodies faded across each other had four arms for
   a moment and the room behind showed through. What goes out of sight is passed over by the edge of the body, what
   lies on the chest narrows with the side it lies on, and what he wears travels round. A line that both drawings have,
-  the edge of the cream or a jacket's zip, is one line in both on its way across, or it showed twice. The far arm keeps
-  its full thickness, comes in to lie along the edge of the chest, and is covered there from the inside. Squeezed
-  sideways it had shown a seam, and then a pointed sliver of a paw. A grip, a press or a hand on a wall holds all the
-  way round, and a palm resting flat on a desk has to come off first.
+  the edge of the cream or a jacket's zip, is one line in both on its way across, or it showed twice. A vest is one
+  garment from every side: its back comes round behind the arm while its zip goes on to the edge. At three quarters it
+  had been a bib on a bare back, and the rest of it faded in on the way to profile. The far arm keeps its full
+  thickness, comes in to lie along the edge of the chest, and is covered there from the inside. Squeezed sideways it had
+  shown a seam, and then a pointed sliver of a paw. A grip, a press or a hand on a wall holds all the way round, and a
+  palm resting flat on a desk has to come off first.
   `turnTo` makes it a step, with the eyes first and the tail last. `fromSide` turns a pose of the side view round, so a
   walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, with their depth and their
   footprints. A walker still walks in one view: a turn in the middle of a step would slide the foot that carries him.

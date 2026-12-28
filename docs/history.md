@@ -3108,12 +3108,12 @@ being asked", "A richer picture still opens quickly", "Painted in the order the 
 as before", "A place is made of what someone keeps in it", "A load is one thing to ask for", "A face reads from any
 side", "One squirrel, all the way round", "What the kit can see, it says").
 - The squirrels (`squirrel.ts`). One face holds at every angle, and the front view turns on into profile with the whole
-  body, without a cut (`turnTo`, `fromSide`, `morph.ts`). The body in profile has the sweep it had in 0.30.0. The spine
-  bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach and a walk seen head-on take the
-  weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through, and `drag` does it
-  for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in three quarters and in profile, and
-  `tired` and `strained` are new. `carry` puts a load in both arms, in any view, still or walking. A hand goes straight
-  from one mark to the next (`hands.ts`).
+  body and what it wears, without a cut (`turnTo`, `fromSide`, `morph.ts`). The body in profile has the sweep it had in
+  0.30.0. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach and a walk seen
+  head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its follow-through,
+  and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in three quarters
+  and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view, still or walking. A
+  hand goes straight from one mark to the next (`hands.ts`).
 - The settings, redrawn from 03–08: open country (`nature.ts`, `peaks.ts`, `shrubs.ts`), city towers (`towers.ts`) and a
   waterfront with lived-in terraces, ferries and searchlights (`vista.ts`), the computing hall (`hall.ts`), rooms with
   what people keep in them (`room.ts`), a square of stone (`stone.ts`), the Moon base with a rover that has its old
