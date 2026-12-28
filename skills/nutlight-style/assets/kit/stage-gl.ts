@@ -850,11 +850,12 @@ export function planetPass(parts: readonly PlanetPart[]) {
           float e = clamp(2.2 / max(invAA, 1.0), 0.004, 0.08);
           float b1 = cut(0.02, e * 6.0, sin(y * 7.3 + seed * 3.0) + 0.42 * sin(y * 17.0 + seed)), b2 = cut(0.35, e * 9.0, sin(y * 15.5 + seed * 1.7) + 0.4 * sin(y * 31.0));
           ask[0] = vec3(g.x * 2.0, y * 46.0, g.z * 2.0) + seed; answer(1);
-          dc = mix(cDay, cDay2, bandK * sat(0.16 + 0.62 * b1 + 0.24 * b2 * (1.0 - b1) - 0.2 * b2 * b1));
-          dc *= 1.0 + 0.05 * bandK * cut(0.3, e * 20.0, got[0]);
+          vec3 belts = mix(cDay, cDay2, bandK * sat(0.16 + 0.62 * b1 + 0.24 * b2 * (1.0 - b1) - 0.2 * b2 * b1));
+          belts *= 1.0 + 0.05 * bandK * cut(0.3, e * 20.0, got[0]);
           float eye = length(off * vec2(1.0, 1.15)), eA = e * 8.0;
-          dc = mix(dc, mix(cDay, cDay2, 1.12) * 0.98, bandK * (1.0 - cut(1.0, eA, eye)));
-          dc = mix(dc, mix(cDay, cDay2, 0.45) * 1.05, bandK * (cut(0.62, eA, eye) - cut(0.78, eA, eye)));
+          belts = mix(belts, mix(cDay, cDay2, 1.12) * 0.98, bandK * (1.0 - cut(1.0, eA, eye)));
+          belts = mix(belts, mix(cDay, cDay2, 0.45) * 1.05, bandK * (cut(0.62, eA, eye) - cut(0.78, eA, eye)));
+          dc = mix(dc, belts, smoothstep(0.34, 0.5, bandK));
         }
         #endif
         dc *= 0.72 + 0.4 * sat(lam);
@@ -862,7 +863,7 @@ export function planetPass(parts: readonly PlanetPart[]) {
         #ifdef CRATERS
         {
           vec2 disk = p / (1.0+n.z);
-          float px = 0.66 / max(1.0,invAA*(0.14+0.86*n.z));
+          float px = 0.66 / max(1.0,invAA*(0.14+0.86*n.z)), most = smoothstep(0.0, 0.25, craterK); // (the seas come with the first of them)
           // Seas in rounded lobes with a ragged shore. The deeper tone inside them has a shape of its own that overlaps:
           // rings of one height, tone inside tone, look like camouflage.
           ask[0] = n*2.6+seed; ask[1] = ask[0]+9.0; ask[2] = ask[0]+17.0; ask[3] = n*12.0+seed; ask[4] = n*27.0+seed; answer(5);
@@ -885,14 +886,14 @@ export function planetPass(parts: readonly PlanetPart[]) {
           float deep = cut(0.02,e,0.3*nA-0.5*nB+0.5*nC+rag);
           float pale = cut(0.3,e,0.8*nC-0.3*nA+1.6*rag);
           vec3 low = mix(dc,cDay2,0.8);
-          dc = mix(dc*(1.0+0.07*pale),mix(low,cDay2*0.8,0.62*deep),sea);
+          dc = mix(dc, mix(dc*(1.0+0.07*pale),mix(low,cDay2*0.8,0.62*deep),sea), most);
           float ray = 0.0;
           for (int i = 0; i < 3 * one; i++) {
             float d = young[i].x, size = young[i].y, reach = 0.13 + 0.62*sat(0.62*got[3+i] + 0.5*got[6+i]);
             ray = max(ray, cut(0.0,0.05,reach*size-d) * (1.0-0.75*sat(d/(reach*size+1e-3))));
             ray = max(ray, 1.3*cut(0.0,0.012+px,0.034*size-d));
           }
-          dc *= 1.0 + 0.2*ray;
+          dc *= 1.0 + 0.2*ray*most;
           float relief = 0.0;
           for (int i = 0; i < 5 * one; i++) {
             float f = float(i), scale = 1.7 * exp2(1.06 * f);
@@ -901,7 +902,7 @@ export function planetPass(parts: readonly PlanetPart[]) {
           relief *= 1.0 + 0.5 * (1.0 - sat(lam)); // (longer shadows near the night)
           float k = clamp(relief*craterK,-0.8,0.42);
           dc *= 1.0+k;
-          nightC *= 1.05 + k*0.42-sea*0.24;
+          nightC *= 1.0 + most*(0.05-sea*0.24) + k*0.42;
         }
         #endif
         float lights = 0.0, spec = 0.0;

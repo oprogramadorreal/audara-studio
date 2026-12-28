@@ -187,7 +187,8 @@ export interface PlanetOpts extends DrawOpts {
   day?: Col; day2?: Col; night?: Col; atmosphere?: Col; warm?: Col;
   /** atmosphere glow thickness as a fraction of the radius (default 0.08) */
   atm?: number;
-  /** terminator softness (default 0.14), band strength (0.3), craters (0) */
+  /** terminator softness (default 0.14), band strength (0.3; from 0.34 to 0.5 the soft bands turn into a giant's belts,
+   * with their storm), craters (0) */
   soft?: number; bands?: number; craters?: number; seed?: number;
   /** the light in 3D (x right, y down, z toward you); default the look's */
   light?: readonly [number, number, number];
@@ -544,12 +545,13 @@ export class Stage implements ArtOwner {
     }
   }
   /** Banks of glowing gas along paths, for a sky: an Art of w by h to draw with `sprite`, the paths and the anchor from its
-   * middle. The GPU paints it once, in the time of a frame. */
+   * middle. The GPU paints it once, in the time of a frame, and again if its memory was given up in between. */
   nebula(w: number, h: number, bands: readonly NebulaBand[], o: { res?: number; light?: readonly [number, number, number?] } = {}): Art {
     const { rt, paint } = nebula(this.renderer, w, h, (o.res ?? 0.6) * this.paintScale, o.light ?? this.look.L, bands);
     BUDGET.texels += rt.width * rt.height;
     this.own(rt, rt.width * rt.height);
     let bare = true;
+    rt.addEventListener('dispose', () => { bare = true; });
     return {
       get tex() { if (bare) { bare = false; paint(); } return rt.texture; },
       u0: 0, v0: 0, u1: 1, v1: 1, w, h, pad: 0, ax: 0.5, ay: 0.5, srcMode: 0, rim: 0,

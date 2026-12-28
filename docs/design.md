@@ -925,7 +925,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   the player's sorter.
   A sheet at an angle has no one depth to sort by. A ladder leaning on shelves was drawn before
   them, and a strip of bare wall showed under each rung. Where two such sheets share a patch of
-  the picture, the ray through the middle of the patch now says which stands in front.
+  the picture, a point that lies on both now says which stands in front. The middle of the patch their
+  boxes share was not enough: a strip at a slant need not pass through it.
   Where the pieces meet edge to edge, even a fraction of a clear texel can flash between
   them. A repeating wall or floor can use a single surface with the texture wrapping across
   each join. The painting fills a whole number of texels even at a fractional scale.
@@ -1025,7 +1026,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   two attributes, the shader being at WebGL2's sixteen), and the kit's own motion uses it: the squirrel's tail
   trails its root in `alive`, `walk`, `hop` and `poseKeys` (a pose's `tailBend`), by little enough that it still
   moves as one rounded form. `alive` glances now and then where a pose doesn't direct the eyes, which motion.md
-  already said it did. For settings the kit gains what the references show and scenes had to improvise: a cloud
+  already said it did. A look that comes in fades the glance, and a turn says beforehand when it will blink, so neither
+  is cut short (0.31.0). For settings the kit gains what the references show and scenes had to improvise: a cloud
   afloat, a strip of meadow, steam, glints on water. The tail's bands are painted crisper, nearer references 02
   and 07. No skill text changed: motion.md already asks for shifts of gaze, stirring leaves and shimmering water,
   and the kit's README names the new parts. Turned down: cutting a sprite into turned strips on the CPU (seams,
@@ -1314,22 +1316,26 @@ the user's own library. They wanted it repeatable without a session reading the 
   fades, or it was gone from one frame to the next. Squeezed sideways it had shown a seam, and then a pointed sliver of
   a paw. A grip, a press or a hand on a wall holds all the way round, and a palm resting flat on a desk has to come off
   first. What he carries in both arms goes round with him, from before his chest to between the chest and the far arm,
-  where the side view has it. The near arm comes over it first and then the chest, each from the side it is on.
+  where the side view has it. The near arm comes over it first and then the chest, each from the side it is on. On the
+  way he is drawn between two arms, each bent in its own way. A pin says which point of the hand goes to the mark, and
+  each of the two brings it there by itself. Turned down: one reach worked out for both, which lost loads held at a tilt
+  and now and then a mark that either arm could touch.
   `turnTo` makes it a step, with the eyes first and the tail last. `fromSide` turns a pose of the side view round, so a
   walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, with their depth and their
   footprints. A walker still walks in one view: a turn in the middle of a step would slide the foot that carries him.
 - **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from
-  what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed
-  through, so a second came out differently after a seek and nothing told the author why. A frame now starts from the
-  rig's sky colour, and the first time an edge is left without paint the console names the scene, the side and the
-  camera. A painter that drew outside its box is named too. A lake view had its air painted in and the stage laid a
-  second haze over it, which took the golden hour to one flat peach. The picture now carries that fact with it. The
-  session had also painted a meadow and hills of its own in a few lobes, while a finished hillside stood far down the
-  guide. The guide now opens with what is ready to use and what most often goes wrong. A rehearsal had stopped at the
-  first fault, so five faults took five renders to find. It runs to the end and names each kind once, with when it
-  begins and ends. A missed mark names the two calls that answer where to stand. Turned down: an error in place of the
-  notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in eight, a render
-  looks once at each frame, and neither waits for the GPU).
+  what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed through,
+  so a second came out differently after a seek and nothing told the author why. A frame now starts from the rig's sky
+  colour, and the first time an edge is left without paint the console names the scene, the side and the camera. A
+  painter that drew outside its box is named too. A lake view had its air painted in and the stage laid a second haze
+  over it, which took the golden hour to one flat peach. The picture now carries that fact with it. The session had
+  also painted a meadow and hills of its own in a few lobes, while a finished hillside stood far down the guide. The
+  guide now opens with what is ready to use and what most often goes wrong. A rehearsal had stopped at the first fault,
+  so five faults took five renders to find. It runs to the end and names each kind once for each actor, with when it
+  begins and ends. It stands him where the picture will: on the marks of the pose he is drawn in, not on those the walk
+  left behind before he turned. A missed mark names the two calls that answer where to stand. Turned down: an error in
+  place of the notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in
+  eight, a render looks once at each frame, and neither waits for the GPU).
 - **A name doesn't say how a thing looks.** A session new to the kit meets it as a list of painters. One gave its
   librarian `vest` and got someone from a road crew. It built a second project just to look round in, and asked for
   pictures before anything else. The guide now opens with seven pages of them: all that the kit draws, each thing under

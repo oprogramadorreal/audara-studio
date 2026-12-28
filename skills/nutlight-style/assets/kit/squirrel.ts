@@ -116,6 +116,8 @@ export type CastKey = keyof typeof CAST;
  *   lookX  the gaze: + toward the way the squirrel faces, − away (−1 … 1)
  *   lookY  the gaze: + down, − up (−1 … 1)
  *   converge  bring both eyes toward a target near the nose (0 … 1)
+ *   wander  how far the eyes still go their own way in alive()'s glances (0 … 1). Left out, they do wherever nothing here
+ *          directs them. A look that comes or goes sets it, so that a glance fades instead of stopping short
  *   smile  the closed mouth: + the bigger 'w' smile, − a frown (−1 … 1; 0 the neutral 'w' / the profile's curve)
  *   flat   a small flat line (0 … 1)       wavy  the worried wavy mouth (0 … 1)
  *   open   the mouth open (0 … 1; with the pose's `mouth`, the larger wins)   round  0 a wide open grin … 1 a round 'o'
@@ -126,7 +128,7 @@ export type CastKey = keyof typeof CAST;
  *          little shorter, dejected (0 … 1)
  */
 export interface Expr {
-  lidU: number; lidL: number; slant: number; wide: number; lookX: number; lookY: number; converge?: number;
+  lidU: number; lidL: number; slant: number; wide: number; lookX: number; lookY: number; converge?: number; wander?: number;
   smile: number; flat: number; wavy: number; open: number; round: number; cheek: number; asym: number; ears: number;
   droop: number;
 }
@@ -164,6 +166,10 @@ export const EXPR = {
   strained: { slant: -0.45, lidU: 0.36, lidL: 0.34, flat: 0.5, wavy: 0.7, ears: -0.45 },
 } as const satisfies Record<string, Partial<Expr>>;
 export type ExprKey = keyof typeof EXPR;
+const directs = (e?: Partial<Expr>) => e?.lookX !== undefined || e?.lookY !== undefined || !!e?.converge;
+const wanderOf = (e?: Partial<Expr>) => e?.wander ?? +!directs(e);
+/** An expression whose eyes are left to themselves that far. */
+function wandering(e: Partial<Expr>, k: number) { if (k !== +!directs(e)) e.wander = k; return e; }
 /** Between two expressions (k 0 → a, 1 → b). */
 export function mixExpr(a: Partial<Expr> | undefined, b: Partial<Expr> | undefined, k: number): Partial<Expr> | undefined {
   if (!a && !b) return undefined;
@@ -174,7 +180,7 @@ export function mixExpr(a: Partial<Expr> | undefined, b: Partial<Expr> | undefin
     const x = a?.[key] ?? 0, y = b?.[key] ?? 0;
     if (x !== 0 || y !== 0) o[key] = lerp(x, y, k);
   }
-  return o;
+  return wandering(o, lerp(wanderOf(a), wanderOf(b), k));
 }
 /** A pose with an expression blended in by k (0 none … 1 the named one), over whatever expression it already has. */
 export function express(p: SqPose, e: ExprKey | Partial<Expr>, k = 1): SqPose {
@@ -211,7 +217,7 @@ function mixExprBy(a: Partial<Expr> | undefined, b: Partial<Expr> | undefined, k
     const x = a?.[key] ?? 0, y = b?.[key] ?? 0;
     if (x !== 0 || y !== 0) o[key] = lerp(x, y, key === 'lookX' || key === 'lookY' || key === 'converge' ? kG : MOUTH_E.has(key) ? kM : kE);
   }
-  return o;
+  return wandering(o, lerp(wanderOf(a), wanderOf(b), clamp(kG)));
 }
 /** Expression keys over time ([[t, name or controls], …]): each change eased over `blend` s before its time, like
  * poseKeys, and in a face's order: the gaze leaves first and fastest, the lids and the brows with it, and the mouth
@@ -266,6 +272,10 @@ export interface ArmAngles {
   swivel?: number;
   /** The original grip, before accounting for wrist orientation. */
   handle?: Pt;
+  /** What of the hand goes to the mark: the point `past` the wrist on the forearm's line, and where that is from the reach.
+   * Set by pin from the front. Past three quarters he is drawn between two arms, each bent in its own way, and each
+   * brings that point there. Without it a reach is for the middle of the paw. */
+  lands?: { past: number; by: Pt };
   /** From the front, a surface which the grip keeps `room` away from on
    * its way in, in the rig's axes, and how much of that counts. Set by pin. */
   clear?: { nx: number; ny: number; offset: number; room: number; k: number };
@@ -653,6 +663,10 @@ export const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
     const u = a.clear ?? { ...b.clear!, k: 0 }, v = b.clear ?? { ...a.clear!, k: 0 };
     o.clear = { nx: lerp(u.nx, v.nx, k), ny: lerp(u.ny, v.ny, k), offset: lerp(u.offset, v.offset, k), room: lerp(u.room, v.room, k), k: lerp(u.k, v.k, k) };
   }
+  if (a.lands || b.lands) {
+    const u = a.lands ?? MID_PAW, v = b.lands ?? MID_PAW;
+    o.lands = { past: lerp(u.past, v.past, k), by: lerpP(u.by, v.by, k) };
+  }
   if (a.own || b.own) o.own = lerpArm(a.own ?? a, b.own ?? b, k);
   return o;
 };
@@ -928,6 +942,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       const e: Partial<Expr> = { ...(mixExprBy(a.expr, pi.expr, kG, kE, kM) ?? {}) };
       if (gX) e.lookX = lerp(a.expr?.lookX ?? 0, pi.expr?.lookX ?? 0, kG);
       if (gY) e.lookY = lerp(a.expr?.lookY ?? 0, pi.expr?.lookY ?? 0, kG);
+      if (gX || gY) e.wander = lerp(wanderOf(a.expr), 0, kG);
       if (Object.keys(e).length) m.expr = e; else delete m.expr;
       m.eye = lerp(a.eye, pi.eye, kE) * (1 - 0.15 * wide * bump(uH / 0.3));
       if (shut === shut) m.eye *= 1 - blinkDepth(m.expr) * lid((t - shut) / len + LID_SHUT);
@@ -1027,24 +1042,40 @@ function trailing(p: SqPose, past: (Load | undefined)[], k: number): SqPose {
   return loosen(own, -ACT.tail * k * tail, -ACT.tail * ACT.flex * k * bend, -ACT.tail * ACT.tip * k * tip, ACT.ears * k * ears);
 }
 
+/** A pose with one more blink of its own, shut in `d` seconds. It names the nearest two, as poseKeys() does. */
+function withBlink(p: SqPose, d: number): SqPose {
+  if (!(Math.abs(d) < 1)) return p;
+  const [blinkIn, blinkAlso] = [d, p.blinkIn, p.blinkAlso].filter((x) => x !== undefined).sort((a, b) => Math.abs(a) - Math.abs(b));
+  return { ...p, blinkIn, blinkAlso };
+}
+
 /** A turn on the spot, his whole body with his head: from the pose's own `turn` to `to`, from `t0` over `dur` seconds. In
  * the front view 0 faces us, 1 is three quarters and 2 is profile, drawn as the side view draws it, so a walk in
  * `view: 'side'` can follow. Turn him back to us with `to` 0. The eyes go first, then the head, with a blink on the way.
  * The body comes round after it over two short steps, and the tail swings in last (half of `dur` more). */
 export function turnTo(p: SqPose, t: number, t0: number, to = 2, dur = .8): SqPose {
   const by = to - p.turn, u = dur > 0 ? (t - t0) / dur : t < t0 ? -1 : 9, k = Math.min(1, Math.abs(by)), way = Math.sign(by);
-  if (!by || u <= -.15) return p;
+  if (!by) return p;
+  // (alive() leaves out a blink beside this one whole, so it has to know before that one could start)
+  const shut = t0 + .4 * dur - t, blinks = k >= .75 && dur > 0;
+  if (blinks) p = withBlink(p, shut);
+  if (u <= -.15) return p;
   const go = (a: number, b: number) => smootherstep(a, b, u), up = (a: number, b: number) => go(a, (a + b) / 2) * (1 - go((a + b) / 2, b));
   const turned: SqPose = { ...p, turn: lerp(p.turn, to, go(.06, 1)) };
   if (u >= 1.6) return turned;
   // He steps off with the foot on the side he turns to and brings the other round after it, up a little on his legs
-  // meanwhile, so that a foot in the air has none of the belly under it.
-  const off = 11 * k * up(.06, .42), round = 13 * k * up(.38, .87), shut = t0 + .4 * dur - t;
-  const lids = k < .75 ? 0 : lid(-shut / Math.min(BLINK, .4 * dur) + LID_SHUT);
+  // meanwhile, so that a foot in the air has none of the belly under it. (Walking he is up on them already.)
+  const off = 11 * k * up(.06, .42), round = 13 * k * up(.38, .87);
+  const lids = blinks ? lid(-shut / Math.min(BLINK, .4 * dur) + LID_SHUT) : 0;
+  // (one that a walk has in the air already needs no more)
+  const more = (up: number, step: number) => up * (1 - smootherstep(0, 14, step)), upN = more(way > 0 ? off : round, p.stepN), upF = more(way > 0 ? round : off, p.stepF);
+  const { plantN, plantF, frontSoles: soles } = p, raised = ([a, b]: Pt, by: number): Pt => [a, b - by];
   return {
     ...turned,
-    stepN: p.stepN + (way > 0 ? off : round), stepF: p.stepF + (way > 0 ? round : off),
-    lift: p.lift + (p.seat ? 0 : 8) * k * go(.04, .2) * (1 - go(.74, .98)),
+    // (a foot on a mark comes up off that mark)
+    stepN: p.stepN + upN, stepF: p.stepF + upF, ...(plantN && { plantN: raised(plantN, upN) }), ...(plantF && { plantF: raised(plantF, upF) }),
+    ...(soles && { frontSoles: [raised(soles[0], upN), raised(soles[1], upF)] }),
+    lift: p.lift + (p.seat ? 0 : 8 * (1 - clamp(p.gait ?? 0))) * k * go(.04, .2) * (1 - go(.74, .98)),
     sy: p.sy * (1 - .034 * k * up(.08, .86) + .012 * k * up(.8, 1.4)),
     head: p.head + .06 * k * up(.05, .8), yaw: (p.yaw ?? 0) + .22 * way * k * up(0, .9),
     tilt: (p.tilt ?? 0) + .05 * way * k * (up(.36, .98) - .7 * up(.02, .5)),
@@ -1052,8 +1083,8 @@ export function turnTo(p: SqPose, t: number, t0: number, to = 2, dur = .8): SqPo
     tailBend: (p.tailBend ?? 0) - way * k * (.15 * up(.14, 1) - .08 * up(.92, 1.58)),
     tailTip: (p.tailTip ?? 0) - way * k * (.12 * up(.2, 1.1) - .07 * up(1, 1.6)),
     ears: p.ears - .3 * k * up(.06, .7),
-    eye: p.eye * (1 - blinkDepth(p.expr) * lids), ...(lids || Math.abs(shut) < 1 ? { blinkIn: shut } : {}),
-    expr: { ...p.expr, lookX: (p.expr?.lookX ?? 0) + .75 * way * k * (go(-.15, .1) - go(.3, .8)) },
+    eye: p.eye * (1 - blinkDepth(p.expr) * lids),
+    expr: { ...p.expr, lookX: (p.expr?.lookX ?? 0) + .75 * way * k * (go(-.15, .1) - go(.3, .8)), wander: wanderOf(p.expr) * (1 - go(-.15, .3) * (1 - go(.8, 1.6))) },
   };
 }
 
@@ -1145,7 +1176,8 @@ function blinkDepth(e: Partial<Expr> | undefined) {
 export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly number[]): SqPose {
   if (!(k > 0)) return p;
   const b = breathe(t, seed, k), bA = breathe(t - 0.22, seed, k), bH = breathe(t - 0.38, seed, k), bT = breathe(t - 0.6, seed, k);
-  const free = p.expr?.lookX === undefined && p.expr?.lookY === undefined && !p.expr?.converge, G = free ? glanceAt(t, seed) : null, g = G ? G.g : [0, 0];
+  // (a look that comes lets go of a glance in its first quarter)
+  const free = smootherstep(.75, 1, wanderOf(p.expr)), G = free ? glanceAt(t, seed) : null, g = G ? G.g : [0, 0];
   // (the lids: the schedule's blinks and the one that hides a glance's way back. `k` leaves them alone: a blink is
   // whole at any k, since half a blink is a squint)
   // (a blink of the pose's own, poseKeys' on a turn or a far look, stands alone: the schedule's beside it is left out)
@@ -1155,7 +1187,7 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly n
     for (const at of blinks) shut = Math.max(shut, closure(t, at, BLINK, own, also));
   } else {
     shut = blinkLids(t, seed, BLINK, own, also);
-    if (G?.hid) shut = Math.max(shut, closure(t, G.back, BLINK, own, also));
+    if (G?.hid) shut = Math.max(shut, free * closure(t, G.back, BLINK, own, also));
   }
   const shift = (at: number) => 0.007 * k * drift1(at * 0.13, seed + 29);
   // (`free`: how much of the arm its angles still hold, 1 less its reach's weight: the drift fades as a reach takes the
@@ -1166,7 +1198,7 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly n
     sy: p.sy * (1 + 0.02 * b),
     lean: p.lean + shift(t),
     tilt: (p.tilt ?? 0) + 2.1 * shift(t),
-    head: p.head + 0.016 * bH + k * 0.02 * drift1(t * 0.35, seed + 5) - 0.6 * shift(t - 0.15) + (free ? 0.02 * k * glanceAt(t - 0.2, seed).g[1] : 0),
+    head: p.head + 0.016 * bH + k * 0.02 * drift1(t * 0.35, seed + 5) - 0.6 * shift(t - 0.15) + (free ? 0.02 * k * free * glanceAt(t - 0.2, seed).g[1] : 0),
     armN: arm(p.armN, p.reachN ? 1 - clamp(p.reachNw ?? 1) : 1, 13), armF: arm(p.armF, p.reachF ? 1 - clamp(p.reachFw ?? 1) : 1, 15),
     eye: p.eye * (1 - blinkDepth(p.expr) * shut),
     ears: p.ears + 0.03 * k * drift1(t * 0.23, seed + 31),
@@ -1181,7 +1213,7 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly n
     // (a foot the pose lifts with a step is in the air: it is left to its thigh, as the pose draws it)
     plantN: p.plantN ?? (p.stepN ? null : heelOff(p, true)), plantF: p.plantF ?? (p.stepF ? null : heelOff(p, false)),
   };
-  if (g[0] !== 0 || g[1] !== 0) out.expr = { ...(p.expr ?? {}), lookX: k * g[0]!, lookY: k * g[1]! };
+  if (g[0] !== 0 || g[1] !== 0) out.expr = { ...p.expr, lookX: (p.expr?.lookX ?? 0) + k * free * g[0]!, lookY: (p.expr?.lookY ?? 0) + k * free * g[1]! };
   return out;
 }
 /** Wave one free paw and settle back into the pose underneath. The body greets first: it rises, leans off the arm and
@@ -1685,6 +1717,12 @@ const SKF = {
 };
 /** between two angles the short way round */
 const lerpAng = (a: number, b: number, k: number) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return a + d * k; };
+/** The same between two that both change on the way. Where they come to point opposite ways, either way round is as
+ * short: it keeps to the nearer end and goes over in the middle, so passing that point turns nothing round at once. */
+const passAng = (a: number, b: number, k: number) => {
+  const d = lerpAng(0, b - a, 1), far = smootherstep(2.6, 3.1, Math.abs(d));
+  return a + lerp(d * k, far && Math.atan2(k * Math.sin(d), 1 - k + k * Math.cos(d)), far);
+};
 /** From the front, how much a paw can hang from a forearm at angle a2: none with the forearm straight up, all of it
  * from about 34° off the vertical. (Up is where hanging toward the ground switches sides, so a paw fading into the
  * forearm's line there never flips from one side to the other as the forearm passes it.) */
@@ -1841,6 +1879,8 @@ function foldArms(
 type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: number; hang: number; short: number; arrival?: number; swing?: number };
 /** The palm sits along the forearm unless a contact has turned the wrist. */
 const GRIP = SK.paw * 0.6;
+/** What of a hand a reach brings to its mark unless its arm says (ArmAngles.lands). */
+const MID_PAW: NonNullable<ArmAngles['lands']> = { past: SK.paw, by: [0, 0] };
 
 // The mark stays in the palm when the wrist starts (or stops)
 // turning towards a target. The forearm can point elsewhere.
@@ -3583,6 +3623,11 @@ function armRadii(k: number, hang: number, front: boolean): [number, number, num
 /** How far a pose has its paw on something, through a change from one hold to the next. */
 const holds = ({ arm: { over }, reach, weight }: Held): number =>
   over ? lerp(holds(over.was), holds(over.now), clamp(over.k)) : reach ? clamp(weight ?? 1) : 0;
+/** How far past the wrist what a hand has on its mark is, the middle of the paw while it is free. */
+const pastWrist = (h: Held): number => {
+  const { over, lands = MID_PAW } = h.arm;
+  return over ? lerp(pastWrist(over.was), pastWrist(over.now), clamp(over.k)) : lerp(SK.paw, lands.past, holds(h));
+};
 /** An outline's edge on the side he turns to, at a height. Asked for a point at a time all along a part, so which
  * stretches of the outline lie in each band of heights is listed once. */
 function edgeAt(line: Pt[], y: number) {
@@ -5698,6 +5743,8 @@ export interface Reach {
   upper?: number;
   /** Wrist direction in rig radians when the grip needed to turn. */
   angle?: number;
+  /** From the front, for pin: the arm's own `lands`. */
+  lands?: ArmAngles['lands'];
 }
 /** The baked parts. A scene's second pass over a prop can keep just
  * upper, fore and pawPoint for an arm. The arm itself is drawn in motion. */
@@ -6074,11 +6121,23 @@ export class Squirrel {
   }
   /** Between three quarters and profile. Both rigs answer the same pose, each joint on its way from one to the other. A
    * body turning on the spot carries its joints straight across the picture, so an arm toward us shortens on the way
-   * instead of swinging down. What both have a paw on stays under it. */
+   * instead of swinging down. What both have a paw on stays under it. Where an arm from one of the two shoulders would be
+   * too short for the mark, the paw still gets as near to it as one from the shoulder between them. */
   private turning(p: SqPose, v: number): Rig {
     const F = this.rigOf({ ...p, turn: 1 }, 'front'), S = this.rigOf(this.profileOf(p), 'side');
     const at = (a: Pt, b: Pt) => lerpP(a, b, v), mix = (a: number, b: number) => lerp(a, b, v), aim = (a: number, b: number) => lerpAng(a, b, v);
-    const arm = (a: ArmSolved, b: ArmSolved, held: number): ArmSolved => {
+    const arm = (a: ArmSolved, b: ArmSolved, near: boolean): ArmSolved => {
+      const hand = heldBy(p, near), held = holds(hand), past = pastWrist(hand), sh = at(a.sh, b.sh);
+      // What the two leave of the way to a mark, less what an arm from the shoulder between them would.
+      const lacks = ({ arm: q, reach, weight }: Held): Pt => {
+        if (q.over) return lerpP(lacks(q.over.was), lacks(q.over.now), clamp(q.over.k));
+        if (!reach) return [0, 0];
+        const { past, by } = q.lands ?? MID_PAW, most = (upperOf(q) + SK.fore) * armK(p, near ? 'N' : 'F') + past - .5;
+        const from = ([x, y]: Pt): Pt => { const u = reach[0] + by[0] - x, w = reach[1] + by[1] - y, k = Math.max(0, 1 - most / Math.hypot(u, w)); return [k * u, k * w]; };
+        const [x, y] = at(from(a.sh), from(b.sh)), [u, w] = from(sh), k = clamp(weight ?? 1);
+        return [k * (x - u), k * (y - w)];
+      };
+      const add = lacks(hand);
       // (an arm held out swings over at its own length. A forearm across the chest points the other way in profile)
       const apart = (x: number, y: number) => Math.abs(lerpAng(0, y - x, 1)), open = Math.max(apart(a.a1, b.a1), apart(a.a2, b.a2));
       const swing = (1 - held) * (1 - smootherstep(1.75, 2.6, open));
@@ -6087,13 +6146,14 @@ export class Squirrel {
         const r = mix(Math.hypot(...s), Math.hypot(...t)), w = aim(Math.atan2(s[1], s[0]), Math.atan2(t[1], t[0]));
         return lerpP(at(s, t), [r * Math.cos(w), r * Math.sin(w)], swing);
       };
-      const sh = at(a.sh, b.sh), elbow = addP(sh, bone(a.sh, a.elbow, b.sh, b.elbow)), wrist = addP(elbow, bone(a.elbow, a.wrist, b.elbow, b.wrist));
-      const a2 = Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]), aPaw = lerpAng(aim(a.aPaw, b.aPaw), a2 + aim(a.aPaw - a.a2, b.aPaw - b.a2), swing);
-      const to = at(fromWrist(a, SK.paw), fromWrist(b, SK.paw)), is = [wrist[0] + SK.paw * Math.cos(aPaw), wrist[1] + SK.paw * Math.sin(aPaw)];
-      wrist[0] += (1 - swing) * (to[0] - is[0]!); wrist[1] += (1 - swing) * (to[1] - is[1]!);
+      const elbow = addP(addP(sh, bone(a.sh, a.elbow, b.sh, b.elbow)), [.5 * add[0], .5 * add[1]]), wrist = addP(elbow, bone(a.elbow, a.wrist, b.elbow, b.wrist));
+      const a2 = Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]), bent = (q: ArmSolved) => lerpAng(0, q.aPaw - q.a2, 1);
+      const aPaw = passAng(passAng(a.aPaw, b.aPaw, v), a2 + mix(bent(a), bent(b)), swing);
+      const to = addP(at(fromWrist(a, past), fromWrist(b, past)), add), is: Pt = [wrist[0] + past * Math.cos(aPaw), wrist[1] + past * Math.sin(aPaw)];
+      wrist[0] += (1 - swing) * (to[0] - is[0]); wrist[1] += (1 - swing) * (to[1] - is[1]);
       return {
         sh, elbow, wrist, a1: Math.atan2(elbow[1] - sh[1], elbow[0] - sh[0]), a2: Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]),
-        aPaw, hang: mix(a.hang, b.hang), short: mix(a.short, b.short), swing,
+        aPaw, hang: mix(a.hang, b.hang), short: Math.max(0, mix(a.short, b.short) - Math.hypot(...add)), swing,
       };
     };
     const leg = (a: Rig['legN'], b: Rig['legN']) => ({
@@ -6109,7 +6169,7 @@ export class Squirrel {
         bend: F.chest.bend || S.chest.bend ? (q: Pt) => at(F.chest.bend?.(q) ?? q, S.chest.bend?.(q) ?? q) : undefined,
       },
       onHead: (q: Pt): Pt => addP(neck, rotP([q[0] * hk, q[1] * hk], headA)),
-      armN: arm(F.armN, S.armF, holds(heldBy(p, true))), armF: arm(F.armF, S.armN, holds(heldBy(p, false))), legN: leg(F.legN, S.legF), legF: leg(F.legF, S.legN),
+      armN: arm(F.armN, S.armF, true), armF: arm(F.armF, S.armN, false), legN: leg(F.legN, S.legF), legF: leg(F.legF, S.legN),
       tailBase: at(F.tailBase, S.tailBase), tailAngle: mix(F.tailAngle, S.tailAngle), past: { v, F, S },
     };
   }
@@ -6210,7 +6270,8 @@ export class Squirrel {
       // the reach: the paw (not the wrist) lands on the target and continues the forearm, so the forearm and the paw
       // are one bone from the elbow to the target; the wrist sits a forearm's length along it
       const reached = (to: Pt) => {
-        const dx = to[0] - sh[0], dy = to[1] - sh[1], dd = Math.hypot(dx, dy), L2p = L2 + SK.paw;
+        const { past, by } = a.lands ?? MID_PAW;
+        const dx = to[0] + by[0] - sh[0], dy = to[1] + by[1] - sh[1], dd = Math.hypot(dx, dy), L2p = L2 + past;
         // (from the front the elbow bends out to its own side: solve the arm on the −x side mirrored)
         const r = reach2([m * dx, dy], L1, L2p);
         const d1 = dirA(r.sh), d2 = dirA(r.sh + r.el), e = addP(sh, [m * d1[0] * L1, d1[1] * L1]);
@@ -6229,14 +6290,13 @@ export class Squirrel {
         // as a pose change leans), over the head to the other side from the front (−2.36). In profile and
         // from behind the pose's own joints blend with the reach's (they need no cut); from the front, armBetween.
         const A = arm(sh, a, null, k, out, 1, pk), B = reached(reach!);
-        const from = (x: number, lo: number) => lo + ((((x - lo) % TAU) + TAU) % TAU);
-        const cut = front ? -2.36 : -0.65;
+        const cut = front ? -2.36 : -0.65, turnOf = (x: number) => cut + ((((x - cut) % TAU) + TAU) % TAU);
         // Choose the route to the actual handle. The virtual wrist
         // can drift across the cut as the fingers turn inwards, and so
         // can the shoulder as the body leans over with the hand.
         const mark = front && (a.handle ?? (a.from && reach!)), root = a.from ?? sh;
         const base = mark ? Math.atan2(m * (mark[0] - root[0]), mark[1] - root[1]) : B.base;
-        const route = from(base, cut);
+        const route = turnOf(base);
         const uB = B.u + (mark ? lerpAng(route, B.base, 1) : route) - B.base;
         let el: Pt, wr: Pt;
         if (front) [el, wr] = armBetween(sh, [A.elbow, A.wrist], [B.elbow, B.wrist], w, m, uB, B.bend);
@@ -6549,16 +6609,17 @@ export class Squirrel {
   }
   /** Put joints().tip (or tipF) on a world point with a pointing pose.
    * Solve to the tip, then return the middle of that paw for reachN or
-   * reachF. The forearm turns as the elbow bends, so a fixed offset misses. */
-  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N', wristLimit = Math.PI, weight = 1): Reach {
-    return this.reachAlong(x, y, wx, wy, o, p, arm, false, wristLimit, weight);
+   * reachF. The forearm turns as the elbow bends, so a fixed offset misses.
+   * `pinned` is for pin, which puts `lands` in the arm as well. */
+  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N', wristLimit = Math.PI, weight = 1, pinned = false): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, false, wristLimit, weight, pinned);
   }
   /** Land the same anchor that draw(..., { hold }) uses on a handle.
    * The second grip can hold the far edge of the same moving object. */
-  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, arm: 'N' | 'F' = 'N', wristLimit = Math.PI, weight = 1): Reach {
-    return this.reachAlong(x, y, wx, wy, o, p, arm, true, wristLimit, weight);
+  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, arm: 'N' | 'F' = 'N', wristLimit = Math.PI, weight = 1, pinned = false): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, true, wristLimit, weight, pinned);
   }
-  private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean, wristLimit: number, weight: number): Reach {
+  private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean, wristLimit: number, weight: number, pinned: boolean): Reach {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
     const near = arm === 'N', sh = near ? rig.armN.sh : rig.armF.sh;
     const k = armK(p, arm), angles = near ? p.armN : p.armF, fore = SK.fore * k;
@@ -6600,9 +6661,6 @@ export class Squirrel {
         angle = line + clamp(lerpAng(line, angle, 1) - line, -free, free);
       };
       within(...sh);
-      // (between three quarters and profile that goes for both the arms this one lies between, each from its own shoulder)
-      if (rig.past) for (const [R, v] of [[rig.past.F, 1 - rig.past.v], [rig.past.S, rig.past.v]] as const)
-        within(...lerpP(sh, (near === (R === rig.past.F) ? R.armN : R.armF).sh, smootherstep(0, .5, v)));
       touch = { ...touch, angle };
       p = near ? { ...p, touchN:touch } : { ...p, touchF:touch };
     }
@@ -6636,21 +6694,29 @@ export class Squirrel {
     const r = reach2([sign * (target[0] - sh[0]), target[1] - sh[1]], upper, fore + (touch ? 0 : len), band);
     const u = dirA(r.sh), v = dirA(r.sh + r.el);
     const pt: Pt = [sh[0] + sign * (upper * u[0] + (fore + SK.paw) * v[0]), sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
+    // A pin says what of the hand goes where, as far as an arm from this shoulder gets.
+    let lands: ArmAngles['lands'];
+    if (pinned && endOn(o.view)) {
+      const past = touch ? 0 : len, d = Math.hypot(target[0] - sh[0], target[1] - sh[1]);
+      const at = lerpP(sh, target, reachDistance(d, upper + fore + past - .5, band) / Math.max(1e-6, d));
+      lands = { past, by: [at[0] - pt[0], at[1] - pt[1]] };
+      p = near ? { ...p, armN: { ...p.armN, lands } } : { ...p, armF: { ...p.armF, lands } };
+    }
     // Measure the full reach as drawn, including the slight bend at full extension.
     const hand = () => {
       const j = this.joints(x, y, near ? { ...p, reachN: pt, reachNw: 1 } : { ...p, reachF: pt, reachFw: 1 }, o);
       return held ? (near ? j.grip : j.gripF) : near ? j.tip : j.tipF;
     };
     let tip = hand();
-    // On the way from three quarters to profile the arm lies between two others, and its fingers a little off where
-    // theirs are. Measure by how much and reach that much further.
-    if (rig.past) for (let i = 0; i < 8 && Math.hypot(tip[0] - wx, tip[1] - wy) > 1e-3; i++) {
+    // Past three quarters a point for reachN alone is for the middle of the paw of both the arms he is drawn between, and
+    // their fingers lie a little off where this one's do. Measure by how much and reach that much further.
+    if (rig.past && !pinned) for (let i = 0; i < 8 && Math.hypot(tip[0] - wx, tip[1] - wy) > 1e-3; i++) {
       const goal = this.local(x, y, wx, wy, o), is = this.local(x, y, tip[0], tip[1], o);
       pt[0] += goal[0] - is[0]; pt[1] += goal[1] - is[1];
       tip = hand();
     }
     const short = Math.hypot(tip[0] - wx, tip[1] - wy);
-    return { pt, short, ok: short <= 0.5, ...(projected ? { upper: projected } : {}), ...(touch && held && wristLimit < Math.PI ? { angle: touch.angle } : {}) };
+    return { pt, short, ok: short <= 0.5, ...(projected ? { upper: projected } : {}), ...(touch && held && wristLimit < Math.PI ? { angle: touch.angle } : {}), ...(lands && { lands }) };
   }
   /**
    * Point AT a world point from where the character stands (a gesture, not a touch): the point for reachN. The paw
@@ -6705,7 +6771,7 @@ export class Squirrel {
     const side = smootherstep(9, 44, G.yaw) * (1 - smootherstep(51, 83, G.yaw));
     const forward = .74 * G.ps + .42 * side * smoothstep(0, .86, a / d) * (1 - .534 * smoothstep(.22, .75, b / d));
     return express(pose, { ...p.expr, lookX: clamp(1.08 * a / d - forward, -1, 1),
-      lookY: clamp(1.08 * b / d, -1, 1), converge: .36 * smootherstep(345, 57, d / this.headK) }, slope(.03, .74, .03, w));
+      lookY: clamp(1.08 * b / d, -1, 1), converge: .36 * smootherstep(345, 57, d / this.headK), wander: 0 }, slope(.03, .74, .03, w));
   }
 
   /** Point with the whole body. Feed 0..1 out and back. The weight goes
@@ -6868,17 +6934,24 @@ export class Squirrel {
    * of the two legs. Allow one rig unit for easing near a limit.
    * This tests reach. Compare the ink with obstacles separately. */
   checkFeet(x: number, y: number, p: SqPose, o: SqDrawOpts = {}, j = this.joints(x, y, p, o), tolerance = 1) {
-    const issues: string[] = [];
-    const front = endOn(o.view), rest = this.stance(o.view);
-    for (const i of [0, 1] as const) {
-      const plant = front ? p.frontSoles?.[i] : i ? p.plantF : p.plantN;
-      if (!plant || (front && (p.frontSolesWeight ?? 1) < 1)) continue;
-      const sole = i ? j.soleF : j.soleN;
-      const dx = (sole[0] - x) * (o.face ?? 1) / j.s - (front ? 0 : rest[i]) - plant[0];
-      const dy = (sole[1] - y) / j.s - plant[1];
-      if (!(Math.hypot(dx, dy) <= tolerance)) issues.push(i ? 'soleF out of reach' : 'soleN out of reach');
+    const past = bodyPast(o.view ?? 'side', p.turn);
+    let [n, f] = past ? [0, 0] : this.missed(x, y, p, o, j);
+    if (past && (p.plantN || p.plantF)) {
+      // (past three quarters his feet are on the way to the profile's, whose misses show by as much as he is round)
+      const q = this.profileOf(p), side = { ...o, view: 'side' as const };
+      [f, n] = this.missed(x, y, q, side, this.joints(x, y, q, side)).map((miss) => past * miss) as Pt;
     }
+    const issues: string[] = [];
+    if (!(n <= tolerance)) issues.push('soleN out of reach');
+    if (!(f <= tolerance)) issues.push('soleF out of reach');
     return issues;
+  }
+  /** How far each foot (N, F) is drawn from its foothold, in rig units. 0 without one. */
+  private missed(x: number, y: number, p: SqPose, o: SqDrawOpts, j: Joints): Pt {
+    const front = endOn(o.view), rest = this.stance(o.view);
+    const miss = (sole: Pt, plant: Pt | null | undefined, home: number) => !plant || (front && (p.frontSolesWeight ?? 1) < 1) ? 0
+      : Math.hypot((sole[0] - x) * (o.face ?? 1) / j.s - (front ? 0 : home) - plant[0], (sole[1] - y) / j.s - plant[1]);
+    return [miss(j.soleN, front ? p.frontSoles?.[0] : p.plantN, rest[0]), miss(j.soleF, front ? p.frontSoles?.[1] : p.plantF, rest[1])];
   }
   /** Anchor the seated drawing on a level cushion. Apply after
    * posing and breathing, before aiming a paw at the desk. */

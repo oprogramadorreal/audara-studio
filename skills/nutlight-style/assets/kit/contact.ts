@@ -689,8 +689,8 @@ function land(
   // An explicit upper length or an unrestricted wrist retains it.
   const project = side >= 0 && wristLimit !== Math.PI && (far ? p.armF : p.armN).upper === undefined;
   const h = handle
-    ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight)
-    : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight);
+    ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight, true)
+    : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight, true);
   const key = far ? 'armF' : 'armN';
   const turn = hold && endOn(o.view) ? Math.max(0, Math.min(1, swivel)) : 0;
   const route = handle && endOn(o.view) && (hold < 1 || turn > 0);
@@ -701,8 +701,8 @@ function land(
     offset: ((at[0] - origin[0]) * normal[0] + (at[1] - origin[1]) * normal[1]) / (len * size),
     room: (1 - weight) * (clearance === undefined ? 35 : clearance / size), k: 1,
   } : undefined;
-  if (h.upper !== undefined || turn || route || clear || p[key].swivel || p[key].handle) {
-    const a = { ...p[key], clear };
+  if (h.upper !== undefined || h.lands || turn || route || clear || p[key].swivel || p[key].handle || p[key].lands) {
+    const a = { ...p[key], clear, lands: h.lands };
     if (h.upper !== undefined) a.upper = h.upper;
     a.swivel = turn || undefined;
     a.handle = route ? actor.local(...origin, ...at, o) : undefined;
@@ -975,7 +975,7 @@ function seat(
     const free = { ...bare, touchN: aimed(toward), touchF: aimed(span && [-span[0], -span[1]]) };
     settle(prop, bare, (arm, at) => {
       const led = endOn(o.view) ? actor.brace(...origin, ...at, o, free, arm, 1, true) : free;
-      return actor.reachGrip(...origin, ...at, o, led, arm, wristLimit).short;
+      return actor.reachGrip(...origin, ...at, o, led, arm, wristLimit, 1, true).short;
     });
   }
   const opts: SqDrawOpts = {
@@ -1232,9 +1232,10 @@ type Tracks = Map<Squirrel | Cutout | string, {
   walls: Map<string, ReturnType<typeof Solid.trace>>;
 }>;
 
-function checkSample(before: Tracks, now: Tracks, staged: boolean): CheckActor {
+function checkSample(before: Tracks, now: Tracks, staged: boolean, cards: Set<Cutout>): CheckActor {
   return (actor, pose, o = {}) => {
     const { at = [0,0], draw = {}, card, key = card ?? actor } = o;
+    if (card) cards.add(card);
     if (now.has(key)) throw Error('Give each actor its own key in this sample');
     const last = before.get(key);
     const label = o.key ?? actor.spec.name;
@@ -1253,6 +1254,8 @@ function checkSample(before: Tracks, now: Tracks, staged: boolean): CheckActor {
       ...checkHands(guides.reach, o.layeredHands ?? (!endOn(draw.view) || pose.turn > 1), o.clearForearms),
       ...actor.checkFeet(...at, pose, draw, joints),
     ];
+    // (his marks belong to the pose he is drawn in, which can have turned since the walk)
+    card?.follow(actor, pose, draw);
     if (o.floor) {
       if (!card || card.soles.some(s => !Number.isFinite(s.lift)))
         throw Error('Check the floor after card.walk');
@@ -1336,29 +1339,37 @@ export function rehearse(
   while (!run.next().done);
   return count + 1;
 }
+const NUMBER = /(\[[-\d., ]+\]|(?:\bby )?(?<![\w.])-?\d+(?:\.\d+)?(?:e[-+]\d+)?(?: ?(?:px|ms|s|units?|degrees)\b| ?[%°])?)/;
+/** The same fault at another place or by another amount is one kind. A whole number alone can be a name, like courier 2. */
+const sameFault = (a: string, b: string) => {
+  const p = a.split(NUMBER), q = b.split(NUMBER), whole = /^-?\d+$/;
+  return p.length === q.length && p.every((x, i) => x === q[i] || (i % 2 === 1 && !(whole.test(x) && whole.test(q[i]!))));
+};
 /** One sample a step. What a sample needs of the one before it stays in here, so a run can stop between any two. */
 function* samples(start: number, end: number, count: number, hz: number, check: Parameters<typeof rehearse>[2], how: { staged: boolean; all: boolean }) {
   // Both maps belong to this run. Seeking in the player never writes them.
   const a: Tracks = new Map(), b: Tracks = new Map();
-  const even = checkSample(b, a, how.staged), odd = checkSample(a, b, how.staged);
-  // (the same fault at another place or by another amount is one kind)
-  const faults = new Map<string, { from: number; to: number; text: string; e: unknown }>();
+  // (a sample starts as a frame does, with no walk left on a card)
+  const cards = new Set<Cutout>();
+  const even = checkSample(b, a, how.staged, cards), odd = checkSample(a, b, how.staged, cards);
+  const faults: { from: number; to: number; text: string; e: unknown }[] = [];
   for (let i = 0; i <= count; i++) {
     if (i) yield;
     const t = i === count ? end : start + i / hz;
+    for (const card of cards) card.rest();
     try {
       (i % 2 ? b : a).clear();
       const result = check(t, i % 2 ? odd : even);
       if (result && (typeof result === 'string' || Array.isArray(result)) && result.length)
         throw Error(typeof result === 'string' ? result : result.join(', '));
     } catch (e) {
-      const text = e instanceof Error ? e.message : String(e), kind = text.replace(/-?\d+(\.\d+)?/g, '#'), seen = faults.get(kind);
+      const text = e instanceof Error ? e.message : String(e), seen = faults.find((f) => sameFault(f.text, text));
       if (seen) seen.to = t;
-      else faults.set(kind, { from: t, to: t, text, e });
-      if (!how.all || faults.size > 7) break;
+      else faults.push({ from: t, to: t, text, e });
+      if (!how.all || faults.length > 7) break;
     }
   }
-  if (!faults.size) return;
-  const found = [...faults.values()].map(({ from, to, text }) => `${from.toFixed(5)} s: ${text}${to > from ? ` (until ${to.toFixed(5)} s)` : ''}`);
-  throw Error('Rehearsal at ' + found.join('\n  and at ') + (faults.size > 7 ? '\n  (it stopped there)' : ''), { cause: [...faults.values()][0]!.e });
+  if (!faults.length) return;
+  const found = faults.map(({ from, to, text }) => `${from.toFixed(5)} s: ${text}${to > from ? ` (until ${to.toFixed(5)} s)` : ''}`);
+  throw Error('Rehearsal at ' + found.join('\n  and at ') + (faults.length > 7 ? '\n  (it stopped there)' : ''), { cause: faults[0]!.e });
 }

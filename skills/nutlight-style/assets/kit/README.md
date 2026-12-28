@@ -318,7 +318,8 @@ c.restore()
 - `alive(p, t, seed)`: a breath that starts in the chest, a slow shift of the weight, blinks (about 0.28 s, lids that
   close and open), the tail's sway with its plume a beat behind its root and the curl after that, ear twitches
   and, where the pose doesn't direct the eyes (no `lookX` or `lookY` in its expression), a glance now and then
-  (`glance(t, seed)`). To keep a blink clear of a cut, give the times the eyes should be shut, in the same
+  (`glance(t, seed)`). A look that comes in fades it out. `expr: { wander: 0 }` keeps the eyes from straying without
+  giving them a direction. To keep a blink clear of a cut, give the times the eyes should be shut, in the same
   seconds as `t`. `alive(p, t, seed, 1, [.7, 4.1])` replaces the automatic blinks. `[]` leaves only the pose's
   own. A nearby blink on a turn still takes precedence. The fourth argument scales idle motion (0 leaves the
   whole pose alone). `aimed`, then `hop`, then `alive` give the body its movement over planted feet. Solve
@@ -1058,16 +1059,16 @@ warm while the rest goes to the shade's violet.
 - Bake a band of mist or suspended flecks along any path with
   `paintMist(c, R, path, width, {base, lit, accent, dust:970, seed:4})`.
   Width is a radius. Leave space on either side for the fading edges.
-- For a sky in space, `st.nebula(w, h, [{path, width, base, lit, accent, seed}], {light})` paints banks of glowing gas in
-  folds, cut out clean where they face the light and dissolving on the other side. It returns an Art for `st.sprite`
+- For a sky in space, `st.nebula(w, h, [{path, width, base, lit, accent, seed}], {light})` paints banks of glowing gas
+  in folds, cut out clean where they face the light and dissolving on the other side. It returns an Art for `st.sprite`
   with the paths and the anchor from its middle. The GPU paints it in the time of a frame, so make it as large as the
   camera travels, and give each bank a sheet and a `depth` of its own: they slide past each other. Vivid colours hold
   up there: a deep `base`, a strong `lit`, and a pale `accent` for the hottest edges.
-- `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands.
-  Craters face the light, thin out at a distance and give way to `surface`
-  when drawing a map. `surface: {clouds:.8, cities:1, drift:.02*t}` is a living world, whose storms turn as `drift`
-  grows. `surface: {map:'earth', spin:-.35, tilt:.7}` draws the real continents, here with the North
-  Atlantic in the middle. A world with a surface has blue air in every setting. `atmosphere` changes it.
+- `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands. Craters face the light, thin out at a
+  distance and give way to `surface` when drawing a map. `bands` from .5 up makes a gas giant, with belts and a storm.
+  `surface: {clouds:.8, cities:1, drift:.02*t}` is a living world, whose storms turn as `drift` grows.
+  `surface: {map:'earth', spin:-.35, tilt:.7}` draws the real continents, here with the North Atlantic in the middle.
+  A world with a surface has blue air in every setting. `atmosphere` changes it.
 - `path.roll(distance, radius)` rolls a wheel or a ball on a smooth track
   from left to right. Use the returned `x,y` for the axle, `rot` for the
   spin and `contact.x,contact.y` for its shadow. The distance is measured

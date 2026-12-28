@@ -1830,6 +1830,11 @@ if (project) {
   // Both neighbouring 60 Hz frames are clear. Test the crossing, too.
   assert.throws(()=>rehearse(0,.25,t=>Math.abs(t-1/120)<.001?['paw','door']:[]),/0.00833 s: paw, door/);
   assert.throws(()=>rehearse(.72,.73,t=>{if(t===.73)throw Error('end');}),/0.73000 s: end/);
+  // The same fault by another amount is one. Two couriers have one each, whatever they are called.
+  const faults = (say) => { try { rehearse(0, .1, say); return 0; } catch (e) { return e.message.split('\n').length; } };
+  for (const name of ['courier1', 'courier 1', 'Courier 1 (blue)', 'step-1', 'v1.5 bot', '1st crate']) assert.equal(faults((t) => name.replace('1', t < .05 ? '1' : '2') + ' off mark'), 2, name);
+  for (const amount of [(t) => t * 90 + .5, (t) => Math.round(t * 90) + ' px', (t) => '[' + [900 + Math.round(90 * t), 40] + ']', (t) => Math.round(400 * t) + '%', (t) => 1e-9 * (t + .1), (t) => Math.round(90 * t)])
+    assert.equal(faults((t) => 'grip missed by ' + amount(t)), 1, 'grip missed by ' + amount(.05));
   // A hand can cross a thin moving obstacle in less than 1/240 s.
   // The guide for a finger on the edge stays tangent the whole way.
   const trace = Solid.trace();
@@ -2290,7 +2295,8 @@ if (project) {
       for (let i = 0; i <= 900; i++) {
         const turn = i / 450, [pose, q, joint, mark] = act({ ...POSE.stand, turn }, { ...o, face }, (x, y) => [at[0] + face * (x - at[0]), y]), j = who.joints(...at, pose, q);
         if (mark) assert.ok(dist(j[joint], mark) < .5, name + ' left its mark at ' + turn);
-        if (last) for (const k of names) assert.ok(dist(j[k], last[k]) < .5, name + ': ' + k + ' jumped ' + dist(j[k], last[k]).toFixed(2) + ' at ' + turn);
+        // (the elbow under a load is the quickest, swinging across with it)
+        if (last) for (const k of names) assert.ok(dist(j[k], last[k]) < .7, name + ': ' + k + ' jumped ' + dist(j[k], last[k]).toFixed(2) + ' at ' + turn);
         last = j;
       }
     }
@@ -2313,10 +2319,14 @@ if (project) {
         close(dist(a.tip, b.tipF), 0, 1e-6); close(dist(a.tipF, b.tip), 0, 1e-6);
       }
     }
-    // He steps round, one foot after the other. Before and after there is nothing left of it in the pose.
-    for (const [from, to] of [[0, 2], [2, 0], [0, 1], [1, 2]]) {
-      const p = { ...POSE.stand, turn: from }, rest = [p, { ...p, turn: to }].map((v) => who.joints(...at, v, o)), up = [0, 0];
-      assert.equal(turnTo(p, .8, 1, to), p);
+    // He steps round, one foot after the other, off the marks a walk has left him on too. Before and after there is nothing
+    // left of it in the pose. Just before, it says when he will blink, so that alive() leaves out a blink of its own there.
+    const planted = { plantN: [0, 0], plantF: [0, 0] };
+    for (const [from, to] of [[0, 2], [2, 0], [0, 1], [1, 2]]) for (const marks of [{}, planted, { ...planted, frontSoles: who.stance('front').map((x) => [x, 0]) }]) {
+      const p = { ...POSE.stand, ...marks, turn: from }, rest = [p, { ...p, turn: to }].map((v) => who.joints(...at, v, o)), up = [0, 0];
+      assert.equal(turnTo(p, .3, 1, to), p);
+      const { blinkIn, blinkAlso, ...soon } = turnTo(p, .8, 1, to);
+      assert.deepEqual(soon, p); close(blinkIn, .52); assert.equal(blinkAlso, undefined);
       assert.deepEqual(turnTo(p, 2.5, 1, to), { ...p, turn: to });
       assert.deepEqual([turnTo(p, 1, 1, to, 0), turnTo(p, .999, 1, to, 0)], [{ ...p, turn: to }, p]);
       let last = rest[0], turned = from;
@@ -2332,6 +2342,49 @@ if (project) {
       }
       assert.ok(Math.min(...up) > 4, 'a foot never stepped: ' + up);
     }
+  }
+  // Whatever else is on its way while he turns or looks, none of it changes at once: a glance or a blink of alive()'s, one
+  // pose that gives way to another, a hand that starts for its mark. A long step is halved again and again: a fast move
+  // falls to nothing there, a jump stays as long as it was.
+  {
+    const { alive, express, exprKeys, hop } = await import(path.join(dir, 'kit/squirrel.ts')), { smootherstep } = await import(path.join(dir, 'engine/util.ts'));
+    const who = new Squirrel(CAST.amber), at = [0, 0], front = { view: 'front' }, keys = ['head', 'elbowN', 'elbowF', 'wristN', 'wristF', 'pawN', 'pawF', 'tip', 'tipF', 'soleN', 'soleF'];
+    const read = (p) => { const j = who.joints(...at, p, front), e = p.expr ?? {}; return [...keys.flatMap((k) => j[k]), 60 * p.eye, 60 * p.ears, 40 * (e.lookX ?? 0), 40 * (e.lookY ?? 0), 40 * (e.converge ?? 0)]; };
+    const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+    const smooth = (where, play, from = 0, to = 4) => {
+      for (let t = from, a = read(play(t)); t < to; t += 1 / 60) {
+        const b = read(play(t + 1 / 60));
+        if (far(a, b) > 2) {
+          let lo = t, hi = t + 1 / 60, u = a, v = b;
+          for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2, w = read(play(m)); if (far(u, w) > far(w, v)) { hi = m; v = w; } else { lo = m; u = w; } }
+          assert.ok(far(u, v) < 1, where + ' jumps by ' + far(u, v).toFixed(1) + ' at ' + hi.toFixed(4));
+        }
+        a = b;
+      }
+    };
+    const come = (t, a, b = a + .4) => smootherstep(a, b, t), hill = (t, a) => come(t, a) * (1 - come(t, a + 1.2));
+    for (let seed = 1; seed <= 16; seed++) {
+      const a = .7 + .13 * seed, acts = {
+        turnTo: (t) => turnTo(POSE.stand, t, a), 'turnTo and back': (t) => turnTo(turnTo(POSE.stand, t, a), t, a + .6, 0), express: (t) => express(POSE.stand, seed % 2 ? 'thinking' : 'worried', hill(t, a)),
+        exprKeys: (t) => ({ ...POSE.stand, expr: exprKeys(t, [[0, {}], [a, 'thinking'], [a + 1, 'smile'], [a + 1.7, {}]]) }), poseKeys: (t) => poseKeys(t, [[0, POSE.stand], [a, express(POSE.stand, 'thinking')], [a + 1.1, POSE.lookUp]]),
+        watch: (t) => who.watch(...at, 700, -400, front, POSE.stand, hill(t, a)), mixPose: (t) => mixPose(POSE.stand, express(POSE.shrug, 'worried'), hill(t, a)), hop: (t) => turnTo(hop(POSE.stand, t, a, 40), t, a + .3),
+      };
+      for (const [name, act] of Object.entries(acts)) smooth(name + ' ' + seed, (t) => alive(act(t), t, seed));
+    }
+    const poses = ['stand', 'point', 'hold', 'cheer', 'lookUp', 'shrug', 'startled'];
+    for (const a of poses) for (const b of poses) if (a !== b) for (const [from, to] of [[0, 2], [2, 0]])
+      smooth(a + ' becomes ' + b + ' on the way to ' + to, (t) => turnTo({ ...poseKeys(t, [[0, POSE[a]], [1.3, POSE[b]]]), turn: from }, t, .6, to), .5, 1.9);
+    // (free angles too, where a paw can come to point the other way on either side of three quarters)
+    const { mulberry32 } = await import(path.join(dir, 'engine/util.ts')), dice = mulberry32(11), any = (lo, hi) => lo + (hi - lo) * dice();
+    for (let i = 0; i < 60; i++) {
+      const [a, b] = [0, 1].map(() => ({ ...POSE.stand, armN: { sh: any(-.8, 2.2), el: any(.1, 2.3) }, armF: { sh: any(-.8, 2.2), el: any(.1, 2.3) } }));
+      smooth('free arms ' + i, (t) => turnTo(mixPose(a, b, come(t, .6, 1.5)), t, .6), .5, 1.6);
+    }
+    // (breathing after the pin moves the shoulder under it a little)
+    for (const base of ['stand', 'hold']) for (const [from, to] of [[0, 2], [2, 0]]) for (const [x, y] of [[150, -190], [175, -230], [130, -120], [110, -240]]) for (const start of [.62, .8, .95])
+      smooth(base + ', turned to ' + to + ': a hand that starts at ' + start + ' for ' + [x, y], (t) => alive(pin(who, at, turnTo({ ...POSE[base], turn: from }, t, .5, to), [x, y], front, { weight: .98 * come(t, start, start + .35) }), t, 3), .5, 1.6);
+    for (const joint of ['tip', 'tipF']) for (const start of [.62, .8, .95])
+      smooth(joint + ' goes at ' + start + ' from one mark to another', (t) => pin(who, at, pin(who, at, turnTo(POSE.stand, t, .5), [95, -190], front, { joint }), { point: [100, -140], normal: [-1, 0] }, front, { joint, weight: come(t, start, start + .35) }), .5, 1.6);
   }
   // The other hand's first move is a small one: the body, the pointing arm and the resting one all pass from one to the
   // other bit by bit, whichever hand comes first. The hand that has arrived stays on its mark.
@@ -2485,6 +2538,30 @@ if (project) {
           close(dist(down.prop.pivot, rest), 0);
         }
       }
+  // Level or tipped, big or small, it goes round into profile in both paws. One shoulder is nearly over it on the way.
+  for (const base of [POSE.stand, POSE.lookUp, POSE.sit]) for (const [w, h, angle] of [[170, 124, .15], [220, 124, .2], [220, 124, -.2], [260, 90, .3], [110, 70, 0], [60, 66, 0]])
+    for (const face of [1, -1]) for (let i = 0; i <= 80; i++) {
+      const o = { view: 'front', face, scale: 1.2 } as const, { pose, opts, grip, gripF } = carry(actor, [400, 800], { ...base, turn: 1 + i / 80 }, { ...actor.toolbox, w, h, ax: .5, ay: .5 }, o, { angle }), j = actor.joints(400, 800, pose, opts);
+      assert.ok(dist(j.grip, grip) + dist(j.gripF, gripF) < 1e-6, `a paw off a ${w}×${h} load tilted ${angle}, turned ${1 + i / 80}`);
+    }
+  // A finger or a grip on a mark he gets to at three quarters and in profile stays on it all the way between. For one he
+  // can't get to he has his arm out, no longer than it is.
+  {
+    const { mulberry32 } = await import(path.join(dir, 'engine/util.ts')), dice = mulberry32(5), any = (lo, hi) => lo + (hi - lo) * dice(), at = [900, 1000];
+    let kept = 0;
+    for (let i = 0; i < 480; i++) {
+      const joint = ['tip', 'tipF', 'grip', 'gripF'][i % 4], base = [POSE.stand, POSE.lookUp, POSE.hold, POSE.point, POSE.sit][i % 5], scale = any(1, 2), face = i % 3 ? 1 : -1, o = { view: 'front', face, scale };
+      const mark = [at[0] + face * scale * any(20, 190), at[1] - scale * any(90, 260)];
+      const off = (turn) => { try { return dist(actor.joints(...at, pin(actor, at, { ...base, turn }, mark, o, { joint }), o)[joint], mark); } catch { return 9; } };
+      if (off(1) + off(2) > 1e-6) continue;
+      kept++;
+      for (const turn of [1.1, 1.3, 1.5, 1.7, 1.9]) assert.ok(off(turn) < 1e-6, joint + ' off the mark ' + i + ', turned ' + turn);
+    }
+    assert.ok(kept > 200);
+    const out = (turn) => actor.joints(0, 0, { ...POSE.stand, turn, reachN: [420, -230] }, { view: 'front' });
+    for (let i = 0; i <= 40; i++) { const j = out(1 + i / 40); assert.ok(dist(j.shoulderN, j.wristN) < 122, 'an arm stretched ' + dist(j.shoulderN, j.wristN)); }
+    for (const [a, b] of [[1, 1 + 1e-6], [2 - 1e-6, 2]]) assert.ok(dist(out(a).pawN, out(b).pawN) < .01);
+  }
   {
     const said: string[] = [], warn = console.warn;
     console.warn = (...a) => said.push(a.join(' '));
@@ -3189,6 +3266,19 @@ if (project) {
     assert.throws(() => climb(.3, 0, 0, [[0,0],[5,4]]), /timed/);
     assert.throws(() => climb(.3, 0, 1, [[0,0],[-6,4]]), /ascending/);
     assert.deepEqual(actor.checkFeet(0, 0, {...POSE.stand, plantF:[220,0]}), ['soleF out of reach']);
+    // The front view turned into profile draws the same legs under the other names, so it finds the same faults. On the
+    // way there they count for as much as they show.
+    {
+      const steep = (view, turn = 2) => {
+        const { marks } = stairs([26, 26, 0, -26, -26], view === 'level' ? 112 : 160), o = { view: view === 'side' ? 'side' : 'front' };
+        try { rehearse(0, 3, (t, check) => { const { x, y, pose } = climb(t, 0, 3, marks); check(actor, view === 'side' ? pose : { ...fromSide(pose), turn }, { at: [x, y], draw: o }); }); return ''; } catch (e) { return e.message; }
+      };
+      const side = steep('side');
+      assert.match(side, /soleN out of reach[^]*soleF out of reach/);
+      assert.equal(steep('front').replace(/sole([NF])/g, (_, c) => 'sole' + (c === 'N' ? 'F' : 'N')), side);
+      assert.deepEqual([steep('level'), steep('front', 1)], ['', '']);
+      assert.match(steep('front', 1.8), /out of reach/);
+    }
     const rest = actor.stance();
     for (const face of [-1, 1]) for (const rises of [[30,22,0,24,26],[-26,-24,-30,0,-28],[0,26,-28,26,26,-26]]) {
       const { marks, tops, run } = stairs(rises, face > 0 ? 112 : 120);
@@ -3773,6 +3863,56 @@ if (project) {
     }
     assert.equal(POSE.stand.footN,0);
     assert.equal(POSE.stand.footF,0);
+  }
+  // He turns on the way, or once he is there. The mark of each foot stays on the floor right under the foot as he is
+  // drawn, and neither it nor its height, which fades the shadow, moves faster than a foot can.
+  {
+    const deck = new T.Group(), feet = new Cutout(1.8), lens = new T.PerspectiveCamera(30, 16 / 9, .1, 100), draw = (face) => ({ view: 'front', face });
+    deck.position.set(.1, -.05, .2); deck.rotation.y = .14; deck.scale.setScalar(1.05); deck.add(feet.mesh);
+    lens.position.set(1.1, 1.9, 7.5); lens.lookAt(.2, .8, 0); lens.updateMatrixWorld();
+    feet.upright(lens);
+    let turns = 0;
+    for (const view of ['side', 'front']) for (const face of [1, -1]) for (const tilt of [0, .12]) for (const from of [0, 2]) {
+      const who = new Squirrel({ ...CAST.amber, stanceTurn: tilt ? .86 : 0 }), at = [.9, 1.62, 3.3][turns++ % 3], what = `${view} walk, turn ${from} to ${2 - from} at ${at}: `;
+      const way = view === 'side' ? Path.line({ x: -1.4 * face, y: -.4 }, { x: 1.4 * face, y: .2 }) : Path.line({ x: .4, y: -2.2 }, { x: -.3, y: 1 });
+      let last;
+      for (let i = 0; i <= 960; i++) {
+        const t = i / 240, went = feet.walk(who, way, lens, t, .4, 3.4, { view, face, ground: (x, z) => tilt * (x - .5 * z) });
+        const p = alive(turnTo({ ...(view === 'side' ? fromSide(went) : went), turn: from }, t, at, 2 - from), t, 7);
+        feet.follow(who, p, draw(face));
+        assert.deepEqual(who.checkFeet(0, 0, p, draw(face)), [], what + t);
+        // (once he is in profile a side walk's marks go by the profile's names)
+        const j = who.joints(0, 0, p, draw(face)), swap = view === 'side' && p.turn >= 2;
+        const now = ['N', 'F'].map((id, k) => {
+          const mark = feet.soles[swap ? 1 - k : k], [x, y] = feet.project(lens, mark.at), local = deck.worldToLocal(mark.ground.clone());
+          const off = Math.min(...['heel', 'sole'].map((part) => Math.hypot(j[part + id][0] - x, j[part + id][1] - y)));
+          assert.ok(off < .05, what + id + ' is ' + off.toFixed(1) + ' off its mark at ' + t);
+          close(local.y, tilt * (local.x - .5 * local.z));
+          return [local.divideScalar(feet.mesh.scale.x), mark.lift] as const;
+        });
+        for (const k of last ? [0, 1] : []) assert.ok(now[k][0].distanceTo(last[k][0]) < 8 && Math.abs(now[k][1] - last[k][1]) < 8, what + 'a mark jumps at ' + t);
+        last = now;
+      }
+    }
+    // A rehearsal asks the floor under those marks. Turned to us before he sets off, he has a heel out past this edge.
+    feet.mesh.removeFromParent();
+    const seen = new T.PerspectiveCamera(45, 16 / 9, .1, 100), route = Path.line({ x: 0, y: 0 }, { x: 2, y: 0 });
+    seen.position.set(0, 2, 4); seen.lookAt(0, 0, 0); seen.updateMatrixWorld();
+    feet.upright(seen);
+    const stands = (edge, end = .9) => {
+      const floor = new Solid([edge, -.3, -1.5], [3.9, 0, 1.5]);
+      try { rehearse(0, end, (t, check) => check(actor, turnTo({ ...fromSide(feet.walk(actor, route, seen, t, 1.3, 3.1, { ground: floor })), turn: 0 }, t, .5), { floor, card: feet, draw: draw(1) })); return ''; } catch (e) { return e.message; }
+    };
+    assert.match(stands(-.1), /heelF off floor/);
+    assert.equal(stands(-.6), '');
+    // Somebody who never walked has no marks to bring round.
+    const still = new Cutout(1.8), plain = JSON.stringify(still.footUniforms());
+    still.follow(actor, POSE.stand, draw(1));
+    assert.equal(JSON.stringify(still.footUniforms()), plain);
+    still.dispose();
+    // A sample starts as a frame does. The marks of a walk before it say nothing about this one.
+    assert.throws(() => rehearse(0, .01, (t, check) => { if (!t) feet.walk(actor, route, seen, 0, 1, 2); check(actor, POSE.stand, { floor: new Solid([-9, -1, -9], [9, 0, 9]), card: feet }); }), /0.00417 s: .*Check the floor after card.walk/);
+    feet.dispose();
   }
   // A rider working a control on a moving bench. The seat and the
   // axle travel in the vehicle, the hand and soles in the drawing.

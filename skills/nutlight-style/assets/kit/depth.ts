@@ -180,9 +180,39 @@ function skin(arts: Art[]) {
 // its radius by the same amount. The mesh, sockets and depth stay put.
 type Ordered = Piece & { boundingSphere?: THREE.Sphere };
 /** A sheet in the picture: the depth it sorts by (`key`, more is nearer) and the one it ends up with (`z`), whether its
- * depth changes across it, and seen from the eye its plane (n·p = d) and the patch it covers. */
-type Sheet = { piece: Ordered; offset: number; key: number; z: number; slant: boolean; done: boolean; n: THREE.Vector3; d: number; patch: Patch };
+ * depth changes across it, and seen from the eye its plane (n·p = d), its outline and the box round that. */
+type Sheet = {
+  piece: Ordered; offset: number; key: number; z: number; slant: boolean; done: boolean; n: THREE.Vector3; d: number; outline: Outline; patch: Patch;
+};
 type Patch = [left: number, right: number, bottom: number, top: number];
+/** The corners of a convex shape, x and y by turns, counterclockwise. */
+type Outline = number[];
+/** The part of an outline on one side of a line, where a·x + b·y >= c. */
+function partOf(o: Outline, a: number, b: number, c: number) {
+  const part: Outline = [];
+  for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) {
+    const x = o[i]!, y = o[i + 1]!, u = o[j]!, v = o[j + 1]!, now = a * x + b * y - c, was = a * u + b * v - c;
+    if (now < 0 !== was < 0) part.push(u + ((x - u) * was) / (was - now), v + ((y - v) * was) / (was - now));
+    if (now >= 0) part.push(x, y);
+  }
+  return part;
+}
+/** A point inside what two outlines share, if they share anything. */
+function shared(o: Outline, q: Outline) {
+  for (let i = 0, j = q.length - 2; i < q.length && o.length; j = i, i += 2) {
+    const a = q[j + 1]! - q[i + 1]!, b = q[i]! - q[j]!;
+    o = partOf(o, a, b, a * q[j]! + b * q[j + 1]!);
+  }
+  if (o.length < 6) return;
+  let x = 0, y = 0;
+  for (let i = 0; i < o.length; i += 2) { x += o[i]!; y += o[i + 1]!; }
+  return [(2 * x) / o.length, (2 * y) / o.length] as const;
+}
+function holds(o: Outline, x: number, y: number) {
+  for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2)
+    if ((o[i]! - o[j]!) * (y - o[j + 1]!) < (o[i + 1]! - o[j + 1]!) * (x - o[j]!)) return false;
+  return true;
+}
 const STEP = 1e-7;
 class PaperOrder {
   // Sort keys for ink in the same plane should tie. A different
@@ -242,7 +272,7 @@ class PaperOrder {
       const offset = this.correction(piece, x, y, z), key = this.axis.dot(this.z) + offset;
       const w = piece.matrixWorld.elements, turn = Math.abs(w[0] * zx + w[2] * zz) + Math.abs(w[4] * zx + w[6] * zz);
       const slant = turn > 1e-6 * (Math.hypot(w[0], w[1], w[2]) + Math.hypot(w[4], w[5], w[6]));
-      sheets.push({ piece, offset, key, z: key, slant, done: false, n: new THREE.Vector3(), d: 0, patch: [0, 0, 0, 0] });
+      sheets.push({ piece, offset, key, z: key, slant, done: false, n: new THREE.Vector3(), d: 0, outline: [], patch: [0, 0, 0, 0] });
     }
     if (sheets.some((s) => s.slant)) this.settle(eye, sheets);
     for (const { piece, offset } of sheets) {
@@ -258,8 +288,8 @@ class PaperOrder {
   }
   // A sheet at an angle to the view has no one depth. By their middles a ladder can come out farther than the long shelf
   // it leans on, and then it is drawn first: its soft edges keep the colour of the wall behind both, and the shelf is
-  // missing there. So where two sheets share a patch of the picture, the ray through the middle of the patch tells which
-  // is in front. One that sorts out of turn moves: a sheet at an angle to just behind what stands in front of it, then
+  // missing there. So where two sheets share a patch of the picture, a ray through the inside of the patch tells which is
+  // in front. One that sorts out of turn moves: a sheet at an angle to just behind what stands in front of it, then
   // any other to just past what stands behind it.
   private settle(eye: THREE.PerspectiveCamera, sheets: Sheet[]) {
     const p = eye.projectionMatrix.elements, list: Sheet[] = [];
@@ -270,12 +300,25 @@ class PaperOrder {
       s.d = s.n.x * m[12] + s.n.y * m[13] + s.n.z * m[14];
       if (!geometry.boundingBox) geometry.computeBoundingBox();
       const { min, max } = geometry.boundingBox!;
-      let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
-      for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) {
-        const depth = -(m[2] * x + m[6] * y + m[14]), u = (m[0] * x + m[4] * y + m[12]) / depth, v = (m[1] * x + m[5] * y + m[13]) / depth;
-        if (depth < eye.near) { l = b = -Infinity; r = t = Infinity; } // one that reaches past the eye can cover anything
-        l = Math.min(l, u); r = Math.max(r, u); b = Math.min(b, v); t = Math.max(t, v);
+      // (what reaches past the eye is cut off just ahead of it)
+      let o: Outline = [min.x, min.y, max.x, min.y, max.x, max.y, min.x, max.y];
+      if (o.some((_, i) => !(i % 2) && -(m[2] * o[i]! + m[6] * o[i + 1]! + m[14]) < eye.near)) o = partOf(o, -m[2], -m[6], eye.near + m[14]);
+      for (let i = 0; i < o.length; i += 2) {
+        const x = o[i]!, y = o[i + 1]!, depth = -(m[2] * x + m[6] * y + m[14]);
+        o[i] = (m[0] * x + m[4] * y + m[12]) / depth; o[i + 1] = (m[1] * x + m[5] * y + m[13]) / depth;
       }
+      if (s.d > 0) for (let i = 0, j = o.length - 2; i < j; i += 2, j -= 2) [o[i], o[i + 1], o[j], o[j + 1]] = [o[j]!, o[j + 1]!, o[i]!, o[i + 1]!];
+      const box = (): Patch => {
+        let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
+        for (let i = 0; i < o.length; i += 2) { l = Math.min(l, o[i]!); r = Math.max(r, o[i]!); b = Math.min(b, o[i + 1]!); t = Math.max(t, o[i + 1]!); }
+        return [l, r, b, t];
+      };
+      let [l, r, b, t] = box();
+      if (l < left || r > right || b < bottom || t > top) {
+        o = partOf(partOf(partOf(partOf(o, 1, 0, left), -1, 0, -right), 0, 1, bottom), 0, -1, -top);
+        [l, r, b, t] = box();
+      }
+      s.outline = o;
       s.patch = [Math.max(l, left), Math.min(r, right), Math.max(b, bottom), Math.min(t, top)];
       if (s.patch[0] < s.patch[1] && s.patch[2] < s.patch[3]) list.push(s);
     }
@@ -290,7 +333,14 @@ class PaperOrder {
       const d = Math.max(a.patch[2], b.patch[2]), u = Math.min(a.patch[3], b.patch[3]);
       if (l >= r || d >= u) return false;
       if (a.slant || b.slant) {
-        const x = (l + r) / 2, y = (d + u) / 2, far = a.d / (a.n.x * x + a.n.y * y - a.n.z), near = b.d / (b.n.x * x + b.n.y * y - b.n.z);
+        // (the middle of what their boxes share is a point of both, mostly)
+        let x = (l + r) / 2, y = (d + u) / 2;
+        if (!holds(a.outline, x, y) || !holds(b.outline, x, y)) {
+          const at = shared(a.outline, b.outline);
+          if (!at) return false;
+          [x, y] = at;
+        }
+        const far = a.d / (a.n.x * x + a.n.y * y - a.n.z), near = b.d / (b.n.x * x + b.n.y * y - b.n.z);
         // In one plane the later drawing lies on top.
         if (far > 0 && near > 0) return Math.abs(far - near) > 1e-9 * far ? far > near : a.piece.id < b.piece.id;
       }

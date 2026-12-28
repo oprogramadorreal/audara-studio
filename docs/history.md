@@ -3162,6 +3162,11 @@ one page keeps its first answer, so the console says when an act reads what anot
 with the cut sides of its paintings marked in magenta found two laptops without the top of their lids, both from before
 this change.
 
+`alive` gives a squirrel glances and blinks of his own. In 0.30.0 a look that the scene directed stopped one from a frame
+to the next in 139 of 400 tries. They fade now, and a turn says beforehand when it will blink. Of 1,530 turns with a
+change of pose or a hand setting off in the middle of them, one still has a jump: the mark is up behind the shoulder,
+where the arm can go either way round. None of 1,344 turns with a load loses it.
+
 On an RTX 5070 Laptop, nine scenes took 1.5 to 3.4 seconds to open in a new browser with 0.30.0 and take 1.2 to 1.9. A
 reload took 0.4 to 2.1 seconds and takes 0.4 to 1.2, the same for the starter and the library and shorter for the
 other seven. Playback keeps up with the display in both, at about 170 frames a second.

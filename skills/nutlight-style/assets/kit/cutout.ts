@@ -2,6 +2,7 @@
 // The set, lens, motion through space and lights belong to the scene.
 import * as THREE from 'three';
 import { makeRT, SCALE } from '../engine/gl';
+import { lerp } from '../engine/util';
 import type { Pt } from './art';
 import { cam, type Path } from './motion';
 import { endOn, walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
@@ -163,7 +164,10 @@ export class Cutout {
   private toeZ = new THREE.Vector3();
   private walking = false;
   private plantBias = { value: 0 };
-  /** The lens of the last walk in profile, in card space, and its depth scale. */
+  /** This sample's walk: the view it was asked in, where each foothold in profile meets the floor (N, F), and its lens in
+   * card space with its depth scale. */
+  private walked?: 'side' | 'front' | 'away';
+  private floors: Pt = [0, 0];
   private lensAt = new THREE.Vector4();
 
   /** Shader inputs borrowed by a floor reflection. */
@@ -182,6 +186,7 @@ export class Cutout {
     this.up.set(0, 1, 0);
     this.depthN.z = this.depthF.z = 0;
     this.toeZ.set(0, 0, 0);
+    this.walked = undefined;
     this.plantBias.value = 0;
     for (const sole of this.soles) {
       sole.lift = Infinity;
@@ -424,7 +429,8 @@ export class Cutout {
     const rest = actor.stance(view);
     const front = endOn(view);
     this.toeZ.z = front ? 0 : face;
-    this.lensAt.set(eye.x, eye.y, eye.z, front ? 0 : factor);
+    this.lensAt.set(eye.x, eye.y, eye.z, factor);
+    this.walked = view;
     let { footN, footF } = pose;
     // In perspective, depth is A + B/w. Along the projecting ray
     // w(step)/w(paper) = (eye.z - step.z) / eye.z in card space.
@@ -449,6 +455,7 @@ export class Cutout {
       mark.at.set(u0, y + scale * mark.lift, z0);
       if (parent) mark.at.applyMatrix4(parent.matrixWorld);
       const { u, v, depth } = markOnCard(u0, y + scale * mark.lift, z0);
+      this.floors[i] = front ? 0 : v + mark.lift;
       const d = i ? this.depthF : this.depthN;
       d.set(u, 16 - v, depth - bias, grade * face);
       this.toeZ.setComponent(i, 0);
@@ -490,7 +497,7 @@ export class Cutout {
   /** Draw a member of the ordinary cast. Give lights in drawing units
    * from the foot. The set supplies the shadow on the ground. */
   draw(st: Stage, actor: Squirrel, pose: SqPose, o: Dressing = {}) {
-    if (pose.treads || (this.lensAt.w && o.view === 'front' && pose.turn < 2)) this.follow(actor, pose, o);
+    this.follow(actor, pose, o);
     this.paint(st, (x, y) =>
       actor.draw(st, x, y, pose, {
         ...o,
@@ -502,18 +509,21 @@ export class Cutout {
     );
   }
 
-  /** Keep the marks of both feet under the feet as drawn: on the treads of a stair in the plane of the card, or on the
-   * floor of the last walk while he turns from its profile to us. There each foot takes the depth of the floor at the
-   * place where it is drawn. */
-  private follow(actor: Squirrel, pose: SqPose, o: Dressing) {
+  /** Bring `soles` under the feet of this pose. draw does it, and so does a rehearsal. A walk leaves them where the view
+   * it was asked in has them. When he then turns, each foot takes the place on that floor where it is drawn. On a stair
+   * they lie on the treads, in the plane of the card. */
+  follow(actor: Squirrel, pose: SqPose, o: Dressing = {}) {
+    const { walked } = this, turned = o.view === 'front' && (walked === 'side' ? pose.turn < 2 : walked === 'front' && pose.turn > 0);
+    if (!pose.treads && !turned) return;
     const { mesh, toeZ, lensAt: { x: ex, y: ey, z: ez, w: factor }, plantBias } = this, face = o.face ?? 1;
     const { soles, side } = actor.footing(pose, o);
     mesh.updateWorldMatrix(true, false);
     const world = mesh.matrixWorld;
     // (the floor passes through the pivot. Its normal in card space)
     const { x: nx, y: ny, z: nz } = this.u.copy(this.up).transformDirection(this.inv.copy(world).transpose());
-    const along = (x: number, y: number) => { const q = nx * x - ny * y; return q / (nx * ex + ny * ey + nz * ez - q); };
-    const depth = (x: number, y: number) => { const t = along(x, y); return (-t / (1 + t)) * factor; };
+    // (how far past the card its ray meets that floor, for a point so far above it)
+    const along = (x: number, y: number, lift: number) => { const q = nx * x - ny * y; return (q - ny * lift) / (nx * ex + ny * ey + nz * ez - q); };
+    const depth = (t: number) => (-t / (1 + t)) * factor;
     this.normals.getNormalMatrix(world);
     if (!pose.treads) toeZ.z = side && face;
     for (const i of [0, 1] as const) {
@@ -527,14 +537,18 @@ export class Cutout {
         mark.inset = 25 * face * side;
         continue;
       }
-      const lift = (i ? pose.stepF : pose.stepN) * (plant ? 1 - side : 1), y0 = y + lift, t = along(x, y0), z = depth(x, y0);
+      // (facing us a foot is as high as its step, in profile where the walk put it. The two name the feet the other way
+      // round)
+      const step = i ? pose.stepF : pose.stepN;
+      const lift = lerp(step, plant ? this.floors[walked === 'side' ? 1 - i : i]! - plant[1] : step, side);
+      const t = along(x, y, lift), z = depth(t);
       // (between its two drawings a foot can reach a unit or two under the line from heel to toe)
       (i ? this.depthF : this.depthN).set(x, 14 - y, z - 8 * plantBias.value, slope);
-      toeZ.setComponent(i, (depth(x + 54 * face, y0 + 54 * face * slope) - z) / (54 * face));
+      toeZ.setComponent(i, (depth(along(x + 54 * face, y + 54 * face * slope, lift)) - z) / (54 * face));
       mark.lift = lift;
       mark.normal.copy(this.up);
-      mark.ground.set((1 + t) * x - t * ex, -(1 + t) * y0 - t * ey, -t * ez);
-      mark.at.copy(mark.ground).y += lift;
+      mark.at.set((1 + t) * x - t * ex, -(1 + t) * y - t * ey, -t * ez);
+      mark.ground.copy(mark.at).y -= lift;
       mark.ground.applyMatrix4(world);
       mark.at.applyMatrix4(world);
     }

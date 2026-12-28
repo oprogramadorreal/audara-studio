@@ -178,7 +178,9 @@ N.rehearse(0, 2.5, (t, check) => {
 ```
 
 - `rehearse` visits both ends and the interval at 240 Hz by default. It runs to the end and reports each kind of
-  fault once, with its first and last time, so you can mend them together: the actor, the part and by how much. The second callback argument checks one actor. Pass the same
+  fault once, with its first and last time, so you can mend them together: the actor, the part and by how much. The same
+  fault by another amount is one kind. Two actors have one each, under their `key` or name.
+  The second callback argument checks one actor. Pass the same
   `draw` options as for paint. On Stage use `{ at: origin, draw: opts, against: { button: solid } }`
   with the flat solid. On a cutout the default origin is [0,0]. If one rig plays two characters,
   give each a different `key`. Skip a character while absent.
@@ -194,7 +196,8 @@ N.rehearse(0, 2.5, (t, check) => {
   individual tests in [Paws on things](README.md#paws-on-things) and inspect the cover.
 - After `card.walk` on a solid deck add `floor: deck.solid` to the check options. This
   compares both ground marks with the actual top, even while a foot lifts. It also tests
-  the position of each planted heel. Use `ground: deck` in the walk to read that height
+  the position of each planted heel. The marks are under the pose you check, wherever he has turned since the walk.
+  Walk him in every sample, as in every frame. Use `ground: deck` in the walk to read that height
   on a moving or tilted support. For a loose object at world XZ, use `box.topAt(x,z)`
   for its base height and `box.onTop(point)` to check a world contact. A wide base
   needs its corners checked too. These checks use the top face of a box.
