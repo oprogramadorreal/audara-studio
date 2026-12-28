@@ -3170,7 +3170,7 @@ The final render was timed last, and it had grown without anyone noticing. A fra
 the pictures it had in 0.30.0, since what had been added to it stood on the floor with hard edges. With those smoothed,
 two seconds of each of twelve scenes average 23% fewer pictures than in 0.30.0, and all twelve render in 150 seconds,
 where it was 164. None takes longer. One clip made for the comparison does, 20 seconds in place of 14. Two squirrels
-fill its frame and turn without a pause, and every step is painted where 0.30.0 dissolved between two drawings.
+fill its frame and turn without a pause, and every step into profile is painted, where 0.30.0 cut to another drawing.
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Systems other than
 Windows, and GPUs other than the two of one laptop. From the second session's list: a silent video in the engine's
