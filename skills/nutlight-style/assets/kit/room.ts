@@ -12,18 +12,132 @@ export type Keepsake = 'lamp' | 'globe' | 'acorns' | 'clock' | 'picture' | 'sand
 const HALF: Record<Keepsake, number> = { lamp: 0.41, globe: 0.4, acorns: 0.34, clock: 0.4, picture: 0.42, sand: 0.28, plant: 0.42, vase: 0.3 };
 const KEEPSAKES = Object.keys(HALF) as Keepsake[];
 
-function acorn(c: C2, R: Rig, x: number, y: number, r: number, turn: number) {
-  const k = R.c, nut = mixs(k.wallLit, k.rug, 0.4);
+/** An acorn about 2r tall, round its middle. */
+export function paintAcorn(c: C2, R: Rig, r: number, turn = 0) {
+  const k = R.c, nut = mixs(k.wallLit, k.rug, 0.4), cap = mixs(k.woodDark, k.wood, 0.45), dark = mixs(k.woodDark, k.rackGroove, 0.4);
+  const cup = new Path2D('M-.92 -.12 C-.94 -.86 -.4 -1 0 -1 C.4 -1 .94 -.86 .92 -.12 Q0 .16 -.92 -.12 Z');
   c.save();
-  c.translate(x, y);
   c.rotate(turn);
   c.scale(r, r);
   c.fillStyle = lgrad(c, -0.8, 0, 0.8, 0, [[0, mixs(nut, k.lampLight, 0.5)], [0.5, nut], [1, mixs(nut, k.woodDark, 0.55)]]);
   c.fill(new Path2D('M-.74 -.2 C-.74 .5 -.3 .84 0 1.06 C.3 .84 .74 .5 .74 -.2 Z'));
-  c.fillStyle = mixs(k.woodDark, k.wood, 0.45);
-  c.fill(new Path2D('M-.92 -.12 C-.94 -.86 -.4 -1 0 -1 C.4 -1 .94 -.86 .92 -.12 Q0 .16 -.92 -.12 Z M-.1 -.94 L-.02 -1.36 L.17 -1.33 L.12 -.94 Z'));
+  if (r > 16) {
+    // (close up: a streak of light down the nut, and the shade of its cup on it)
+    c.fillStyle = css(k.warmLight, 0.5);
+    c.fill(new Path2D('M-.55 -.02 C-.56 .3 -.42 .52 -.24 .7 C-.36 .44 -.38 .2 -.36 0 Z'));
+    c.fillStyle = css(dark, 0.42);
+    c.fill(new Path2D('M-.74 -.2 L-.73 .02 Q0 .3 .73 .02 L.74 -.2 Z'));
+  }
+  c.fillStyle = cap;
+  c.fill(new Path2D('M-.1 -.94 L-.02 -1.36 L.17 -1.33 L.12 -.94 Z'));
+  c.fill(cup);
+  if (r > 16) {
+    // Its scales, in rows that bend with the cup.
+    c.save();
+    c.clip(cup);
+    c.strokeStyle = css(dark, 0.72);
+    c.lineWidth = 0.055;
+    const rows = new Path2D();
+    for (let i = -7; i < 8; i++) {
+      rows.moveTo(i * 0.27, -1.1);
+      rows.quadraticCurveTo(i * 0.27 + 0.22, -0.5, i * 0.27 - 0.1, 0.2);
+      rows.moveTo(i * 0.27, -1.1);
+      rows.quadraticCurveTo(i * 0.27 - 0.22, -0.5, i * 0.27 + 0.1, 0.2);
+    }
+    c.stroke(rows);
+    c.fillStyle = lgrad(c, -0.9, 0, 0.9, 0, [[0, css(k.warmLight, 0.24)], [0.4, css(k.warmLight, 0)], [0.62, css(dark, 0)], [1, css(dark, 0.62)]]);
+    c.fillRect(-1, -1.1, 2, 1.4);
+    c.restore();
+  }
   c.fillStyle = css(k.warmLight, 0.5);
   c.fill(new Path2D('M-.74 -.34 C-.7 -.76 -.36 -.88 -.06 -.9 C-.4 -.74 -.54 -.6 -.58 -.3 Z'));
+  c.restore();
+}
+
+/** Paper keeps its white in a blue hall and by lamplight. */
+const paperOf = (R: Rig) => mixs(R.c.paper, R.c.lampLight, 0.3);
+/** Lines of text as bars, `n` of them down a column, the last one short. */
+function lines(c: C2, x: number, y: number, w: number, n: number, step: number, ink: string, rnd: () => number) {
+  const bars = new Path2D();
+  for (let i = 0; i < n; i++) bars.addPath(rr(x, y + i * step, w * (i === n - 1 ? 0.42 + 0.3 * rnd() : 0.86 + 0.14 * rnd()), 0.46 * step, 0.23 * step));
+  c.fillStyle = ink;
+  c.fill(bars);
+}
+/** A sheet of paper round its middle, to hold, to send or to pin up: a heading, a `picture` if it has one (drawn from
+ * the top left of its own box) and lines of text as bars. `lines: 0` leaves the rest of the sheet blank. */
+export function paintPage(c: C2, R: Rig, w: number, h: number, o: {
+  heading?: string | false; picture?: (c: C2, w: number, h: number) => void; lines?: number; paper?: string; seed?: number;
+} = {}) {
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c, paper = o.paper ?? paperOf(R), rnd = mulberry32(o.seed ?? 4), u = Math.min(w, h) / 200, m = 16 * u, wide = w - 2 * m;
+  let y = -h / 2 + 15 * u;
+  c.save();
+  relief(c, R, rr(-w / 2, -h / 2, w, h, 11 * u), [-w / 2, -h / 2, w, h], paper, { edge: 4 * u, shade: 0.1, lit: k.paper });
+  if (o.heading !== false) {
+    c.fillStyle = o.heading ?? mixs(k.holo, k.structLit, 0.3);
+    c.fill(rr(-w / 2 + m, y, 0.4 * wide, 10 * u, 5 * u));
+    y += 21 * u;
+  }
+  if (o.picture) {
+    const tall = Math.min(0.62 * wide, 0.5 * h);
+    c.save();
+    c.translate(-w / 2 + m, y);
+    c.clip(rr(0, 0, wide, tall, 7 * u));
+    o.picture(c, wide, tall);
+    c.restore();
+    y += tall + 13 * u;
+  }
+  lines(c, -w / 2 + m, y, wide, o.lines ?? Math.max(1, Math.floor((h / 2 - m - y) / (16 * u))), 16 * u, css(k.woodDark, 0.5), rnd);
+  c.restore();
+}
+/** An open book standing on the foot of its spine, `w` across. From behind it is someone's book: the covers are to us
+ * and the tops of the pages show over them. With `pages` it is ours: two pages, each with lines or what `pages` draws
+ * on it from its top left. */
+export function paintOpenBook(c: C2, R: Rig, w: number, o: {
+  cover?: string; pages?: true | ((c: C2, w: number, h: number, side: -1 | 1) => void); seed?: number;
+} = {}) {
+  if (!(w > 0)) return;
+  const k = R.c, cover = o.cover ?? mixs(k.book1, k.wood, 0.1), gold = mixs(k.led, k.warmLight, 0.37), paper = paperOf(R), rnd = mulberry32(o.seed ?? 6);
+  c.save();
+  c.scale(w / 210, w / 210);
+  if (o.pages) {
+    for (const s of [-1, 1] as const)
+      relief(c, R, new Path2D(`M0 -128 L${s * 101} -136 Q${s * 105} -136 ${s * 105} -131 L${s * 105} -9 Q${s * 105} -4 ${s * 100} -4 L0 2 Z`), [s < 0 ? -105 : 0, -136, 105, 138], cover, { edge: 3 });
+    for (const s of [-1, 1] as const) {
+      // The block of pages, a few edges of it showing, and the leaf on top.
+      for (const [i, tone] of [0.3, 0.16, 0].entries()) {
+        const x = s * (99 - 2.2 * i), d = 2.4 * i;
+        c.fillStyle = mixs(paper, k.wood, tone);
+        c.fill(new Path2D(`M0 ${-122 - d} C${s * 26} ${-137 - d} ${s * 64} ${-136 - d} ${x} ${-129 - d} L${x} ${-11 - d} C${s * 64} ${-18 - d} ${s * 26} ${-19 - d} 0 ${-4 - d} Z`));
+      }
+      const leaf = new Path2D(`M0 -126.8 C${s * 26} -141.8 ${s * 64} -140.8 ${s * 94.6} -133.8 L${s * 94.6} -15.8 C${s * 64} -22.8 ${s * 26} -23.8 0 -8.8 Z`);
+      c.save();
+      c.clip(leaf);
+      c.save();
+      c.translate(s < 0 ? -84 : 12, -124);
+      if (typeof o.pages === 'function') o.pages(c, 72, 92, s);
+      else lines(c, 0, 2, 72, 8, 11.6, css(k.woodDark, 0.5), rnd);
+      c.restore();
+      c.fillStyle = lgrad(c, 0, 0, s * 95, 0, [[0, css(k.woodDark, 0.5)], [0.1, css(k.woodDark, 0.2)], [0.3, css(k.woodDark, 0)], [0.8, css(k.paper, 0)], [1, css(k.paper, 0.4)]]);
+      c.fillRect(-100, -145, 200, 145);
+      c.restore();
+    }
+  } else {
+    for (const s of [-1, 1] as const) {
+      c.fillStyle = mixs(paper, k.wood, s < 0 ? 0.2 : 0.06);
+      c.fill(new Path2D(`M0 -122 Q${s * 40} -142 ${s * 92} -132 L${s * 94} -120 L0 -112 Z`));
+      c.strokeStyle = css(k.woodDark, 0.3);
+      c.lineWidth = 1.3;
+      for (const d of [4, 8]) c.stroke(new Path2D(`M0 ${-122 + d} Q${s * 40} ${-141 + d} ${s * 92} ${-131 + d}`));
+      relief(c, R, new Path2D(`M0 -116 L${s * 100} -126 Q${s * 105} -126 ${s * 105} -120 L${s * 103} -6 Q${s * 102} 0 ${s * 96} 0 L0 6 Z`), [s < 0 ? -105 : 0, -126, 105, 132], s < 0 ? mixs(cover, k.wood, 0.25) : cover, { edge: 4, gloss: 0.25 });
+      c.strokeStyle = css(gold, 0.8);
+      c.lineWidth = 2;
+      c.stroke(new Path2D(`M${s * 14} -108 L${s * 93} -115 L${s * 91} -12 L${s * 14} -6 Z`));
+      c.fillStyle = css(gold, 0.85);
+      c.fill(ell(s * 53, -60, 10, 10));
+    }
+    relief(c, R, rr(-8, -120, 16, 128, 5), [-8, -120, 16, 128], mixs(cover, k.woodDark, 0.3), { edge: 3 });
+  }
   c.restore();
 }
 
@@ -127,7 +241,8 @@ function print(c: C2, R: Rig, [x, y, w, h]: Box, what: Print) {
     c.fill(new Path2D(`M${0.56 * a} ${line + 1} h15 l-3.4 4.6 h-8.6 Z M${0.56 * a + 6.6} ${line} v-15 l8 13 Z`));
   } else {
     field(vivid(mixs(k.leafTealLit, k.holo, 0.1), 1.3), vivid(mixs(k.leafTealLit, night, 0.35), 1.3));
-    acorn(c, R, 0, 2, 33, 0.3);
+    c.translate(0, 2);
+    paintAcorn(c, R, 33, 0.3);
   }
   c.restore();
 }
@@ -219,8 +334,12 @@ export function paintKeepsake(c: C2, R: Rig, kind: Keepsake, h: number, seed = 1
     c.fill(jar);
     c.save();
     c.clip(jar);
-    for (const [x, y] of [[-19, -45], [2, -48], [20, -43], [-10, -33], [11, -31], [-21, -20], [22, -19], [1, -18], [-11, -7], [12, -6]] as const)
-      acorn(c, R, x, y, 11.4, (rnd() - 0.5) * 2.6);
+    for (const [x, y] of [[-19, -45], [2, -48], [20, -43], [-10, -33], [11, -31], [-21, -20], [22, -19], [1, -18], [-11, -7], [12, -6]] as const) {
+      c.save();
+      c.translate(x, y);
+      paintAcorn(c, R, 11.4, (rnd() - 0.5) * 2.6);
+      c.restore();
+    }
     c.fillStyle = lgrad(c, -31, 0, 31, 0, [[0, css(k.rackGroove, 0.4)], [0.2, css(k.rackGroove, 0)], [0.8, css(k.rackGroove, 0)], [1, css(k.rackGroove, 0.34)]]);
     c.fillRect(-31, -82, 62, 82);
     c.restore();
@@ -311,10 +430,11 @@ export function paintKeepsake(c: C2, R: Rig, kind: Keepsake, h: number, seed = 1
   c.restore();
 }
 
-/** Three cloth-bound volumes (01, 03, 04). Origin under the middle one.
- * Keep 0.65w clear either side for the stepped covers and the shadow. */
-export function paintBooks(c: C2, R: Rig, w = 120) {
-  if (!(w > 0)) return;
+/** Cloth-bound volumes in a stack (01, 03, 04), three unless `n` says otherwise. Origin under the bottom one; gives the
+ * height of the top cover. Keep 0.65w clear either side for the stepped covers and the shadow. */
+export function paintBooks(c: C2, R: Rig, w = 120, o: { n?: number; seed?: number } = {}) {
+  const n = Math.max(0, Math.round(o.n ?? 3));
+  if (!(w > 0 && n)) return 0;
   const k = R.c, gold = mixs(k.led, k.warmLight, .37);
   c.save(); c.scale(w / 120, w / 120);
   pool(c, 2, 1, 80, 7, k.rackGroove, 0.8);
@@ -340,12 +460,20 @@ export function paintBooks(c: C2, R: Rig, w = 120) {
     c.fillRect(v - 11, y - h + 1, .69, h - 2);
     c.fillStyle = css(lit, .79); c.fillRect(u, y - h, width - 21, 1.2);
   };
-  volume(0, 0, 120, 18, 5, mixs(k.wood, k.led, .31));
-  volume(6, -18, 108, 13, -5, k.struct);
-  volume(-5, -31, 114, 17, 8, k.chair);
-  c.fillStyle = mixs(k.code3, k.led, .38);
-  c.fill(polyPath([[-41,-37], [-33,-37], [-34,-19], [-38,-24], [-42,-19]]));
+  const inks = [mixs(k.wood, k.led, .31), k.struct, k.chair, k.book1, mixs(k.book2, k.holo, .2), k.book3, k.book4];
+  const rnd = mulberry32(o.seed ?? 1), at = (i: number) => i < 3 ? [[0, 120, 18, 5], [6, 108, 13, -5], [-5, 114, 17, 8]][i]! : [14 * (rnd() - .5), 92 + 28 * rnd(), 12 + 8 * rnd(), 16 * (rnd() - .5)];
+  let y = 0;
+  for (let i = 0; i < n; i++) {
+    const [x, width, high, dx] = at(i) as [number, number, number, number];
+    volume(x, y, width, high, dx, inks[i % inks.length]!);
+    if (i === Math.min(2, n - 1)) {
+      c.fillStyle = mixs(k.code3, k.led, .38);
+      c.fill(polyPath([[x - 36, y - 6], [x - 28, y - 6], [x - 29, y + 12], [x - 33, y + 7], [x - 37, y + 12]]));
+    }
+    y -= high;
+  }
   c.restore();
+  return (-y * w) / 120;
 }
 
 /** A shelf of books as someone keeps it: volumes in sets, a few odd ones, one leaning, a pile lying flat, and where

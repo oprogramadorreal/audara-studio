@@ -4,7 +4,7 @@
 import { lerp, mulberry32 } from '../engine/util';
 import { polyPath, rr } from './art';
 import { css, mixs, vivid } from './color';
-import { pool, strip, type C2 } from './finish';
+import { paintCabinet, pool, strip, type C2 } from './finish';
 import { hallAir, paintFolk } from './folk';
 import type { Rig } from './light';
 import { ell, lgrad, paintLeaf } from './props';
@@ -13,7 +13,7 @@ import { paintReadout } from './readout';
 import { paintOpening, paintWorkstation } from './worktop';
 
 /** `view` is an open bay: the deep hall shows between its pillars. `window` leaves the glass clear for the scene. */
-export type Bay = 'racks' | 'offices' | 'lab' | 'window' | 'view';
+export type Bay = 'racks' | 'offices' | 'lab' | 'shelves' | 'window' | 'view';
 /** A light that blinks once in a while, in the bay's units. */
 export type Lamp = { x: number; y: number; seed: number; warm: boolean };
 
@@ -283,6 +283,33 @@ function lab(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number) {
   });
   c.restore();
 }
+/** Two bookcases side by side. One bay in four has a light under every board and keeps the colours of its books. The rest
+ * stand in the blue of the hall, behind whoever is in front of them. */
+function shelves(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number, quiet: boolean) {
+  const k = R.c,
+    lamp = !quiet && seed % 4 === 0 ? t.sink(mixs(k.windowWarm, k.wood, 0.3), 0.6) : undefined,
+    tall = h - top - 2,
+    veil = css(mixs(k.struct, t.haze, 0.3 * t.air), 0.46 + 0.16 * t.air);
+  c.fillStyle = t.deep;
+  c.fillRect(-1, 0, 302, h + 14);
+  if (tall < 60) return;
+  paintCabinet(c, R, [3, top + 5, 294, tall], {
+    rows: Math.round(tall / 76),
+    cols: 2,
+    seed,
+    lamp,
+    frame: t.sink(mixs(k.wood, k.struct, 0.62)),
+    back: t.sink(k.structDeep, 0.8),
+    lip: t.sink(mixs(k.metalLit, k.struct, 0.5)),
+    fill: (q, { row, col, w, h: high }) => {
+      q.translate(-w / 2, 0);
+      paintBookRow(q, R, w, 0.88 * high, seed * 10 + row * 2 + col, { keep: false });
+      if (lamp) return;
+      q.fillStyle = veil;
+      q.fillRect(-4, -high, w + 8, high);
+    },
+  });
+}
 /** An office in lamplight behind its glass: an amber wall, books, screens, a plant, someone at a desk. */
 function office(c: C2, R: Rig, t: Tones, h: number, top: number, seed: number, above: boolean) {
   const k = R.c,
@@ -385,7 +412,7 @@ export function paintBay(
   c: C2,
   R: Rig,
   kind: Bay,
-  o: { h: number; top: number; seed: number; air: number; above: boolean; end?: boolean }
+  o: { h: number; top: number; seed: number; air: number; above: boolean; end?: boolean; quiet?: boolean }
 ): Lamp[] {
   const t = tones(R, o.air),
     lamps: Lamp[] = [],
@@ -395,6 +422,7 @@ export function paintBay(
     else lab(c, R, t, h, top, seed);
     pier(c, R, t, h, top, seed);
   } else if (kind === 'offices') office(c, R, t, h, top, seed, o.above);
+  else if (kind === 'shelves') shelves(c, R, t, h, top, seed, !!o.quiet);
   else {
     if (kind === 'window') {
       // Clear the wall behind the glass. The floor hides the overlap at the bottom.

@@ -5,6 +5,7 @@ import { ell, lgrad, rgrad } from './props';
 import { rr } from './art';
 import type { Rig } from './light';
 import type { Path } from './motion';
+import { F, font } from '../engine/type';
 import { fbm1, mulberry32 } from '../engine/util';
 
 export type C2 = CanvasRenderingContext2D;
@@ -549,9 +550,11 @@ export function paintRays(
 }
 
 /** Recessed shelves. Paint each compartment from the centre of its
- * bottom edge, upward (-Y), or leave it closed. The rails, contact
- * edge and falloff from the shelf above go over the contents. A
- * `lamp` colour hangs a slim light under every board instead. */
+ * bottom edge, upward (-Y). Without `fill`, or where it returns
+ * false, a drawer closes the compartment, with `label` on its plate.
+ * The rails, contact edge and falloff from the shelf above go over
+ * the contents. A `lamp` colour hangs a slim light under every board
+ * instead. */
 export function paintCabinet(
   c: C2,
   R: Rig,
@@ -564,7 +567,8 @@ export function paintCabinet(
     back?: string;
     lip?: string;
     lamp?: string;
-    fill?: (c: C2, cell: { row: number; col: number; w: number; h: number; random: () => number }) => void;
+    fill?: (c: C2, cell: { row: number; col: number; w: number; h: number; random: () => number }) => boolean | void;
+    label?: (row: number, col: number) => string | undefined;
   } = {}
 ) {
   const { rows = 4, cols = 3, frame = R.c.wood, back = R.c.woodDark, lip = o.lamp ?? R.c.metalLit, lamp, seed = 281 } = o;
@@ -600,23 +604,33 @@ export function paintCabinet(
         ]);
         c.fillRect(x0, y0, cw, ch);
       }
-      if (o.fill) {
-        c.save();
-        o.fill(c, { row: j, col: i, w: cw, h: ch, random });
-        c.restore();
-      } else {
+      c.save();
+      const open = !!o.fill && o.fill(c, { row: j, col: i, w: cw, h: ch, random }) !== false;
+      c.restore();
+      if (!open) {
+        const word = o.label?.(j, i),
+          plate = word ? 0.8 : 0.46;
         const face = random() < 0.25 ? mixs(frame, back, 0.41) : frame;
         enamel(c, R, [x0 + rail * 0.16, y0 + rail * 0.18, cw - 0.32 * rail, ch - 0.29 * rail], face, {
           trim: back,
           rim: rail * 0.42,
           pins: false,
         });
-        enamel(c, R, [x0 * 0.46, y0 * 0.774, cw * 0.46, ch * 0.326], R.c.paper, {
+        enamel(c, R, [x0 * plate, y0 * 0.774, cw * plate, ch * 0.326], R.c.paper, {
           trim: lip,
           pins: false,
           radius: rail * 0.24,
           rim: 0.33 * rail,
         });
+        if (word) {
+          const write = (size: number) => (c.font = font(F.archivo(87.5, 700), size));
+          write(0.235 * ch);
+          write(0.235 * ch * Math.min(1, (0.7 * cw) / c.measureText(word).width));
+          c.fillStyle = R.c.ink;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText(word, 0, y0 * 0.6);
+        }
         relief(
           c,
           R,

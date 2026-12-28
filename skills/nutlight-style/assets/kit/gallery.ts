@@ -78,7 +78,7 @@ const airAt = (g: Plan, x: number) => Math.exp(-(((x - g.cx) / 640) ** 2));
  * the deep hall. The middle stays blue, behind whoever stands there. Warm rooms keep to the sides, and out of the bays
  * the scene wants `clear`. */
 function storey(wall: Bay, row: number, count: number, seed: number, clear: (bay: number) => boolean) {
-  const cells: { kind: Bay; end: boolean }[] = [];
+  const cells: { kind: Bay; end: boolean; quiet?: boolean }[] = [];
   if (wall === 'window' || wall === 'view') {
     for (let i = 0; i < count; i++) cells.push({ kind: wall, end: i % 3 === 0 });
     return cells;
@@ -88,6 +88,7 @@ function storey(wall: Bay, row: number, count: number, seed: number, clear: (bay
   const share: Partial<Record<Bay, number>> =
     wall === 'racks'
       ? row === 0 ? { racks: 1, lab: 0.24 } : row % 2 ? { view: 1, racks: 0.4, offices: 0.7 } : { racks: 1, view: 0.6, offices: 0.4 }
+      : wall === 'shelves' ? { shelves: 1, view: 0.6, offices: row ? 0.3 : 0 }
       : row === 0 ? { [wall]: 1, racks: wall === 'lab' ? 0.4 : 0.8 } : { offices: 0.7, [wall]: 0.8, view: 0.9, racks: 0.7 };
   while (cells.length < count) {
     const at = cells.length,
@@ -99,7 +100,8 @@ function storey(wall: Bay, row: number, count: number, seed: number, clear: (bay
     let pick = rnd() * open.reduce((sum, [, much]) => sum + much, 0);
     const kind = (open.find(([, much]) => (pick -= much) <= 0) ?? open[0] ?? (['view', 1] as const))[0];
     if (kind === 'racks' && row === 0) n++;
-    for (let j = 0; j < n; j++) cells.push({ kind: kind === 'offices' && clear(at + j) ? 'view' : kind, end: false });
+    if (wall === 'shelves') n = kind === 'shelves' ? n + 1 : kind === 'view' ? 1 : n;
+    for (let j = 0; j < n; j++) cells.push({ kind: kind === 'offices' && clear(at + j) ? 'view' : kind, end: false, quiet: clear(at + j) });
   }
   cells.forEach((cell, i) => (cell.end = cell.kind !== cells[i - 1]?.kind));
   return cells;
@@ -463,8 +465,10 @@ function fillBay(
   row: number,
   col: number,
   id: number,
+  bays: Map<string, BayPoint>,
   lamps?: Lamp[],
-  end = false
+  end = false,
+  quiet = false
 ) {
   const t = g.floor - (row + 1) * g.pitch,
     y = t + g.pitch,
@@ -481,15 +485,17 @@ function fillBay(
   c.clip(outline);
   c.translate(x, top);
   c.transform(1, slope, 0, 1, 0, 0);
+  const point: BayPoint = (u, v) => {
+    const dx = (u * w) / 300;
+    return [x + dx, v === undefined ? g.project(x + dx, y) : top + dx * slope + (v * h) / 320];
+  };
+  bays.set(col + ',' + row, point);
   let choice: boolean | Bay | void = false;
   if (o.bay) {
     c.save();
     c.scale(w / 300, h / 320);
     c.clip(rr(0, 0, 300, 320, 0));
-    choice = o.bay(c, row, col, id, (u, v) => {
-      const dx = (u * w) / 300;
-      return [x + dx, v === undefined ? g.project(x + dx, y) : top + dx * slope + (v * h) / 320];
-    });
+    choice = o.bay(c, row, col, id, point);
     c.restore();
   }
   if (choice !== true) {
@@ -511,6 +517,7 @@ function fillBay(
       air: airAt(g, x + w / 2),
       above: t < g.horizon - g.pitch * 0.9,
       end,
+      quiet,
     });
     if (lamps) for (const p of lights) lamps.push({ ...p, x: x + p.x * unit, y: top + (slope * p.x + p.y) * unit });
   }
@@ -519,7 +526,7 @@ function fillBay(
 
 /** The curved sill crosses the window. Below it, space for the view
  * between free standing bays at the foot of each mullion. */
-function arcade(c: C2, R: Rig, g: Plan, seed: number, o: GalleryOptions) {
+function arcade(c: C2, R: Rig, g: Plan, seed: number, o: GalleryOptions, bays: Map<string, BayPoint>) {
   const k = R.c,
     top = g.floor - 2.02 * g.pitch,
     apron = g.floor - 0.84 * g.pitch;
@@ -563,7 +570,7 @@ function arcade(c: C2, R: Rig, g: Plan, seed: number, o: GalleryOptions) {
           id = seed + row * 131 + column;
         const w = 286 * unit,
           x = inner + (side > 0 ? j : -j - 1) * w;
-        fillBay(c, gear, g, o, 'racks', x, w, row, column, id);
+        fillBay(c, gear, g, o, 'racks', x, w, row, column, id, bays);
       }
     }
     // Sunlit piers run behind the cantilevers.
@@ -801,6 +808,9 @@ export class Gallery {
   private rail?: Art;
   private floor: number;
   private blur: number;
+  private bays = new Map<string, BayPoint>();
+  /** The wall's own distance from the stage, unless `draw` is given another. What goes on it is drawn at it too. */
+  readonly depth = 1.62;
   constructor(
     private R: Rig,
     o: GalleryOptions = {}
@@ -842,7 +852,7 @@ export class Gallery {
       460,
       300,
       (c) => {
-        if (which === 'open') arcade(c, R, g, seed, o);
+        if (which === 'open') arcade(c, R, g, seed, o, this.bays);
         else {
           const n = Math.ceil(1.15 / g.step),
             rows = Math.ceil((g.floor + 330) / g.pitch),
@@ -858,7 +868,7 @@ export class Gallery {
                 w = u - x;
               if (w <= 0 || x > 2390 || u < -470) continue;
               const cell = plan[row]![i + n]!;
-              fillBay(c, R, g, o, cell.kind, x, w, row, i, seed + row * 131 + i, this.lights, cell.end);
+              fillBay(c, R, g, o, cell.kind, x, w, row, i, seed + row * 131 + i, this.bays, this.lights, cell.end, cell.quiet);
             }
             slab(c, R, g, g.floor - row * g.pitch, seed + row, kindAt(row), kindAt(row - 1));
             if (row && !(row === 1 && walkers)) rail(c, R, g, g.floor - row * g.pitch);
@@ -922,8 +932,15 @@ export class Gallery {
     c.drawImage(sheet, -460, floor, a.w, tall);
   }
 
+  /** A place on the wall, on the stage: the bay as `bay` counts them, and the spot in its 300 by 320. Without v, the
+   * floor under it. For a book that lights up, or something that flies off to its shelf. */
+  at(column: number, row: number, u = 150, v?: number): Pt {
+    const point = this.bays.get(column + ',' + row);
+    if (!point) throw Error(`This gallery has no bay in column ${column} of floor ${row}`);
+    return point(u, v);
+  }
   draw(st: Stage, t: number, o: { depth?: number; blur?: number; lights?: number } = {}) {
-    const depth = o.depth ?? 1.62,
+    const depth = o.depth ?? this.depth,
       blur = o.blur ?? this.blur,
       k = this.R.c;
     // The wall's own colours carry its distance. What the stage adds is a share of its air.

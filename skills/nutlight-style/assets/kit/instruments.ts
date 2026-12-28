@@ -106,7 +106,7 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
  * coordinates. The reflection crosses both glass and readout. */
 export function paintGlass(c: C2, R: Rig, w: number, h: number, draw: (c: C2) => void,
     o: { light?: string; tint?: string; radius?: number; frost?: number } = {}) {
-  const k = R.c, col = o.light ?? k.holo, border = rr(0, 0, w, h, o.radius ?? .08 * Math.min(w, h));
+  const k = R.c, col = o.light ?? k.holo, r = o.radius ?? .08 * Math.min(w, h), border = rr(0, 0, w, h, r);
   c.save();
   c.fillStyle = lgrad(c, 0, 0, w, h, [[0, css(col,.38)], [.52, css(o.tint ?? k.screen,.53)], [1, css(col,.29)]]);
   c.fill(border);
@@ -123,7 +123,10 @@ export function paintGlass(c: C2, R: Rig, w: number, h: number, draw: (c: C2) =>
     c.lineWidth = width; c.strokeStyle = css(col,alpha); c.stroke(border);
   }
   c.lineWidth = 1.2; c.strokeStyle = css(k.paper,.72);
-  c.beginPath(); c.moveTo(w * .04,0); c.lineTo(w * .37,0); c.moveTo(w * .81,h); c.lineTo(w * .97,h); c.stroke();
+  // (a glint on the straight of either edge, clear of the round corners)
+  c.beginPath();
+  for (const [y, a, b] of [[0, Math.max(w * .04, r), w * .37], [h, w * .81, Math.min(w * .97, w - r)]] as const) if (a < b) { c.moveTo(a, y); c.lineTo(b, y); }
+  c.stroke();
   c.restore();
 }
 
