@@ -3157,9 +3157,10 @@ one page keeps its first answer, so the console says when an act reads what anot
 with the cut sides of its paintings marked in magenta found two laptops without the top of their lids, both from before
 this change.
 
-On an RTX 5070 Laptop, nine scenes took 1.0 to 3.1 seconds to open in a new browser with 0.30.0 and take 0.8 to 1.5. A
-reload took 0.4 to 2.2 seconds and takes 0.4 to 1.2. It is about half for most, the same for the starter, and 55 ms more
-for the library, which has far more in it. Playback keeps up with the display in both, at about 170 frames a second.
+On an RTX 5070 Laptop, nine scenes took 1.5 to 3.5 seconds to open in a new browser with 0.30.0 and take 1.1 to 1.9. A
+reload took 0.5 to 2.2 seconds and takes 0.4 to 1.3. It is about half for six of them, and about the same for the
+starter, the library and the wind, the last two with far more in them. Playback keeps up with the display in both, at
+about 170 frames a second.
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Systems other than
 Windows, and GPUs other than the two of one laptop. From the second session's list: a silent video in the engine's
