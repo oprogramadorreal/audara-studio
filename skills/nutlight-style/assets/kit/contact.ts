@@ -2,7 +2,7 @@
 // A 2D rectangle, a world box and a moving furniture mesh use the
 // same local test. Tangency is contact. Only the open interior blocks.
 import * as THREE from 'three';
-import { smootherstep } from '../engine/util';
+import { lerp, smootherstep } from '../engine/util';
 import type { Art, Pt } from './art';
 import type { Cutout, DrawingBounds } from './cutout';
 import type { XYZ } from './depth';
@@ -708,7 +708,7 @@ function land(
     a.handle = route ? actor.local(...origin, ...at, o) : undefined;
     p = { ...p, [key]: a };
   }
-  if (weight >= 1 && h.short > tolerance) throw Error(`${joint} missed its mark by ${h.short.toFixed(3)}: [${at.map((v) => v.toFixed(0))}] is too far from the shoulder, or too close to it. Move the actor or the mark, or give the pose a longer ${far ? 'reachKF' : 'reachK'}`);
+  if (weight >= 1 && h.short > tolerance) throw Error(`${joint} missed its mark by ${h.short.toFixed(3)}: [${at.map((v) => v.toFixed(0))}] is too far from the shoulder, or too close to it. Move the actor or the mark (${far ? '' : "standFor() says where he'd reach it, "}joints() where his shoulder is), or give the pose a longer ${far ? 'reachKF' : 'reachK'}`);
   if (toward) {
     const aim = far ? p.touchF! : p.touchN!;
     if (h.angle !== undefined) aim.angle = h.angle;
@@ -1027,8 +1027,8 @@ function seat(
 }
 
 export interface CarryOptions extends Omit<GraspOptions, 'handle' | 'other' | 'socket' | 'chin' | 'toward' | 'normal' | 'clearance'> {
-  /** Where the paws hold it, two points of the art from its anchor. Left out, they are near its lower corners, or higher
-   * on a tall load, no farther apart than the arms can hold. */
+  /** Where the paws hold it, two points of the art from its anchor. Left out, they are at its sides near the foot, or higher
+   * on a tall load, no farther apart than the arms can hold. From the front one well inside a side brings its arm over. */
   grips?: readonly [Pt, Pt];
   /** Its place when it isn't in the arms (where the art's anchor goes, and its angle) and how far it is there: 0
    * carried, 1 at rest. Close the paws with `weight` first, then move `k` to lift it or to set it down. */
@@ -1084,13 +1084,21 @@ export function carry(
     [0, 0],
     [0, 0],
   ];
+  // How far he has turned to the side. In profile the load stands ahead of him, and as he turns there from the front it goes
+  // round with him.
+  const side = o.view === 'front' ? smootherstep(1, 2, turn) : +!front;
+  // From the front a paw comes round an edge as far as about 44 in. Farther in, its arm lies over the load too.
+  let whole = [a, b].some(([x]) => Math.min(x - left, left + art.w - x) * scale > 44);
   if (!grips) {
-    // From the front, a paw on either side. In profile the load stands against the belly, a long one partly behind it.
+    // From the front, a paw round either side, as far apart as they go. In profile it stands against the belly, a long one
+    // partly behind it.
     const w = art.w * scale,
-      half = front ? Math.min(0.34 * w, 92) : Math.min(0.24 * w, 21),
+      wide = Math.min(Math.max(0.34 * w, 0.5 * w - 36), 112),
+      half = lerp(wide, Math.min(0.24 * w, 21), side),
       ahead = Math.min(0.6 * w, 74 + 0.6 * Math.max(0, w - 180)),
-      x = left + (front ? w / 2 : face > 0 ? ahead : w - ahead) / scale,
+      x = left + lerp(w / 2, face > 0 ? ahead : w - ahead, side) / scale,
       y = top + Math.min(0.92 * art.h, 104 / scale);
+    whole = 0.5 * w - wide > 44;
     a = [x - half / scale, y];
     b = [x + half / scale, y];
   }
@@ -1108,7 +1116,8 @@ export function carry(
   };
   const from = chest({ ...POSE.stand, turn }),
     to = chest(pose);
-  const best: Pt = front ? [16 * turn, -166 - 14 * turn] : [122, -158];
+  const near = o.view === 'front' ? Math.min(1, turn) : turn,
+    best: Pt = [lerp(16 * near, 122, side), lerp(-166 - 14 * near, -158, side)];
   const hold = new Attachment(
     [origin[0] + face * (best[0] + shift[0]) * s + to[0] - from[0], origin[1] + (best[1] + shift[1]) * s + 0.84 * (to[1] - from[1])],
     angle, scale * s, middle
@@ -1146,20 +1155,21 @@ export function carry(
       }
     }
   };
-  // From the front the open paws are behind the load with their arms. They swing out past its sides and close over it
-  // from there.
+  // From the front the open paws are behind the load with their arms. They swing out until they are clear of its sides,
+  // two thirds of the way there, and close over it from outside.
   const round = o.view === 'front';
-  if (round && !how.via) {
-    const side = Math.sign(a[0] - b[0]);
-    const swing = ([x]: Pt, sign: number): Pt => {
-      const edge = left + (sign > 0 ? art.w : 0);
-      return [sign * s * Math.min(90, 2.6 * scale * Math.abs(edge - x)), 0];
+  if (round && !how.via && weight > 0 && weight < 1) {
+    const { pawN, pawF } = actor.joints(...origin, pose, o), right = Math.sign(a[0] - b[0]);
+    const swing = ([x, y]: Pt, sign: number, paw: Pt): Pt => {
+      const edge = sign * prop.point([left + (sign > 0 ? art.w : 0), y])[0], from = sign * paw[0], to = sign * prop.point([x, y])[0];
+      const out = 1.25 * (1.5 * (edge + 20 * s - from) - (to - from));
+      return [sign * (1 - side) * Math.max(0, Math.min(140 * s, out)), 0];
     };
-    how = { ...how, via: swing(a, side), otherVia: how.otherVia ?? swing(b, -side) };
+    how = { ...how, via: swing(a, right, pawN), otherVia: how.otherVia ?? swing(b, -right, pawF) };
   }
   const held = seat(actor, origin, pose, art, prop, o, { ...how, weight, handle: a, other: b }, settle);
   // They are round it just before the paws have closed. Slowing down with them, the last sliver of it lingers.
-  if (round) held.opts.holdRound = [Math.max(0, Math.min(1, (weight - 0.5) / 0.46)), middle[0]];
+  if (round) held.opts.holdRound = [Math.max(0, Math.min(1, (weight - 0.74) / 0.22)), middle[0], whole];
   if (!front) held.opts.holdBetween = true;
   if (rest && k > 0.98 && weight > 0.98) lookAtRest(actor, origin, art, rest.at, held, () => {
     try {
@@ -1306,6 +1316,7 @@ export interface RehearseOptions {
  * with the very same pose function as render. Return names (or throw)
  * on a failure. The optional second callback argument does the routine
  * checks on a pose and returns its guides for any further tests.
+ * The error names every kind of fault and when it lasts. One found in the preview's idle moments comes up alone.
  * Returns the number of samples, or 0 when the stage left them for later. */
 export function rehearse(
   start: number, end: number,
@@ -1317,16 +1328,21 @@ export function rehearse(
     throw Error('Give a finite rehearsal interval and a positive sample rate');
   const count = Math.ceil((end - start) * hz);
   if (!Number.isSafeInteger(count)) throw Error('Give a finite number of rehearsal samples');
-  const run = samples(start, end, count, hz, check, !!stage);
-  if (stage?.later(run)) return 0;
+  const how = { staged: !!stage, all: true }, run = samples(start, end, count, hz, check, how);
+  if (stage?.later(run)) {
+    how.all = false;
+    return 0;
+  }
   while (!run.next().done);
   return count + 1;
 }
 /** One sample a step. What a sample needs of the one before it stays in here, so a run can stop between any two. */
-function* samples(start: number, end: number, count: number, hz: number, check: Parameters<typeof rehearse>[2], staged: boolean) {
+function* samples(start: number, end: number, count: number, hz: number, check: Parameters<typeof rehearse>[2], how: { staged: boolean; all: boolean }) {
   // Both maps belong to this run. Seeking in the player never writes them.
   const a: Tracks = new Map(), b: Tracks = new Map();
-  const even = checkSample(b, a, staged), odd = checkSample(a, b, staged);
+  const even = checkSample(b, a, how.staged), odd = checkSample(a, b, how.staged);
+  // (the same fault at another place or by another amount is one kind)
+  const faults = new Map<string, { from: number; to: number; text: string; e: unknown }>();
   for (let i = 0; i <= count; i++) {
     if (i) yield;
     const t = i === count ? end : start + i / hz;
@@ -1336,7 +1352,13 @@ function* samples(start: number, end: number, count: number, hz: number, check: 
       if (result && (typeof result === 'string' || Array.isArray(result)) && result.length)
         throw Error(typeof result === 'string' ? result : result.join(', '));
     } catch (e) {
-      throw Error('Rehearsal at ' + t.toFixed(5) + ' s: ' + (e instanceof Error ? e.message : String(e)), { cause: e });
+      const text = e instanceof Error ? e.message : String(e), kind = text.replace(/-?\d+(\.\d+)?/g, '#'), seen = faults.get(kind);
+      if (seen) seen.to = t;
+      else faults.set(kind, { from: t, to: t, text, e });
+      if (!how.all || faults.size > 7) break;
     }
   }
+  if (!faults.size) return;
+  const found = [...faults.values()].map(({ from, to, text }) => `${from.toFixed(5)} s: ${text}${to > from ? ` (until ${to.toFixed(5)} s)` : ''}`);
+  throw Error('Rehearsal at ' + found.join('\n  and at ') + (faults.size > 7 ? '\n  (it stopped there)' : ''), { cause: [...faults.values()][0]!.e });
 }

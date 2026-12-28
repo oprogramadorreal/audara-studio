@@ -76,8 +76,9 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   to turn the drawing about its foot through a world mark. Omit it to check an existing heading.
   For two hands, choose coplanar marks, align once, then check both. A touch needs an approach
   **across** a face. If the actor is parallel to it, move the foot or turn the surface.
-- A `pin` at full weight checks the joint against the mark. A miss can mean too close as well as
-  too far. Move the stance or the mark, lean in, or let the first shoulder follow with `brace:true`.
+- A `pin` at full weight checks the joint against the mark, and a miss stops the frame with an error that says by how
+  much. It can mean too close as well as too far. `actor.standFor(x, y, groundY, o, pose)` gives the place to stand from
+  which the near paw reaches it. Or move the mark, lean in, or let the first shoulder follow with `brace:true`.
   Keep the second shoulder from moving the first grip. Use `joint:'tipF'` for the far hand.
   A plain point gives position only. An edge also aims the wrist and guards the approach.
   Use `toward:[dx,dy]` to orient a free grip. The wrist turns with the forearm on the way
@@ -176,12 +177,12 @@ N.rehearse(0, 2.5, (t, check) => {
 }, { stage: this.st })
 ```
 
-- `rehearse` visits both ends and the interval at 240 Hz by default. On a failure it reports
-  the time, actor and part. The second callback argument checks one actor. Pass the same
+- `rehearse` visits both ends and the interval at 240 Hz by default. It runs to the end and reports each kind of
+  fault once, with its first and last time, so you can mend them together: the actor, the part and by how much. The second callback argument checks one actor. Pass the same
   `draw` options as for paint. On Stage use `{ at: origin, draw: opts, against: { button: solid } }`
   with the flat solid. On a cutout the default origin is [0,0]. If one rig plays two characters,
   give each a different `key`. Skip a character while absent.
-- With `{ stage: this.st }` the preview shows the picture first and checks in its idle moments. A failure
+- With `{ stage: this.st }` the preview shows the picture first and checks in its idle moments. The first failure
   comes up at that stage's next frame, among the preview's errors. A render still checks before its first frame.
   `rehearse` returns the number of samples, or 0 when they were left for later. Without a stage it checks at once,
   which is what a measurement needs, since the scene is built from its answer. `hz` there sets the rate.

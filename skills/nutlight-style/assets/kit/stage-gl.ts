@@ -291,8 +291,12 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
       float F = LR.z * fall * fall * fall * k * facing;
       float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * mix(0.5, 1.0, smoothstep(0.02, 0.12, lum));
       // (its colour a step paler and brighter than the light's own: a lamp's edge on warm fur is pale gold, not the
-      // fur's orange again)
-      c = mix(c, (lc + (1.0 - lc) * 0.3) * 1.15, Ar);
+      // fur's orange again. A warm surface gets there by ratio, through gold: half a cream lamp laid over deep orange
+      // was pink)
+      vec3 pale = (lc + (1.0 - lc) * 0.3) * 1.15, half_ = mix(c, pale, Ar), Y = vec3(0.2126, 0.7152, 0.0722);
+      vec3 gold = pow(max(c, vec3(0.002)), vec3(1.0 - Ar)) * pow(pale, vec3(Ar));
+      gold *= min(dot(half_, Y) / dot(gold, Y), 1.15 / max(gold.r, max(gold.g, gold.b)));
+      c = mix(half_, gold, sat((c.r - c.b) / max(c.r, 0.002)));
     }
   }
   return c;
