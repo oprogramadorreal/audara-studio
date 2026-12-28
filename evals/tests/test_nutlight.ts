@@ -1371,11 +1371,12 @@ for (const suit of [false, true]) {
 
   // Even a tiny movement revealed the change of pixel grid at close range.
   // Match the size, anchor, padding and rim on both sides of the change.
+  // (a paw is painted again from a finger's move of 1/16384 on)
   const rest = actor.parts.paw;
   assert.deepEqual(rest, actor.parts.pawPoint);
   if (!suit) assert.deepEqual(chest, actor.parts.quarter);
   sprites.length = 0;
-  actor.draw(stage, 0, 0, { ...POSE.stand, turn: .5, armN: { ...POSE.stand.armN, curl: 1e-5 } },
+  actor.draw(stage, 0, 0, { ...POSE.stand, turn: .5, armN: { ...POSE.stand.armN, curl: 1e-4 } },
     { view: 'front', light: false, screen: true, flat: 1 });
   for (const held of [chest, rest, actor.parts.footFront]) {
     const moving = sprites.find(a => a !== held && a.w === held.w && a.h === held.h);
@@ -1387,7 +1388,7 @@ for (const suit of [false, true]) {
     // in drawing order so a matching chest cannot stand in for the gear.
     const dressed = new Squirrel({ ...CAST.amber, gear: { vest: true, backpack: true } });
     const layers = [dressed.parts.front, dressed.parts.vestFront, dressed.parts.straps];
-    for (const turn of [0, .081, .9]) {
+    for (const turn of [0, .09, .9]) {
       sprites.length = 0;
       dressed.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
       const group = sprites.filter(a => a.w === chest.w && a.h === chest.h);
@@ -3897,7 +3898,7 @@ if (project) {
   card.dispose();
   assert.equal(parent.children.length, 0);
   assert.equal(freed,1);
-  for (const f of ['mirror.ts','lamp.ts','cord.ts','stir.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
+  for (const f of ['mirror.ts','lamp.ts','cord.ts','stir.ts','edges.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
@@ -4200,9 +4201,9 @@ if (project) {
     let widest=0;
     for(let i=0;i<4000;i++) {
       const t=i/60, x=(i*97)%1920, push=blow(t,x);
-      assert.equal(push,blow(t,x));
+      assert.equal(push,breeze({seed:3})(t,x));
       close(west(t,-x),-push);
-      assert.ok(Math.abs(blow(t+1/60,x)-push)<.05 && Math.abs(blow(t,x+4)-push)<.04);
+      assert.ok(Math.abs(blow(t+1/60,x)-push)<.05 && blow(t,x)===push && Math.abs(blow(t,x+4)-push)<.04);
       widest=Math.max(widest,Math.abs(push));
     }
     assert.ok(widest>.3 && widest<=1);

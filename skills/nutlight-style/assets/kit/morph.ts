@@ -22,14 +22,16 @@ export function rays(line: readonly Pt[]): Rays {
   if (!Math.abs(area)) throw Error('Give an outline with some area');
   x = x0 + x / (3 * area); y = y0 + y / (3 * area);
   const r = new Float64Array(RAYS);
-  for (let i = 0; i < n; i++) {
-    const a = line[i]![0] - x, b = line[i]![1] - y, q = line[(i + 1) % n]!, u = q[0] - x, v = q[1] - y;
-    const cross = a * v - b * u, from = Math.atan2(b, a), to = from + Math.atan2(cross, a * u + b * v);
+  let a = line[0]![0] - x, b = line[0]![1] - y, from = Math.atan2(b, a);
+  for (let i = 1; i <= n; i++) {
+    const q = line[i % n]!, u = q[0] - x, v = q[1] - y, cross = a * v - b * u, way = Math.atan2(v, u), by = way - from;
+    const to = from + (by > Math.PI ? by - TAU : by < -Math.PI ? by + TAU : by);
     // (a hair past either end, so that no direction falls between two edges)
-    for (let k = Math.ceil(Math.min(from, to) / STEP - 1e-6); k <= Math.max(from, to) / STEP + 1e-6; k++) {
+    for (let k = Math.ceil(Math.min(from, to) / STEP - 1e-6), last = Math.max(from, to) / STEP + 1e-6; k <= last; k++) {
       const j = ((k % RAYS) + RAYS) % RAYS, [dx, dy] = WAY[j]!, d = dx * (v - b) - dy * (u - a);
       if (d) r[j] = Math.max(r[j]!, cross / d);
     }
+    a = u; b = v; from = way;
   }
   return { x, y, r };
 }

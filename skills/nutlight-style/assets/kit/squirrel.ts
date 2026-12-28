@@ -47,7 +47,7 @@
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
 import type { Edge } from './contact';
 import { dress, handOver, heldBy, marked, nudge, palmOf, reachOf, release, type Held } from './hands';
-import { spriteSpace } from './bend';
+import { curled, spriteSpace } from './bend';
 import { Atlas, bake, spare, smooth, polyPath, warmBrush, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, early, type Stage, type LiveCell, type DrawOpts, type Clip, type Source, type SpriteOpts } from './stage';
@@ -459,6 +459,32 @@ export const POSE = {
   startled: P({ lean: -0.2, sy: 0.94, lift: 22, head: -0.06, ears: -0.9, eye: 1.18, mouth: 0.7, armN: { sh: 1.3, el: 1.35, rot: .44, ab: .66 }, armF: { sh: 1.2, el: 1.45, rot: .45, ab: .57 }, tail: 0.05, tailBend: -0.16, tailCurl: 0.85 }),
 } as const;
 export type PoseKey = keyof typeof POSE;
+
+// ---- the pose his drawings are painted from ------------------------------------------------------------------------
+/** The face, the sleeves and the paws are drawn again for each new pose. A frame is a dozen samples or more, a quarter of
+ * a millisecond apart, and nobody can see what a breath or a slow turn changes in that time. Painted from the pose on a
+ * grid, a hundredth of a unit a step or less, such samples share one drawing (Stage.redraw compares what each was painted
+ * from). Every part is still put where the pose itself has it. The grid takes the pose alone, never the drawing before,
+ * so a moment looks the same whichever way it is reached. */
+const fine = (v: number, steps = 16384) => Math.round(v * steps) / steps;
+/** A copy of a value with its numbers on that grid (a pair of numbers is a point, in rig units). `all` takes each of
+ * them, to tell two copies apart. */
+function onGrid<T>(v: T, all: unknown[], steps?: number): T {
+  if (Array.isArray(v)) return v.map(q => onGrid(q, all, v.length === 2 && typeof v[0] === 'number' ? 256 : steps)) as T;
+  if (v && typeof v === 'object') {
+    const copy = {} as T;
+    for (const key in v) { all.push(key); copy[key] = onGrid(v[key], all, steps); }
+    return copy;
+  }
+  const q = typeof v === 'number' ? fine(v, steps) as T : v;
+  all.push(q);
+  return q;
+}
+/** What of a pose the arms take, and what else falls on his back in the view from behind. */
+const ARM_KEYS = ['lean', 'lift', 'seat', 'sy', 'head', 'headTilt', 'tilt', 'turn', 'dx', 'dy', 'gait', 'grade', 'onBank', 'foldArms', 'armN', 'armF',
+  'reachN', 'reachF', 'reachNw', 'reachFw', 'reachK', 'reachKF', 'touchN', 'touchF', 'pointN', 'pointF'] as const satisfies readonly (keyof SqPose)[];
+const REAR_KEYS = ['yaw', 'nod', 'tail', 'tailBend', 'tailTip', 'tailCurl', 'tailLift'] as const satisfies readonly (keyof SqPose)[];
+const LENGTHS: readonly string[] = ['lift', 'dx', 'dy', 'tailLift'];
 
 // ---- a planted foot (the pose's plantN / plantF): the leg that reaches it ------------------------------------------
 /** The haunch can give a little way. Rising into a step uncovers the
@@ -2495,18 +2521,21 @@ function markOf(G: FaceGeo, hull: readonly Pt[]) {
   const turn = turnOf(G);
   let top = Infinity, low = -Infinity;
   for (const [, y] of hull) { top = Math.min(top, y); low = Math.max(low, y); }
-  return (phi: number, y: number): Pt => {
-    const level = clamp(y, top + 2, low - 2);
-    let left = Infinity, right = -Infinity, [ax, ay] = hull[hull.length - 1]!;
-    for (const [bx, by] of hull) {
-      if (ay < level !== by < level) {
-        const x = lerp(ax, bx, (level - ay) / (by - ay));
-        left = Math.min(left, x); right = Math.max(right, x);
-      }
-      [ax, ay] = [bx, by];
+  // The contour's two sides, a unit apart down the head: a face has some fifty marks, and each asks for them.
+  const first = Math.ceil(top + 1), left = new Float64Array(Math.floor(low - 1) - first + 1).fill(Infinity), right = new Float64Array(left.length).fill(-Infinity);
+  let [ax, ay] = hull[hull.length - 1]!;
+  for (const [bx, by] of hull) {
+    for (let i = Math.max(0, Math.floor(Math.min(ay, by) - first) + 1), end = Math.min(left.length - 1, Math.max(ay, by) - first); i <= end; i++) {
+      const x = lerp(ax, bx, (first + i - ay) / (by - ay));
+      if (x < left[i]!) left[i] = x;
+      if (x > right[i]!) right[i] = x;
     }
-    const s = Math.sin(clamp(phi * D2R + turn, -Math.PI / 2, Math.PI / 2));
-    return [s < 0 ? G.cx + (G.cx - left) * s : G.cx + (right - G.cx) * s, y];
+    [ax, ay] = [bx, by];
+  }
+  return (phi: number, y: number): Pt => {
+    const v = clamp(y, top + 2, low - 2) - first, i = Math.min(Math.floor(v), left.length - 2);
+    const s = Math.sin(clamp(phi * D2R + turn, -Math.PI / 2, Math.PI / 2)), side = s < 0 ? left : right;
+    return [G.cx + Math.abs(s) * (lerp(side[i]!, side[i + 1]!, v - i) - G.cx), y];
   };
 }
 /** What the head's painter needs of an eye: its place, its half-size as drawn there, how much of it shows. */
@@ -2744,7 +2773,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown: C
 }
 /** Eye whites stay in their sockets. Only the irises track a target. The top and bottom
  * edges meet at the same curve when shut, so a blink works even over a raised cheek. */
-function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, catchlight?: EyeLight, cell = 0) {
+function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, lights?: EyeLight, cell = 0) {
   const lift = clamp(ex.lidL + LIDS.cheek * ex.cheek);
   const blink = clamp((1 - p.eye) / LIDS.shut);
   const wide = eyeWidth(p, ex);
@@ -2806,7 +2835,8 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       ], () => c.fillRect(-32, -40, 64, 80));
       c.fillStyle = mixs(f.eye, '#000000', .6);
       c.fill(ell(dx + 2 * inner, dy - 2.7 + 2.01 * down, 17 + 7.9 * near, 18 + 2.5 * near));
-      catchlight?.(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
+      // (the iris clips the full gradient)
+      for (const [at, edge, mid, out] of lights?.[j] ?? []) gradE(c, dx + 16 * Math.cos(at), dy + 16 * Math.sin(at), 8, 14, [[0, edge], [.48, mid], [1, out]], at, true);
       // The cornea turns less than the iris. Let the light roll
       // in from the corner without pulling it along with a blink.
       const gy = dy - 16.31 + 7.01 * smootherstep(5, -10, dy);
@@ -3553,15 +3583,25 @@ function armRadii(k: number, hang: number, front: boolean): [number, number, num
 /** How far a pose has its paw on something, through a change from one hold to the next. */
 const holds = ({ arm: { over }, reach, weight }: Held): number =>
   over ? lerp(holds(over.was), holds(over.now), clamp(over.k)) : reach ? clamp(weight ?? 1) : 0;
-/** An outline's edge on the side he turns to, at a height. */
+/** An outline's edge on the side he turns to, at a height. Asked for a point at a time all along a part, so which
+ * stretches of the outline lie in each band of heights is listed once. */
 function edgeAt(line: Pt[], y: number) {
+  let bands = edgeBands.get(line);
+  if (!bands) {
+    edgeBands.set(line, bands = new Map());
+    for (let i = 0; i < line.length; i++) {
+      const a = Math.floor(line[i]![1] / 4), b = Math.floor(line[(i + 1) % line.length]![1] / 4);
+      for (let k = Math.min(a, b); k <= Math.max(a, b); k++) { const at = bands.get(k); if (at) at.push(i); else bands.set(k, [i]); }
+    }
+  }
   let x = -Infinity;
-  for (let i = 0; i < line.length; i++) {
+  for (const i of bands.get(Math.floor(y / 4)) ?? []) {
     const a = line[i]!, b = line[(i + 1) % line.length]!;
     if ((a[1] - y) * (b[1] - y) <= 0 && a[1] !== b[1]) x = Math.max(x, lerp(a[0], b[0], (y - a[1]) / (b[1] - a[1])));
   }
   return x;
 }
+const edgeBands = new WeakMap<Pt[], Map<number, number[]>>();
 /** Where a point of the far arm lies as he goes on round, `r` the arm's thickness there: what is inside the edge of his
  * chest draws in to it, so that the arm lies along that edge at its full thickness. `k` is how much of the way is left
  * and `out` how far the arm shows past the edge. */
@@ -3570,7 +3610,15 @@ function drawnIn({ edge, k, out }: FarSide, [u, v]: Pt, r: number): Pt {
   return k < 1 ? [u + (1 - k) * roundedFloor(edge(v) + out - r - u, 0, 12), v] : [u, v];
 }
 /** How far back to start an outline so that its edge comes over a part from the part's near side. */
-const before = (part: readonly Pt[], cover: Pt[]) => Math.min(0, ...part.map(([x, y]) => x - edgeAt(cover, y)).filter(Number.isFinite));
+function before(part: readonly Pt[], cover: Pt[]) {
+  let back = 0;
+  for (const [x, y] of part) { const d = x - edgeAt(cover, y); if (d < back) back = d; }
+  return back;
+}
+/** On the way into profile, `v` of it: how much shows of each view's drawings. The side's come over the front's, and
+ * the front's go once they are covered. What his edge sweeps over is gone by `SWEPT`. */
+const turnShows = (v: number) => ({ side: smootherstep(.1, .78, v), front: 1 - smootherstep(.78, .86, v) });
+const SWEPT = .62;
 
 function padTurn(arm: ArmSolved, pad = 0) {
   // The far palm can be mirrored again in the drawing. Use the
@@ -4268,24 +4316,13 @@ const PLUME_R = 197;
  * tick of rim */
 const PLUME_NAPE = 12;
 /** The curl turns about the inside of the crown. The turn grows from nothing over the trunk to all of it at the far
- * side of the roll and runs out again down the outer edge of the stem, so the plume bends as one soft form. In the
- * painter's coordinates: out from the body, down from the crown. */
-const CURL = { at: [112, 118] as Pt, out: [52, 246] as Pt, down: [216, 416] as Pt, max: .34 };
+ * side of the roll and runs out again down the outer edge of the stem, so the plume bends as one soft form. */
+const CURL = { at: [-112, -320] as Pt, across: [-52, -246] as Pt, down: [-222, -22] as Pt, max: .34 };
 const tipOf = (p: SqPose) => p.tailTip ? softLimit(p.tailTip, CURL.max, .6) : 0;
-function curlTurn(x: number, y: number, tip: number): Pt {
-  const w = smootherstep(CURL.out[0], CURL.out[1], x) * (1 - smootherstep(CURL.down[0], CURL.down[1], y));
-  if (!w || !tip) return [x, y];
-  const a = -tip * w, c = Math.cos(a), s = Math.sin(a), dx = x - CURL.at[0], dy = y - CURL.at[1];
-  return [CURL.at[0] + c * dx - s * dy, CURL.at[1] + s * dx + c * dy];
-}
 /** Position on the bent tail. Same arc and normal as the Stage sprite shader.
  * The anchor is at the root, with five units of atlas padding beyond the top. */
-function onTail([x, y]: Pt, scale: number, p: SqPose, out: Pt = [0, 0]): Pt {
-  const tip = tipOf(p);
-  if (tip) {
-    const q = curlTurn(-x, y - PLUME_TOP[1], tip);
-    x = -q[0]; y = q[1] + PLUME_TOP[1];
-  }
+function onTail(at: Pt, scale: number, p: SqPose, out: Pt = [0, 0]): Pt {
+  const [x, y] = curled(CURL, at, tipOf(p));
   const u = x * scale / Math.sqrt(p.tailCurl);
   const rise = -y * scale * p.tailCurl, a = -(p.tailBend ?? 0) * Math.min(0, y) / (PART_PAD - TAIL_BOX.y0);
   if (Math.abs(a) < 1e-5) {
@@ -4329,19 +4366,14 @@ const COIL_PLUME: Parameters<typeof profile>[0] = [
   [-35,188], [-35,86,33,0,165,0], [264,0,308,78,308,145], [308,234,206,238,192,174],
   [189,231,295,302,212,387], [178,425,140,441,75,442], [-28,445,-49,302,-35,188],
 ];
-function plumeProfile(coil: boolean, tip = 0) {
-  const at = coil ? COIL_PLUME : ROUND_PLUME;
-  const shape = profile(tip ? at.map(a => {
-    const b: number[] = [];
-    for (let i = 0; i < a.length; i += 2) b.push(...curlTurn(a[i]!, a[i + 1]!, tip));
-    return b;
-  }) as unknown as typeof at : at, 12);
+function plumeProfile(coil: boolean) {
+  const shape = profile(coil ? COIL_PLUME : ROUND_PLUME, 12);
   const notch = shape.corners[coil ? 3 : 5]!;
   const points = shape.points.map(([x, y]): Pt => [-x, y + PLUME_TOP[1]]);
   return { path: shape.path, roll: points.slice(0, notch + 1), stem: points.slice(notch) };
 }
 const roundPlume = plumeProfile(false), coiledPlume = plumeProfile(true);
-const plumeOf = (coil: boolean, tip = 0) => tip ? plumeProfile(coil, tip) : coil ? coiledPlume : roundPlume;
+const plumeOf = (coil: boolean) => coil ? coiledPlume : roundPlume;
 
 /** How far the head and the plume stand off the back: where each one's shadow lies from it (rig units). */
 const REAR_CAST = { head: [5, 21], plume: [17, 9] } as const;
@@ -4363,57 +4395,18 @@ function plumeCast(p: SqPose, R: { tailBase: Pt; tailAngle: number }, k: number,
   }).reverse());
 }
 
-// The ribbons are written as SVG paths. Read each one once, then
-// turn its control points with the curl.
-type Ribbon = [string, ...number[]][];
-const RIBBONS = new Map<string, Ribbon>();
-function ribbon(d: string, tip: number): Path2D {
-  if (!tip) return fixedPath(d);
-  let r = RIBBONS.get(d);
-  if (!r) {
-    r = [];
-    let x = 0, y = 0;
-    for (const [, k, list] of d.matchAll(/([MLHVCQZ])([^MLHVCQZ]*)/g)) {
-      const n = (list!.match(/-?\d*\.?\d+/g) ?? []).map(Number);
-      if (k === 'H') for (const v of n) r.push(['L', x = v, y]);
-      else if (k === 'V') for (const v of n) r.push(['L', x, y = v]);
-      else if (k === 'Z') r.push(['Z']);
-      else {
-        const step = k === 'C' ? 6 : k === 'Q' ? 4 : 2;
-        for (let i = 0; i < n.length; i += step) {
-          const a = n.slice(i, i + step);
-          r.push([k!, ...a]);
-          x = a[step - 2]!; y = a[step - 1]!;
-        }
-      }
-    }
-    RIBBONS.set(d, r);
-  }
-  const p = new Path2D();
-  for (const [k, ...n] of r) {
-    if (k === 'Z') { p.closePath(); continue; }
-    const q: number[] = [];
-    for (let i = 0; i < n.length; i += 2) q.push(...curlTurn(n[i]!, n[i + 1]!, tip));
-    if (k === 'M') p.moveTo(q[0]!, q[1]!);
-    else if (k === 'L') p.lineTo(q[0]!, q[1]!);
-    else if (k === 'Q') p.quadraticCurveTo(q[0]!, q[1]!, q[2]!, q[3]!);
-    else p.bezierCurveTo(q[0]!, q[1]!, q[2]!, q[3]!, q[4]!, q[5]!);
-  }
-  return p;
-}
-
-function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = false, tip = 0) {
+function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = false) {
   const { tailOuter: sun, tailAmber: gold, tailOrange: mid, tailCore: dark } = f;
   const rim = mixs(sun, f.tailStrand, .61), deep = f.tailDeep ?? mixs(dark, f.lid, 0.3);
   // Coordinates here run out from the body and down from the crown.
   // One roll of fur. The underside turns back into the lock before
   // the latter sweeps down to the ground. Keep their last tangent
   // inside the shape so no ray of sky cuts the roll in two in a bend.
-  const shape = plumeOf(darkTip === 'coil', tip).path();
+  const shape = plumeOf(darkTip === 'coil').path();
   const band = (path: string, top: string, low: string, y0 = 0, y1 = 437) => {
     const g = c.createLinearGradient(0, y0, 0, y1);
     g.addColorStop(0, top); g.addColorStop(1, low);
-    c.fillStyle = g; c.fill(ribbon(path, tip));
+    c.fillStyle = g; c.fill(fixedPath(path));
   };
   c.save(); c.scale(-1, 1); c.translate(0, PLUME_TOP[1]);
   c.fillStyle = dark; c.fill(shape); c.clip(shape);
@@ -5854,14 +5847,14 @@ export function coat(base: string, patch: Partial<FurPalette> = {}, cast: FurPal
 
 // One painter for the ordinary rig and a face on a new character.
 // Draw accessories (ears, hats) outside it. The caller saves the clip.
-function paintFace(c: C2, f: FurPalette, G: FaceGeo, p: SqPose, ex: Expr, crown: Crown, creamCheeks?: number, glasses = false, catchlight?: EyeLight, cell = 0) {
+function paintFace(c: C2, f: FurPalette, G: FaceGeo, p: SqPose, ex: Expr, crown: Crown, creamCheeks?: number, glasses = false, lights?: EyeLight, cell = 0) {
   const head = paintHeadAt(c, f, G, eyeSpots(G, eyeWidth(p, ex)), crown, creamCheeks);
   if (G.away) {
     if (G.away >= .63) return;
     c.clip(temple(G.away));
   }
   c.save(); c.clip(head);
-  paintEyesAt(c, f, G, ex, p, glasses, catchlight, cell);
+  paintEyesAt(c, f, G, ex, p, glasses, lights, cell);
   if (G.mouth.sx) paintMouthAt(c, f, G, ex, p, true, cell);
   c.restore();
   // The far eye tucks behind the bridge, especially on a nod.
@@ -6038,12 +6031,12 @@ export class Squirrel {
       // also replaces the bare chest in a straight-on view.
       if (separate.has(key)) {
         const make = () => bake(w, h, draw, { anchor, res: this.res, rim, live: true });
-        // A tail in motion is painted live. Only one held quite still needs this copy.
         // The haunch that goes behind the belly waits for a body that turns.
-        if (key === 'tail' || key === 'thighFar' || (key === 'quarter' && (g.vest || g.suit)) || (key === 'front' && g.suit)) hidden[key] = make;
+        if (key === 'thighFar' || (key === 'quarter' && (g.vest || g.suit)) || (key === 'front' && g.suit)) hidden[key] = make;
         else arts[key] = make();
       } else arts[key] = A.add(w, h, draw, { anchor, pad: PAD, rim });
     }
+    arts.tail!.curl = CURL;
     const opt = (k: string) => arts[k];
     this.parts = {
       ear: arts.ear!, earCup: opt('earCup'),
@@ -6065,6 +6058,16 @@ export class Squirrel {
     const v = bodyPast(view, p.turn);
     return v ? this.turning(p, v) : this.rigOf(p, view);
   }
+  /** The pose on the grid, its rig and its two sleeves: what his arms are painted from. The same ones for as long as he
+   * holds still. */
+  private ink(p: SqPose, view: SqView) {
+    const all: unknown[] = [view], q: SqPose = { ...BASE_POSE }, was = this.inked;
+    for (const key of view === 'away' ? [...ARM_KEYS, ...REAR_KEYS] : ARM_KEYS) Object.assign(q, { [key]: onGrid(p[key], all, LENGTHS.includes(key) ? 256 : undefined) });
+    if (was && was.all.length === all.length && all.every((v, i) => v === was.all[i])) return was;
+    const R = this.solve(q, view), front = endOn(view);
+    return this.inked = { all, p: q, R, near: this.sleeveKnots(R, R.armN, armK(q, 'N'), front), far: this.sleeveKnots(R, R.armF, armK(q, 'F'), front) };
+  }
+  private inked?: { all: unknown[]; p: SqPose; R: Rig; near: Knot[]; far: Knot[] };
   /** A front view's pose for the side view at the end of the turn, on the same slope. */
   private profileOf(p: SqPose) {
     return p.onBank ? inProfile(p) : this.onSlope(inProfile({ ...p, grade: 0 }), p.grade ?? 0);
@@ -7098,15 +7101,15 @@ export class Squirrel {
     const leg = (far: boolean) => {
       const a = this.legShape(F, far, p, 'front', far || suit ? 0 : 1), b = this.legShape(S, !far, q, 'side'), thigh = both(a.thigh, b.thigh);
       // (`over`: the far haunch as it lies on the belly)
-      const over = far || suit || lap ? thigh : both(this.legShape(F, far, p, 'front').thigh, b.thigh);
+      const over = far || suit || lap || v >= SWEPT ? thigh : both(this.legShape(F, far, p, 'front').thigh, b.thigh);
       return { thigh, over, foot: both(a.foot, b.foot), hip: lerpP(a.thigh.at, b.thigh.at, v) };
     };
     const side = (this.profileRays ??= rays(smoothOutline(slimX(SIDE_BODY, this.slim))));
     const body = (walk: number, tuck: number, turn: number) => turned(rays(smoothOutline(slimX(frontPoints(walk, tuck, turn), this.slim))), side, v);
     const torso = suit ? body(0, 0, 0) : body(clamp(p.gait ?? 0), 1 - R.quarter, R.quarter);
     // (a vest hangs wider than the fur at three quarters, and closes on him as he goes on)
-    const wide = rays(smoothOutline(slimX(coatPoints(clamp(p.gait ?? 0), R.quarter), this.slim)));
-    const coat = suit ? torso : { ...torso, line: turned(wide, rays(torso.line), smootherstep(0, .28, v)).line };
+    const wide = () => rays(smoothOutline(slimX(coatPoints(clamp(p.gait ?? 0), R.quarter), this.slim)));
+    const coat = suit || !this.spec.gear?.vest || v >= .28 ? torso : { ...torso, line: turned(wide(), rays(torso.line), smootherstep(0, .28, v)).line };
     // (the torso again, on the rig)
     const c = Math.cos(R.hipRoll), s = Math.sin(R.hipRoll);
     const flank = (R.spine?.outline?.(torso.line) ?? torso.line.map(([x, y]): Pt => [c * x - s * y * R.sy, s * x + c * y * R.sy])).map(q => addP(R.root, q));
@@ -7276,13 +7279,13 @@ export class Squirrel {
       if (turning) out.push(outlinePart('foot' + name, turning.foot.line, { point: world }));
       else lay('foot', foot);
     }
-    const shape = plumeOf(this.spec.darkTip === 'coil', tipOf(p));
+    const shape = plumeOf(this.spec.darkTip === 'coil'), curl = (line: Pt[]) => line.map(q => curled(CURL, q, tipOf(p)));
     const face = o.face ?? 1, k = this.plumeK(view, R);
     const tail = spriteSpace(TAIL_ART, ...world(R.tailBase), {
       sx: face * k / Math.sqrt(p.tailCurl), sy: k * p.tailCurl, scale,
       rot: face * R.tailAngle, bend: face * (p.tailBend ?? 0),
     });
-    out.push(outlinePart('plume', shape.roll, tail), outlinePart('tail', shape.stem, tail));
+    out.push(outlinePart('plume', curl(shape.roll), tail), outlinePart('tail', curl(shape.stem), tail));
     // The rear pack and straps are clipped inside their torso.
     // At three-quarter the side pouch narrows as it turns out of sight.
     if (gear?.backpack && (view === 'side' || view === 'front' && R.quarter)) {
@@ -7439,17 +7442,19 @@ export class Squirrel {
   }
 
   // The same sheet between three quarters and profile. Every part has both views' drawings, each filling the outline
-  // between the two, so that one can give way to the other without its edge showing double.
+  // between the two, so that one can give way to the other without its edge showing double. A drawing that doesn't show
+  // yet, or no longer does, keeps its place on the sheet and is left empty.
   private turningSheet(st: Stage, R: Rig, shapes: ReturnType<Squirrel['turningShapes']>, stride: number, noLegs: boolean) {
     const P = this.parts, { fur, gear: g } = this.spec, slim = this.slim, { v } = R.past!, q = R.quarter;
     // The middle of the chest, with a zip and all that is sewn beside it, goes round to the side he turns to.
     const round = smootherstep(0, .8, v);
     const live: Record<string, LiveCell> = {}, key: unknown[] = [this, 'turning', v, q, stride];
+    const shows = turnShows(v), seen = (side: boolean) => (side ? shows.side : shows.front) > .002, nothing = () => {};
     const within = (line: Pt[], frame: DOMMatrix) => { const s = new Path2D(); s.addPath(polyPath(line), frame.inverse()); return s; };
     const box = P.front;
     const worn = (name: string, m: typeof shapes.body, side: boolean, paint: (c: C2, shape: Path2D, frame: DOMMatrix) => void) => {
       const frame = side ? m.b : m.a;
-      live[name] = [box.w, box.h, box.w * box.ax, box.h * box.ay, c => { c.transform(...six(frame)); paint(c, within(m.line, frame), frame); }, box.rim, side];
+      live[name] = [box.w, box.h, box.w * box.ax, box.h * box.ay, seen(side) ? c => { c.transform(...six(frame)); paint(c, within(m.line, frame), frame); } : nothing, box.rim, side];
     };
     const cream = (frame: DOMMatrix) => { const s = new Path2D(); s.addPath(turnedCream(slim, q, !!g?.vest, v), frame.inverse()); return s; };
     if (g?.suit) {
@@ -7474,10 +7479,11 @@ export class Squirrel {
       }, 0, true];
     }
     if (!noLegs) {
-      const part = (name: string, m: typeof shapes.legN.thigh, w: number, h: number, side: boolean, beside: boolean, paint: (c: C2, shape: Path2D) => void, cover?: Pt[], gone = .62) => {
-        const frame = side ? m.side : m.front, dx = cover ? before(m.line, cover) * (1 - smootherstep(0, gone, v)) : 0;
+      const part = (name: string, m: typeof shapes.legN.thigh, w: number, h: number, side: boolean, beside: boolean, paint: (c: C2, shape: Path2D) => void, cover?: Pt[], gone = SWEPT, lies = true) => {
+        const frame = side ? m.side : m.front, drawn = seen(side) && lies && (!cover || v < SWEPT);
+        const dx = cover && drawn ? before(m.line, cover) * (1 - smootherstep(0, gone, v)) : 0;
         key.push(m.x, m.y, frame.a, frame.b, frame.c, frame.d, frame.e, frame.f);
-        live[name] = [w, h, w / 2, h / 2, c => {
+        live[name] = [w, h, w / 2, h / 2, !drawn ? nothing : c => {
           c.translate(-m.x, -m.y);
           c.save(); c.transform(...six(frame)); paint(c, within(m.line, frame)); c.restore();
           if (cover) { c.translate(dx, 0); c.globalCompositeOperation = 'destination-out'; c.fill(polyPath(cover)); }
@@ -7490,8 +7496,8 @@ export class Squirrel {
           : far ? paintThighFront(c, fur, slim, -angle, 0, 0, s) : paintThighFront(c, fur, slim, farSet(angle), 1, slide, s);
         part('thigh' + id, m.thigh, hw, 190, false, far, haunch(0));
         part('thighSide' + id, m.thigh, hw, 190, true, true, (c, s) => suit ? paintSuitThigh(c, slim, s) : paintThigh(c, fur, slim, s));
-        // (the far leg goes behind the belly, and the near haunch comes down over its own foot)
-        if (!far) part('thighOver' + id, m.over, hw, 190, false, true, haunch(farSlide(angle)), shapes.flank, .5);
+        // (the far leg goes behind the belly, where a standing one already is, and the near haunch comes down over its own foot)
+        if (!far) part('thighOver' + id, m.over, hw, 190, false, true, haunch(farSlide(angle)), shapes.flank, .5, !!suit || angle < 1);
       }
       for (const [id, m, far] of [['N', shapes.legN, false], ['F', shapes.legF, true]] as const) {
         const foot = (c: C2, s: Path2D) => paintFootFront(c, fur, far ? -FAR_TURN * q : q, suit, far || suit ? 0 : q * (1 - stride), false, s);
@@ -7596,14 +7602,7 @@ export class Squirrel {
       plume = { x: q.x, y: q.y, r: (PLUME_R + PLUME_NAPE) * k * 0.5 * (sxT + cu) * s * q.s, feather: 4, outside: true };
       return plume;
     };
-    // The curl moves on its own. Redraw the plume with it, on the
-    // same texel centres as the baked one at rest.
-    const tip = tipOf(p);
-    const tailArt = tip
-      ? st.redraw(TAIL_W, TAIL_H, -TAIL_BOX.x0, -TAIL_BOX.y0, this.res, c => paintTail(c, this.spec.fur, this.spec.darkTip, tip),
-        TAIL_RIM, [this, 'tail', tip], 'visible')
-      : P2.tail;
-    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; unlit?: Part; slice?: SpriteOpts['slice'] } = {}) => {
+    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number; curl?: number; unlit?: Part; slice?: SpriteOpts['slice'] } = {}) => {
       if (!a) return;
       // (a part drawn again without its edge light goes over a solid figure only: twice in a fade, it would show as a box,
       // and a silhouette is all edge)
@@ -7612,12 +7611,12 @@ export class Squirrel {
       const al = (again ? smootherstep(.9, 1, o.alpha ?? 1) : o.alpha ?? 1) * (o2.alpha ?? 1);
       if (al <= 0.002) return;
       const X = x + face * q[0] * s, Y = y + q[1] * s;
-      const geo = { rot: face * rot, sx: face * (o2.sx ?? 1) * s * (o2.scale ?? 1), sy: (o2.sy ?? 1) * s * (o2.scale ?? 1), anchor: o2.anchor, bend: o2.bend ? face * o2.bend : undefined };
+      const geo = { rot: face * rot, sx: face * (o2.sx ?? 1) * s * (o2.scale ?? 1), sy: (o2.sy ?? 1) * s * (o2.scale ?? 1), anchor: o2.anchor, bend: o2.bend ? face * o2.bend : undefined, curl: o2.curl };
       st.sprite(a, X, Y, {
         ...base, ...geo,
         tint: o2.tint ?? tint, alpha: al, rim: again ? 0 : rimK * (a.rim ?? 0) * (sil ? 3 : 1), rimColor: o2.rimColor ?? (sil ? sil.rim : undefined) ?? o.rimColor,
         sourceRim: again ? 0 : o2.srcRim ?? a.rim ?? 0, crop: o2.unlit, slice: o2.slice,
-        backRim: a === tailArt ? 1 : a === P2.ear ? .9 : undefined,
+        backRim: a === P2.tail ? 1 : a === P2.ear ? .9 : undefined,
       });
       if (again) return;
       const outer = o2.counter === 'outer'; // the tail: its rim is a silhouette edge, unclipped
@@ -7654,6 +7653,7 @@ export class Squirrel {
       k: kept ? 1 : lerp(1 - smootherstep(0, .48, past), 1, holds(heldBy(p, true))), out: lerp(3, -1, smootherstep(.4, .62, past)),
     };
     const nearLine = this.sleeveKnots(R, R.armN, rk, front), farLine = this.sleeveKnots(R, R.armF, rkF, front);
+    const ink = (P2.upper && P2.fore) || away ? this.ink(p, view) : undefined;
     const spine = (A: ArmSolved) => A === R.armF ? farLine : nearLine;
     let pawSide: Art | undefined;
     // Keep the upper arm behind the face. A raised forearm can then come
@@ -7665,8 +7665,8 @@ export class Squirrel {
     // Cutting that wrist away left the fingers floating on the glass.
     const wrap = p.reachN ? smootherstep(0, .72, p.reachNw ?? 1) : 0;
     const tuck = R.quarter * Math.max(hanging, smootherstep(6, 88, reach)) * (1 - wrap);
-    // How much of the side view's drawing shows over the front one.
-    const inSide = smootherstep(.1, .78, past), under = 1 - smootherstep(.78, 1, past);
+    // How much of the side view's drawing shows over the front one, and of that one.
+    const { side: inSide, front: under } = turnShows(past);
     // (the ruff or the vest slides off an arm as the arm comes round)
     const clear = 90 * smootherstep(0, .22, past);
     // (from the front an arm folded over the other lies on it, from the side the one nearest us does)
@@ -7693,41 +7693,43 @@ export class Squirrel {
         tone = mixs(tone, S.color, .44 * k / (weight + k));
         weight += k;
       }
-      if (weight) return { dx, dy, tone };
+      if (weight) return { dx: fine(dx, 256), dy: fine(dy, 256), tone };
     };
-    const paintArmFront = (c: C2, A: ArmSolved, K: Knot[], out: 1 | -1, part: number, grip: number, flatPaw: number, gleam?: ReturnType<typeof rearLight>) => {
+    const paintArmFront = (c: C2, R: Rig, A: ArmSolved, K: Knot[], out: 1 | -1, part: number, grip: number, flatPaw: number, clear: number, gleam?: ReturnType<typeof rearLight>) => {
       const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
         (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R, grip, flatPaw, away, gleam);
       if (!away && front && !g.suit && part !== 2 && P2.front && P2.body) revealChest(c, this.spec.fur, this.slim, !!g.vest, R.chest, A, K, joint, out, clear);
     };
     const sleeve = (A: ArmSolved, k: number, out: 1 | -1, part: 0 | 1 | 2) => {
-      const th = Math.sqrt(k) * (front ? .98 : 1);
-      const K = spine(A), grip = out === 1 ? wrapN : wrapF;
-      const flatPaw = clamp(Math.abs((out === 1 ? p.touchN : p.touchF)?.pad ?? 0));
-      if (P2.upper && P2.fore) {
+      if (!ink || !P2.upper || !P2.fore) return null;
+      // (painted from the pose on the grid, put where the arm itself is)
+      const { p: q, R: I } = ink, near = A === R.armN, a = near ? I.armN : I.armF, K = near ? ink.near : ink.far;
+      const th = Math.sqrt(armK(q, near ? 'N' : 'F')) * (front ? .98 : 1), v = I.past?.v ?? 0, slid = 90 * smootherstep(0, .22, v);
+      const grip = fine(near ? wrapN : wrapF), flatPaw = clamp(Math.abs((near ? q.touchN : q.touchF)?.pad ?? 0));
+      const span = (K: Knot[], A: ArmSolved) => {
         const xs = [K[0]!.x, A.sh[0], A.elbow[0], A.wrist[0]], ys = [K[0]!.y, A.sh[1], A.elbow[1], A.wrist[1]];
-        const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
-        const size = Math.max(188, Math.max(...xs) - Math.min(...xs) + th * 58, Math.max(...ys) - Math.min(...ys) + th * 58);
-        const scale = size / 208, gleam = rearLight(A);
-        // (in profile the arm grows out of the flank, and the cream no longer cuts across it)
-        const side = past ? st.redraw(208, 208, 104, 104, this.res, c => {
-          c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
-          paintSleeve(c, this.spec.fur, !!g.suit, A, K, false, -out, part, out < 0 && !g.suit && !g.vest && P2.body ? 'side' : undefined, 0, R, grip, flatPaw);
-        }, undefined, [this, 'side', out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, past, R.hipRoll, R.sy, R.bow, grip, flatPaw], part === 2 ? 'visible' : true) : undefined;
-        const arm = st.redraw(208, 208, 104, 104, this.res, c => {
-          c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
-          paintArmFront(c, A, K, out, part, grip, flatPaw, gleam);
-          if (away && !g.suit) {
-            c.save(); c.globalCompositeOperation = 'source-atop';
-            c.fillStyle = rearShade(this.spec.fur); c.fill(headCast(p, R, this.headK));
-            c.restore();
-          }
-        }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang, clear,
-          R.quarter, ...R.root, R.lean, R.hipRoll, R.sy, R.bow, !!(front && !g.suit && P2.front), !!P2.body, back, away, grip, flatPaw, gleam?.dx, gleam?.dy, gleam?.tone,
-          ...(away && !g.suit ? [...R.neck, R.headA, p.turn, p.yaw, p.nod] : [])], part === 2 ? 'visible' : true);
-        return { arm, side, x, y, scale };
-      }
-      return null;
+        const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), foot = Math.max(...ys);
+        return { x: (left + right) / 2, y: (top + foot) / 2, size: Math.max(right - left, foot - top) };
+      };
+      const { x: u, y: w, size } = span(K, a), { x, y } = span(spine(A), A);
+      const scale = Math.max(188, size + th * 58) / 208, gleam = rearLight(A);
+      // (in profile the arm grows out of the flank, and the cream no longer cuts across it)
+      const side = past && inSide > .002 ? st.redraw(208, 208, 104, 104, this.res, c => {
+        c.scale(1 / scale, 1 / scale); c.translate(-u, -w);
+        paintSleeve(c, this.spec.fur, !!g.suit, a, K, false, -out, part, out < 0 && !g.suit && !g.vest && P2.body ? 'side' : undefined, 0, I, grip, flatPaw);
+      }, undefined, [this, 'side', out, part, th, ...a.sh, ...a.elbow, ...a.wrist, a.aPaw, v, I.hipRoll, I.sy, I.bow, grip, flatPaw], part === 2 ? 'visible' : true) : undefined;
+      const arm = past && under <= .002 ? undefined : st.redraw(208, 208, 104, 104, this.res, c => {
+        c.scale(1 / scale, 1 / scale); c.translate(-u, -w);
+        paintArmFront(c, I, a, K, out, part, grip, flatPaw, slid, gleam);
+        if (away && !g.suit) {
+          c.save(); c.globalCompositeOperation = 'source-atop';
+          c.fillStyle = rearShade(this.spec.fur); c.fill(headCast(q, I, this.headK));
+          c.restore();
+        }
+      }, undefined, [this, front, out, part, th, ...a.sh, ...a.elbow, ...a.wrist, a.aPaw, a.hang, slid,
+        I.quarter, ...I.root, I.lean, I.hipRoll, I.sy, I.bow, !!(front && !g.suit && P2.front), !!P2.body, back, away, grip, flatPaw, gleam?.dx, gleam?.dy, gleam?.tone,
+        ...(away && !g.suit ? [...I.neck, I.headA, q.turn, q.yaw, q.nod] : [])], part === 2 ? 'visible' : true);
+      return { arm, side, x, y, scale };
     };
     // A raised forearm crosses the face only after its wrist rises past
     // the chin. A prop can split the drawing at the same elbow instead.
@@ -7743,12 +7745,12 @@ export class Squirrel {
       // Seen from the back, a folded hand passes behind the returning sleeve.
       const tucked = away && !part;
       if (tucked) fingers(A, paw, tn, alpha);
-      if (page) put(page.arm, [page.x, page.y], 0, { scale: page.scale, tint: tn, alpha: page.side ? alpha * under : alpha, srcRim: g.suit ? .46 : 0 });
-      if (page?.side) put(page.side, [page.x, page.y], 0, { scale: page.scale, tint: tn, alpha: alpha * inSide, srcRim: g.suit ? .46 : 0 });
+      if (page) for (const [a, k] of [[page.arm, past ? under : 1], [page.side, inSide]] as const)
+        put(a, [page.x, page.y], 0, { scale: page.scale, tint: tn, alpha: alpha * k, srcRim: g.suit ? .46 : 0 });
       if (part === 1) return;
       // Where the upper paw rests on the other sleeve, reuse its
       // cast on the chest. Leave fingers above their own wrist.
-      if (page && front && !part && p.foldArms && A === R.armF && nearCast && !across) {
+      if (page?.arm && front && !part && p.foldArms && A === R.armF && nearCast && !across) {
         const settle = first * smootherstep(.41, .8, foldWeight(p));
         const shade = g.suit ? ARM_CAST.gear : armCastTint(this.spec.fur).knee;
         if (settle) castOn(page.arm, [page.x, page.y], 0, page.scale, page.scale,
@@ -7816,11 +7818,11 @@ export class Squirrel {
     const castOn = (
       a: Art, at: Pt, rot: number, sx: number, sy: number,
       circles: ReturnType<typeof castRounds>, color: Col, alpha: number, inset = 0, bend = 0,
-      skirt?: { x: number; y: number; r: number }, anchor?: readonly [number, number], slice?: SpriteOpts['slice']
+      skirt?: { x: number; y: number; r: number }, anchor?: readonly [number, number], slice?: SpriteOpts['slice'], curl?: number
     ) => {
       const X = x + face * at[0] * s, Y = y + at[1] * s;
       const draw = {
-        ...base, rot: face * rot, sx: face * sx * s, sy: sy * s, bend: face * bend, anchor, slice,
+        ...base, rot: face * rot, sx: face * sx * s, sy: sy * s, bend: face * bend, curl, anchor, slice,
         tint: color, alpha, rim: 0, sourceRim: 0,
       };
       const shadowPath = inset
@@ -7861,11 +7863,11 @@ export class Squirrel {
         castOn(a, q, o.holdRot ?? 0, face * size, size, shadow.circles.slice(from), BLACK, .28 * shadow.alpha * k, 0, 0, undefined, o.holdAnchor, slice);
     };
     const armCastTail = (A: ArmSolved, rot: number, sx: number, sy: number) => {
-      const kS = ahead * unflat * smootherstep(0.6, 1, o.alpha ?? 1), a = tailArt;
+      const kS = ahead * unflat * smootherstep(0.6, 1, o.alpha ?? 1), a = P2.tail;
       if (!a || sceneClip || sil || kS <= 0.01) return;
       castOn(a, R.tailBase, rot, sx, sy, castRounds(A, ARM_CAST.tail),
         // (as deep as on a knee: the arm and the tail are one colour, and it is what sets them apart)
-        mul(armCastTint(this.spec.fur).knee), kS * (o.alpha ?? 1), 0, p.tailBend);
+        mul(armCastTint(this.spec.fur).knee), kS * (o.alpha ?? 1), 0, p.tailBend, undefined, undefined, undefined, tipOf(p));
     };
     // 0 the contact shadow, under it all (profile and front, on the ground or a seat)
     // (and none for a bake whose body was dropped: a second pass that draws only an arm over a prop)
@@ -7915,7 +7917,7 @@ export class Squirrel {
       const kN = (1 - ahead) * (1 - smootherstep(NAPE.open[0], NAPE.open[1], gap)) * smootherstep(0.6, 1, o.alpha ?? 1);
       if (kN > 0.02) put(P2.upper, addP(R.chest.root, rotP([NAPE.at[0] * this.slim, NAPE.at[1] * R.sy], R.chest.lean)), 0, { scale: (NAPE.r * kN) / 16, counter: false });
     }
-    const drawTail = () => put(tailArt, R.tailBase, R.tailAngle, { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // The body hides local lights. A backlight sees the plume.
+    const drawTail = () => put(P2.tail, R.tailBase, R.tailAngle, { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend, curl: tipOf(p) }); // The body hides local lights. A backlight sees the plume.
     if (!away) drawTail();
     if (!away && front) for (const A of [R.armF, R.armN]) armCastTail(A, R.tailAngle, tk / Math.sqrt(curl), tk * curl);
     const ex = exprOf(p);
@@ -7928,15 +7930,15 @@ export class Squirrel {
       const cuff = !g.suit || !apart ? 0 : split ? 1 : smootherstep(0, 1, o.holdWeight ?? 1);
       const turn = pad ? padTurn(arm, (first ? p.touchN : p.touchF)?.pad) : 0;
       const radius = pad ? wristRadius(first ? rk : rkF, front && !(near && !first)) : 18;
-      const how = [finger, curl, pad, hold, turn, radius, mouth, cuff, even] as const;
+      const how = [fine(finger), fine(curl), fine(pad), fine(hold), fine(turn), fine(radius), mouth === undefined ? mouth : fine(mouth), fine(cuff), fine(even)] as const;
       return { how, baked: !pad && !hold && mouth === undefined && !even, ink: (c: C2) => paintPaw(c, this.spec.fur, ...how) };
     };
     const hand = (arm: ArmSolved, finger: number, curl = 0, pad = 0, hold = 0, near = arm === R.armN) => {
       if (!P2.paw) return P2.pawPoint;
       const { how, baked, ink } = pawInk(arm, finger, curl, pad, hold, near);
       if (baked) {
-        if (!finger && !curl) return P2.paw;
-        if (finger === 1) return P2.pawPoint;
+        if (!how[0] && !how[1]) return P2.paw;
+        if (how[0] === 1) return P2.pawPoint;
       }
       const [w, h, y] = pad ? [92, 88, 44] : [84, 48, 24];
       return st.redraw(w!, h!, 24, y!, this.res, ink, 0, [this, ...how], 'visible');
@@ -7945,35 +7947,27 @@ export class Squirrel {
     const pawN = hand(R.armN, pointN, p.armN.curl, p.touchN?.pad, wrapN);
     const padF = farPad(p, front);
     const pawF = hand(R.armF, pointF, p.armF.curl, padF, wrapF);
-    // Reflections ride the iris. Paint them inside its clip and the socket
-    // so both the glance and the closing lid carry them out of sight.
-    const catchlight: EyeLight | undefined = !sources ? undefined : (c, iris, dx, dy) => {
-      const q = R.onHead(iris);
-      const cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
-      // (the iris clips the full gradient)
-      for (const n of srcNear(x + face * q[0] * s, y + q[1] * s)) {
-        const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
-        const theta = Math.atan2(wy, face * wx) - R.headA;
-        const light = n.S.color;
-        gradE(c, dx + 16 * Math.cos(theta), dy + 16 * Math.sin(theta), 8, 14, [
-          [0, css(light, clamp(.58 * n.w))],
-          [.48, css(light, clamp(.24 * n.w))],
-          [1, css(light, 0)],
-        ], theta, true);
-      }
-    };
+    // Reflections ride the iris. They are painted inside its clip and the socket, so both the glance and the closing
+    // lid carry them out of sight.
+    const catchlight = !sources ? undefined : (G: FaceGeo): EyeLight => G.eyes.map(e => {
+      const q = R.onHead([e.x, e.y]), cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
+      return srcNear(x + face * q[0] * s, y + q[1] * s).map(({ w, ux, uy, S }) => {
+        const wx = o.screen ? ux : ux * cr + uy * sr, wy = o.screen ? uy : -ux * sr + uy * cr, k = fine(w, 256);
+        return [fine(Math.atan2(wy, face * wx) - R.headA, 512), css(S.color, clamp(.58 * k)), css(S.color, clamp(.24 * k)), css(S.color, 0)];
+      });
+    });
     if (shapes && farther) {
       // From three quarters into profile. The arm and the leg on the side he turns to go behind him: they are there
       // from the start, and what still shows of them in front of the body goes round with the chest or is swept over.
       const stride = clamp(p.gait ?? 0), art = this.turningSheet(st, R, shapes!, stride, !!o.noLegs);
-      const over = 1 - smootherstep(.12, .62, past), shade = mul(FAR_TINT.map(k => lerp(1, k, past)) as RGB), sweeps = past < .62;
+      const over = 1 - smootherstep(.12, .62, past), shade = mul(FAR_TINT.map(k => lerp(1, k, past)) as RGB), sweeps = past < SWEPT;
       const side = inSide;
       // (once swept, a copy in front of him gives way to the same part behind him)
-      const swept = 1 - smootherstep(.46, .62, past);
+      const swept = 1 - smootherstep(.46, SWEPT, past);
       const slung = (alpha: number) => put(P2.backpack, lerpP(R.chest.root, R.root, past), lerp(R.chest.lean, R.hipRoll, past),
         { sx: lerp(this.slim * R.quarter, 1, past), sy: R.sy, bend: past * R.bow, counter: false, alpha });
       const part = (name: string, m: { x: number; y: number }, alpha = 1, mix = 1, tint?: Col) => {
-        put(art[name], [m.x, m.y], 0, { alpha, tint, srcRim: g.suit ? .28 : undefined });
+        put(art[name], [m.x, m.y], 0, { alpha: alpha * under, tint, srcRim: g.suit ? .28 : undefined });
         if (mix) put(art[name.replace(/(N|F)$/, 'Side$1')], [m.x, m.y], 0, { alpha: alpha * side * mix, tint, srcRim: g.suit ? .28 : undefined });
       };
       // (the arms' shadow on a leg, on its front drawing while that still shows)
@@ -8017,7 +8011,7 @@ export class Squirrel {
         const from = (before(inner, shapes.flank) - 6) * (1 - smootherstep(.16, .62, past));
         const page = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
-          paintArmFront(c, A, K, 1, section, grip, flatPaw);
+          paintArmFront(c, R, A, K, 1, section, grip, flatPaw, clear);
           if (paw) {
             // (inside its own outline, or the edge of a suit's cuff would run on over the sleeve)
             const mouth = paw.how[6];
@@ -8079,7 +8073,7 @@ export class Squirrel {
       // the body and what it wears
       if (!g.suit) { breast = art.front; flankFur = art.side; }
       // (one shadow for the two drawings of the body, or it comes out twice as dark)
-      for (const layer of [[[art.front, 1, 1 - side], [art.side, side, side]], [[art.vest, 1, 1]], [[art.straps, 1, 1]]] as [Art | undefined, number, number][][]) {
+      for (const layer of [[[art.front, under, 1 - side], [art.side, side, side]], [[art.vest, 1, 1]], [[art.straps, 1, 1]]] as [Art | undefined, number, number][][]) {
         for (const [a, alpha] of layer) put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false, alpha });
         for (const [cast, k] of [[farCast, 1], [nearCast, over]] as const) for (const [a, , w] of layer) armCast(a, cast, w * k);
       }
@@ -8100,7 +8094,8 @@ export class Squirrel {
         if (sweeps) part('footOverF', shapes.legF.foot, swept * (1 - side), 0);
       }
       const across = sweeps ? crossing(kept && split?.from === 'elbow' ? 1 : 0) : undefined;
-      across?.();
+      // (what is left of it by then is a unit wide, and the arm behind him where he holds it out)
+      across?.(1 - smootherstep(.54, SWEPT, past));
       if (!o.holdBoth) load(over, false);
       carried?.onChest();
       arm(false, 1);
@@ -8125,9 +8120,9 @@ export class Squirrel {
     if (front) {
       // End views share the step and the reach. A turn away takes
       // the hands behind the body and brings the plume to the front.
-      const turn = R.quarter, stride = clamp(p.gait ?? 0);
+      const turn = fine(R.quarter), stride = fine(clamp(p.gait ?? 0));
       const page = this.turnSheet(st, turn, stride, !!o.noLegs,
-        away ? { rig: R, sleeve: near && !cut('N') ? nearLine : undefined, reach: rk, pose: p } : undefined);
+        away && ink ? { rig: ink.R, sleeve: near && !cut('N') ? ink.near : undefined, reach: armK(ink.p, 'N'), pose: ink.p } : undefined);
       if (!away && !g.suit && P2.front) breast = page?.chest ?? (turn === 1 ? P2.quarter : P2.front);
       const torso = away ? page?.rear ?? P2.suitBack ?? P2.back : page?.suit ?? P2.suitFront ?? breast;
       const vest = away ? undefined : page?.vest ?? P2.vestFront, straps = away ? undefined : page?.straps ?? P2.straps;
@@ -8274,7 +8269,7 @@ export class Squirrel {
   /** The lock on the crown. A hat or a cap leaves no room for a long one. */
   private get crown(): Crown { return !this.spec.tuft || (this.spec.gear?.hat || this.spec.gear?.cap ? false : 'long'); }
   /** The head showing at the pose's turn, with its face and headgear projected together. */
-  private drawHead(st: Stage, put: PutFn, R: Rig, p: SqPose, ex: Expr, view: SqView, scale: number, catchlight?: EyeLight) {
+  private drawHead(st: Stage, put: PutFn, R: Rig, p: SqPose, ex: Expr, view: SqView, scale: number, catchlight?: (G: FaceGeo) => EyeLight) {
     // (a bake whose head parts were dropped, a scene's arm-only second pass, draws no head)
     if (!this.parts.ear) return;
     const G = faceAt(p, view), hk = this.headK;
@@ -8296,16 +8291,21 @@ export class Squirrel {
     const f = this.spec.fur;
     // Use the same raster and lighting at every angle. A separate eye layer on
     // a held head leaves a visible seam the moment the turn starts or ends.
+    // (nothing in it moves further than the head turns, so its grid can be wider than an arm's)
+    const at = (v = 0) => fine(v, 4096), look = { ...ex };
+    const q: SqPose = { ...p, turn: at(p.turn), yaw: at(p.yaw), nod: at(p.nod), eye: at(p.eye), mouth: at(p.mouth) };
+    const F = faceAt(q, view), lights = catchlight?.(F);
+    for (const key of EXPR_KEYS) look[key] = at(ex[key]);
     const face = st.redraw(292, 244, 140, 222, this.faceRes, c => {
-      paintFace(c, f, G, p, ex, this.crown, this.spec.creamCheeks, g.glasses, catchlight, cell);
-    }, .45, catchlight ? undefined : [this, cell, G.yaw, G.drop, G.away, p.eye, p.mouth, ...EXPR_KEYS.map(key => ex[key])], 'visible');
+      paintFace(c, f, F, q, look, this.crown, this.spec.creamCheeks, g.glasses, lights, cell);
+    }, .45, [this, cell, F.yaw, F.drop, F.away, q.eye, q.mouth, ...EXPR_KEYS.map(key => look[key]), ...(lights?.flat(2) ?? [])], 'visible');
     put(face, R.neck, R.headA, { scale: hk });
     // The light along the head's edge is for the fur. As a turn brings the far eye up to that edge its white took the
     // light's colour and looked sore. The same drawing goes over the eye once more there, without the light.
-    const far = eyeSpots(G, eyeWidth(p, ex))[1]!, k = far.vis * smootherstep(24, 40, G.yaw);
+    const far = eyeSpots(F, eyeWidth(q, look))[1]!, k = far.vis * smootherstep(24, 40, F.yaw);
     if (k > .002) put(face, R.neck, R.headA, { scale: hk, alpha: k, unlit: eyeBox(face, far) });
     if (g.hat || g.cap) {
-      const hat = st.redraw(314, 152, 140, 248, this.res, c => g.hat ? paintHatT(c, G) : paintCapT(c, G), 0.4, [this, G.yaw, G.away, g.hat], 'visible');
+      const hat = st.redraw(314, 152, 140, 248, this.res, c => g.hat ? paintHatT(c, F) : paintCapT(c, F), 0.4, [this, F.yaw, F.away, g.hat], 'visible');
       put(hat, R.neck, R.headA, { scale: hk });
     }
   }
@@ -8320,7 +8320,9 @@ interface Laid { line: Pt[]; at: Pt; turn: number; sx: number; sy: number }
 type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; unlit?: Part }) => void;
 /** a part of a drawing, as shares of it: left, top, right, bottom */
 type Part = readonly [number, number, number, number];
-type EyeLight = (c: C2, iris: Pt, dx: number, dy: number) => void;
+/** The lights in each of his eyes: which way each one is, in the head's own frame, and its colour from the edge of the
+ * iris inward. */
+type EyeLight = (readonly [at: number, edge: string, mid: string, out: string])[][];
 const BLACK: RGB = [0, 0, 0];
 /** a colour (hex or linear) times a linear multiply */
 function mulCol(c: Col, t: RGB): RGB {

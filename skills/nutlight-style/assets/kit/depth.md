@@ -276,8 +276,12 @@ export default class Library extends Scene {
   `order`. Create the one you want on top last. With separate panes keep a real gap so
   the nearer wash comes last. For opaque drawings, combine the paint or leave space.
   Two solid surfaces that coincide can flicker where they compete for the same depth.
-  For a hand that wraps a prop, draw the layers in
+  Drawings placed one by one at different angles, like a ladder leaning on shelves, are compared
+  where they overlap in the picture. For a hand that wraps a prop, draw the layers in
   one card. Depth order alone can't check an elbow against a table.
+- The edges of a `support` come out smooth, and so does the line where a painted floor or the top of
+  a support cuts off what stands on it. A mesh of your own in `st.world` keeps hard edges. They show
+  as stairs in the preview and in a still, and a final render averages more pictures to smooth them.
 - Batch many solid copies once with `st.batch(pieces, [visitor])`. Use one texture (`N.pack` for
   several designs), matching shadow settings and order. Keep moving the individual meshes.
   List each separate card or mesh that crosses the group so the edges blend in the right order.

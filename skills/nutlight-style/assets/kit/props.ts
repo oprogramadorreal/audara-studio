@@ -1666,50 +1666,94 @@ const STREAMS = [
 function dataRoad(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts, k: number, s0: number, s1: number, lit: DrawOpts) {
   const w = o.width ?? 14, W = 2.2 * w, gl = o.glow ?? 1, P = o.packets, seed = P?.seed ?? 1, len = path.len, pace = P?.speed || 6 * w;
   const wide = (s: number) => o.scale?.(s / len) ?? 1;
-  // gathered at both ends, as if it left through a port
-  const across = (s: number) => wide(s) * W * (0.24 + 0.76 * smootherstep(0, 4.5 * W, Math.min(s, len - s)));
-  const at = (s: number, off: number) => { const q = path.at(s), m = off * across(s); return { x: q.x - Math.sin(q.angle) * m, y: q.y + Math.cos(q.angle) * m, angle: q.angle }; };
+  // The road at stations along it: the path's own points, but no closer than a line needs them and none far apart. Each
+  // is its middle, and the way from there to where its bundle ends on the right. All the streams follow the same ones, so
+  // a run of light that slides along never changes the curve it is on.
+  const road: { s: number; x: number; y: number; u: number; v: number; z: number }[] = [];
+  path.pts.forEach((p, j) => {
+    const s = path.L[j]!, a = road[road.length - 1], room = a ? s - a.s : 0;
+    if (!a) road.push({ s, x: p.x, y: p.y, u: 0, v: 0, z: 1 });
+    else if (room >= 0.4 * w || (room > 0 && s === len)) for (let i = 1, n = Math.ceil(room / w); i <= n; i++)
+      road.push({ s: lerp(a.s, s, i / n), x: lerp(a.x, p.x, i / n), y: lerp(a.y, p.y, i / n), u: 0, v: 0, z: 1 });
+  });
+  road.forEach((q, i) => {
+    const a = road[i - 1] ?? q, b = road[i + 1] ?? q, dx = b.x - a.x, dy = b.y - a.y;
+    q.z = wide(q.s);
+    // (gathered at both ends, as if it left through a port)
+    const m = q.z * W * (0.24 + 0.76 * smootherstep(0, 4.5 * W, Math.min(q.s, len - q.s))) / (Math.hypot(dx, dy) || 1);
+    q.u = -dy * m; q.v = dx * m;
+  });
+  /** the last station at or before s, of those with one after it */
+  const before = (s: number) => {
+    let lo = 0, hi = road.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (road[mid]!.s <= s) lo = mid; else hi = mid; }
+    return lo;
+  };
+  const at = (s: number, off: number, i = before(s)) => {
+    const a = road[i]!, b = road[i + 1]!, f = clamp((s - a.s) / (b.s - a.s));
+    return { x: lerp(a.x + off * a.u, b.x + off * b.u, f), y: lerp(a.y + off * a.v, b.y + off * b.v, f), z: lerp(a.z, b.z, f) };
+  };
   const ember = mixs(R.c.packet, R.c.code3, 0.5), ink = { warm: R.c.packet, deep: mixs(R.c.packet, ember, 0.6), cool: R.c.conduitGlow }, core = mixs(R.c.packet, R.c.lampLight, 0.6);
-  const power = { warm: 1.16, deep: 1.05, cool: 1.3 }, on = k * (0.7 + 0.3 * gl), step = Math.max(5, 0.5 * w);
-  // Its light on the air and on what it lies on: blue all round, and close in the warmth of the streams.
-  if (gl > 0.02) for (let s = s0 + W * 0.3; s < s1; s += W * 0.7 * Math.max(0.3, wide(s))) {
-    const q = path.at(s), r = wide(s) * W;
-    // (at a port the blue holds back: the light there is the room's)
-    st.glow(q.x, q.y + r * 0.3, r * 2.3, R.c.conduitGlow, { ...lit, gain: 0.08 * k * gl * smootherstep(0.5 * W, 9 * W, Math.min(s, len - s)), k: 2 });
-    st.glow(q.x, q.y, r * 1.3, ember, { ...lit, gain: 0.16 * k * gl, k: 2.2 });
-  }
-  STREAMS.forEach(([off, thick, tone, quick, long, share], i) => {
-    const run = long * W * 0.5, v = pace * quick, start = t * v + run * hash(seed, i, 41);
-    const glint = (g: number) => {
-      if (g <= s0 || g >= s1) return;
-      const q = at(g, off), r = wide(g) * W * 0.075;
-      st.glow(q.x, q.y, r * 5, ink.warm, { ...lit, gain: 0.5 * on }); st.disc(q.x, q.y, r, R.c.code4, { ...lit, gain: 2.5 * on, add: 0.4 });
+  const power = { warm: 1.16, deep: 1.05, cool: 1.3 }, on = k * (0.7 + 0.3 * gl);
+  // Its light on the air and on what it lies on: blue all round, and close in the warmth of the streams. Soft discs this
+  // far apart run together without a ripple.
+  if (gl > 0.02) st.withOneGlow(() => {
+    const row = (step: number, disc: (x: number, y: number, r: number, s: number) => void) => {
+      for (let s = s0 + W * 0.3; s < s1; s += W * step * Math.max(0.3, wide(s))) { const q = at(s, 0); disc(q.x, q.y, q.z * W, s); }
     };
+    // (at a port the blue holds back: the light there is the room's)
+    row(1.4, (x, y, r, s) => st.glow(x, y + r * 0.3, r * 2.3, R.c.conduitGlow, { ...lit, gain: 0.16 * k * gl * smootherstep(0.5 * W, 9 * W, Math.min(s, len - s)), k: 2 }));
+    row(0.7, (x, y, r) => st.glow(x, y, r * 1.3, ember, { ...lit, gain: 0.16 * k * gl, k: 2.2 }));
+  });
+  const streams = STREAMS.map(([off, thick, tone, quick, long, share], i) => {
+    const run = long * W * 0.5, v = pace * quick;
+    return { off, thick: thick * W, tone, share, i, run, v, start: t * v + run * hash(seed, i, 41) };
+  });
+  // The part of a stream from u to e, through every station between: how bright and how wide it is at each point. `more`:
+  // points it bends at besides.
+  const stretch = (off: number, u: number, e: number, look: (s: number) => number, a: number, thin: number, more: readonly number[] = []) => {
+    const pts: { x: number; y: number; a: number; w: number }[] = [];
+    let i = before(u), n = 0;
+    const put = (s: number) => { const q = at(s, off, i), f = look(s); pts.push({ x: q.x, y: q.y, a: a + (1 - a) * f, w: q.z * (thin + (1 - thin) * f) }); };
+    put(u);
+    for (; ; i++) {
+      const s = i + 2 < road.length ? Math.min(e, road[i + 1]!.s) : e;
+      for (; n < more.length && more[n]! < s; n++) if (more[n]! > u) put(more[n]!);
+      if (s >= e) break;
+      put(s);
+    }
+    put(e);
+    return pts;
+  };
+  for (const { off, thick, tone, share, i, run, start } of streams) {
     if (share === 1) {
-      const m = Math.max(1, Math.ceil((s1 - s0) / step));
-      const body = Array.from({ length: m + 1 }, (_, j) => {
-        const s = lerp(s0, s1, j / m), swell = 0.5 + 0.5 * Math.cos((TAU * (s - start)) / run);
-        return { ...at(s, off), a: 0.62 + 0.38 * swell, w: wide(s) * (0.6 + 0.4 * swell) };
-      });
+      const body = stretch(off, s0, s1, s => 0.5 + 0.5 * Math.cos((TAU * (s - start)) / run), 0.62, 0.6);
       // Gold, with a pale thread of heat down the middle of it.
-      st.line(body, thick * W * 1.2, ink[tone], { ...lit, gain: power[tone] * on, add: 0.2, feather: thick * W * 0.3 });
-      st.line(body, thick * W * 0.34, core, { ...lit, gain: 1.24 * on, add: 0.15, feather: thick * W * 0.12 });
-      for (let n = Math.ceil((s0 - start) / run); n * run + start < s1; n++) glint(n * run + start);
-      // Small lights ride along it, evenly, as beads on a string.
-      const bead = W * (i ? 1.25 : 0.9), first = Math.ceil((s0 - t * v * 0.5) / bead) * bead + t * v * 0.5;
-      for (let g = first; g < s1; g += bead) { const q = at(g, off); st.disc(q.x, q.y, wide(g) * W * 0.05, R.c.code4, { ...lit, gain: 2 * on, add: 0.5 }); }
-      return;
+      st.line(body, thick * 1.2, ink[tone], { ...lit, gain: power[tone] * on, add: 0.2, feather: thick * 0.3 });
+      st.line(body, thick * 0.34, core, { ...lit, gain: 1.24 * on, add: 0.15, feather: thick * 0.12 });
+      continue;
     }
     for (let n = Math.floor((s0 - start) / run) - 1; n * run + start < s1; n++) {
       // each run keeps its own length all the way along
       const a = n * run + start, l = run * share * (0.72 + 0.28 * hash(seed, i, n, 42)), b = a + l, u = Math.max(a, s0), e = Math.min(b, s1);
       if (e - u < 1) continue;
-      const pts: { x: number; y: number; a: number; w: number }[] = [], m = Math.max(1, Math.ceil((e - u) / step)), tip = Math.min(l * 0.4, W * 0.9);
-      for (let j = 0; j <= m; j++) {
-        const s = lerp(u, e, j / m), f = clamp(Math.min(s - a, b - s) / tip);
-        pts.push({ ...at(s, off), a: 0.25 + 0.75 * f, w: wide(s) * (0.4 + 0.6 * f) });
+      const tip = Math.min(l * 0.4, W * 0.9);
+      st.line(stretch(off, u, e, s => clamp(Math.min(s - a, b - s) / tip), 0.25, 0.4, [a + tip, b - tip]), thick, ink[tone], { ...lit, gain: power[tone] * on, add: 0.2, feather: thick * 0.22 });
+    }
+  }
+  // The lights that ride on the two at its core: a glint where each swell is brightest, and small ones evenly along them,
+  // as beads on a string.
+  st.withOneGlow(() => {
+    for (const { off, share, i, run, v, start } of streams) {
+      if (share < 1) continue;
+      for (let n = Math.ceil((s0 - start) / run); n * run + start < s1; n++) {
+        const g = n * run + start;
+        if (g <= s0) continue;
+        const q = at(g, off), r = q.z * W * 0.075;
+        st.glow(q.x, q.y, r * 5, ink.warm, { ...lit, gain: 0.5 * on }); st.disc(q.x, q.y, r, R.c.code4, { ...lit, gain: 2.5 * on, add: 0.4 });
       }
-      st.line(pts, thick * W, ink[tone], { ...lit, gain: power[tone] * on, add: 0.2, feather: thick * W * 0.22 });
+      const bead = W * (i ? 1.25 : 0.9), first = Math.ceil((s0 - t * v * 0.5) / bead) * bead + t * v * 0.5;
+      for (let g = first; g < s1; g += bead) { const q = at(g, off); st.disc(q.x, q.y, q.z * W * 0.05, R.c.code4, { ...lit, gain: 2 * on, add: 0.5 }); }
     }
   });
 }

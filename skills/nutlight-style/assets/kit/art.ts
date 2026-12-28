@@ -15,6 +15,7 @@ import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from 
 import { ACTS } from './palette';
 import { cell, sheet } from './sheet';
 import { through } from './limb';
+import type { Curl } from './bend';
 import { flexPad, type Flex } from './stir';
 
 // ------------------------------------------------------------------------------------------------------------
@@ -38,6 +39,8 @@ export interface Art {
   ox?: number; oy?: number;
   /** How it gives in the wind, from the painter's origin (Stage.stir). */
   flex?: Flex;
+  /** A part of it that turns by itself, from its anchor (Stage.sprite's `curl`). */
+  curl?: Curl;
   /** A repeating sheet that passes by itself, in art units per second to the right (Stage.stir). */
   drift?: number;
 }

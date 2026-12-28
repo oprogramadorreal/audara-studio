@@ -923,6 +923,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   scales. Their depth keys differed by rounding alone. A small preference for creation
   order in the sorting calculation breaks the tie without moving the ink or changing
   the player's sorter.
+  A sheet at an angle has no one depth to sort by. A ladder leaning on shelves was drawn before
+  them, and a strip of bare wall showed under each rung. Where two such sheets share a patch of
+  the picture, the ray through the middle of the patch now says which stands in front.
   Where the pieces meet edge to edge, even a fraction of a clear texel can flash between
   them. A repeating wall or floor can use a single surface with the texture wrapping across
   each join. The painting fills a whole number of texels even at a fractional scale.
@@ -1213,6 +1216,18 @@ the user's own library. They wanted it repeatable without a session reading the 
   tuft of grass is painted a few times and stamped, thousands of marks in one tone go down as one path, and a nebula is
   worked out on the graphics card. The examples hold more than they did in 0.30.0, and most open in half to two thirds
   of the time.
+- **A hard edge is paid for many times over.** A final frame is the average of pictures taken while the shutter is
+  open: 12 to start with, then 36, 108 or 324, until two halves of them agree. The edge of a block, or the line where a
+  floor cuts off the paper that stands on it, falls on whole pixels. As the camera moves it keeps the halves apart, and
+  one frame of the post office took nine times the pictures of another. Once the world is drawn those lines are gone
+  over again, one pixel wide, and each pixel takes in its neighbour from across the edge by the share of it that lies
+  there (`edges.ts`). It costs less than a tenth of a millisecond and works from what the frame already holds, so a
+  frame drawn twice is still the same frame, and a held one has clean edges too. The other half of the cost was
+  painting a character again for a move nobody can see. His pose is put on a fine grid before he is painted, so
+  pictures that fall on one point of it share the drawing, and what is drawn still depends on the pose alone. Turned
+  down: multisampling. It saved as many pictures, but where see-through drawings overlap a frame drawn twice came out a
+  rounding step apart, and in full floats each picture cost up to twice as much. Turned down too: a coarser grid for the
+  whole body in a turn. It took a third off, and slow breathing would have ticked.
 - **Painted in the order the references are painted.** Enlarged, they put down a lit silhouette first and then
   the same lobes in the body tone, moved off the light. Light is left only on the sunny side, in two or three
   tones. The kit had painted the body first and lit each lobe on its own. Lobes of one size at even steps read
@@ -1295,11 +1310,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   the edge of the cream or a jacket's zip, is one line in both on its way across, or it showed twice. A vest is one
   garment from every side: its back comes round behind the arm while its zip goes on to the edge. At three quarters it
   had been a bib on a bare back, and the rest of it faded in on the way to profile. The far arm keeps its full
-  thickness, comes in to lie along the edge of the chest, and is covered there from the inside. Squeezed sideways it had
-  shown a seam, and then a pointed sliver of a paw. A grip, a press or a hand on a wall holds all the way round, and a
-  palm resting flat on a desk has to come off first. What he carries in both arms goes round with him, from before his
-  chest to between the chest and the far arm, where the side view has it. The near arm comes over it first and then the
-  chest, each from the side it is on.
+  thickness, comes in to lie along the edge of the chest, and is covered there from the inside. The last sliver of it
+  fades, or it was gone from one frame to the next. Squeezed sideways it had shown a seam, and then a pointed sliver of
+  a paw. A grip, a press or a hand on a wall holds all the way round, and a palm resting flat on a desk has to come off
+  first. What he carries in both arms goes round with him, from before his chest to between the chest and the far arm,
+  where the side view has it. The near arm comes over it first and then the chest, each from the side it is on.
   `turnTo` makes it a step, with the eyes first and the tail last. `fromSide` turns a pose of the side view round, so a
   walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, with their depth and their
   footprints. A walker still walks in one view: a turn in the middle of a step would slide the foot that carries him.
@@ -1313,8 +1328,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   guide. The guide now opens with what is ready to use and what most often goes wrong. A rehearsal had stopped at the
   first fault, so five faults took five renders to find. It runs to the end and names each kind once, with when it
   begins and ends. A missed mark names the two calls that answer where to stand. Turned down: an error in place of the
-  notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in eight and never
-  waits for the GPU, and an export looks at them all).
+  notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one in eight, a render
+  looks once at each frame, and neither waits for the GPU).
 - **A name doesn't say how a thing looks.** A session new to the kit meets it as a list of painters. One gave its
   librarian `vest` and got someone from a road crew. It built a second project just to look round in, and asked for
   pictures before anything else. The guide now opens with seven pages of them: all that the kit draws, each thing under

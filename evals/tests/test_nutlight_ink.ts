@@ -1595,6 +1595,110 @@ try {
       renderer.dispose();
     }
   },group);
+  // A block ends where its triangles do, and a floor cuts off what stands on it. Both come out like the average of the same
+  // picture drawn eight times as large, and bit for bit the same however often they are drawn. Nothing else is touched:
+  // neither a card that only passes through a surface nor a walk, which plants its feet wherever its card stands.
+  const smooth = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const K = 8, w = 240, h = 135, sizes = [new T.WebGLRenderTarget(w, h), new T.WebGLRenderTarget(K * w, K * h)];
+    const flat = color => N.bake(24, 24, c => { c.fillStyle = color; c.fillRect(0, 0, 24, 24); });
+    // (its anchor is where it stands, and its ink runs on below that)
+    const sheet = color => { const a = N.bake(100, 160, c => { c.fillStyle = color; c.fillRect(8, 8, 84, 152); }); a.ay = .93; return a; };
+    const picture = (st, out, draw = () => {}) => {
+      const p = new Uint8Array(4 * out.width * out.height);
+      st.begin(out); st.clear('#101820'); draw(); st.show(); st.end();
+      renderer.readRenderTargetPixels(out, 0, 0, out.width, out.height, p);
+      return p;
+    };
+    const off = (st, fn) => { const own = st.smooth; st.smooth = () => {}; try { return fn(); } finally { st.smooth = own; } };
+    const got = {}, stages = [];
+    const make = () => { const st = new N.DepthStage({ renderer, W: 1920, H: 1080, params: {}, id: 'edges' + stages.length }, N.rig('city')); stages.push(st); return st; };
+    try {
+      {
+        const st = make(), faces = { front: flat('#d03020'), top: flat('#f0f0e0'), side: flat('#2040c0') };
+        st.place(flat('#305040'), 9, [0, 0, 0], { facing: 'ground' });
+        const box = st.support([1.3, .8, .9], [.5, 0, .2], faces), far = [0, 1, 2].map(i => st.support([.5, .3 + .3 * i, .5], [-1.6 + .55 * i, 0, -1.4], faces));
+        box.rotation.y = .43;
+        st.batch(far);
+        st.place(sheet('#30e080'), .55, [-.7, 0, .6]);
+        st.place(sheet('#f0c020'), .3, [.45, .8, .25]);
+        // (how far the picture is from the average of the large one, in levels: the mean over the edges, and the worst)
+        const compare = () => {
+          const small = picture(st, sizes[0]), large = picture(st, sizes[1]);
+          let sum = 0, n = 0, bad = 0;
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            let far = 0, mixed = 0;
+            for (let c = 0; c < 3; c++) {
+              let all = 0, low = 255, high = 0;
+              for (let v = 0; v < K; v++) for (let u = 0; u < K; u++) {
+                const p = large[4 * ((y * K + v) * w * K + x * K + u) + c];
+                all += p; low = Math.min(low, p); high = Math.max(high, p);
+              }
+              far = Math.max(far, Math.abs(all / K / K - small[4 * (y * w + x) + c])); mixed = Math.max(mixed, high - low);
+            }
+            if (mixed > 40) { sum += far; n++; if (far > 45) bad++; }
+          }
+          return { mean: sum / n, n, bad };
+        };
+        got.views = [[[-2.6, 2.4, 5], [0, .4, 0]], [[1.9, 1.5, 4.4], [.1, .4, 0]], [[.3, 3.1, 3.9], [.2, .3, 0]]].map(([from, at]) => {
+          st.view(from, at, 34);
+          const on = compare(), hard = off(st, compare), first = picture(st, sizes[0]);
+          st.view([0, 1, 6], [0, .4, 0], 41); picture(st, sizes[0]);
+          st.view(from, at, 34);
+          return { on, hard, same: picture(st, sizes[0]).every((v, i) => v === first[i]) };
+        });
+      }
+      {
+        const st = make(), who = st.drawing(1.2, [.7, 0, .3], { size: [100, 160], origin: [50, 149] });
+        st.place(flat('#305040'), 9, [0, 0, 0], { facing: 'ground' });
+        const through = st.place(sheet('#30e080'), .6, [-.6, -.4, .2]);
+        let walks = false;
+        const draw = () => { who.paint(st, (x, y) => st.rect(x, y - 60, 84, 150, '#e0a030')); if (walks) who.soles[0].lift = 0; };
+        st.view([-1.4, 1.6, 4.6], [0, .4, 0], 34);
+        const changed = () => { const a = picture(st, sizes[0], draw), b = off(st, () => picture(st, sizes[0], draw)); return a.filter((v, i) => v !== b[i]).length; };
+        got.standing = changed();
+        walks = true;
+        got.left = changed();
+        through.position.y = 0;
+        got.stood = changed();
+      }
+      {
+        // A ladder close before a long shelf, both before a wall and at an angle to the eye. By their middles the ladder can
+        // be the farther one. Its soft edge must still lie over the shelf, and not over the wall behind them.
+        const st = make(), all = [], put = (color, [u, v], width, x, z) => {
+          all.push([st.place(N.bake(u, v, c => { c.fillStyle = color; c.fillRect(0, 0, u, v); }), width, [0, 0, 0], { facing: 'fixed' }), x, z]);
+        };
+        put('#ff0000', [300, 200], 9, 0, -1);
+        put('#00ff00', [400, 60], 4, 1.45, 0);
+        put('#0000ff', [20, 120], .16, -.2, .03);
+        got.order = [-.7, -.35, -.1, 0, .1, .35, .7].map(turn => {
+          const c = Math.cos(turn), s = Math.sin(turn), to = (x, z) => [x * c + z * s, 0, z * c - x * s];
+          for (const [piece, x, z] of all) { piece.position.set(...to(x, z)); piece.rotation.y = turn; }
+          st.view([0, .2, 5], [.2, 0, 0], 21);
+          const p = picture(st, sizes[0]), [a, b] = [-.34, .5].map(x => new T.Vector3(...to(x, 0)).project(st.eye));
+          let wall = 0;
+          for (let x = Math.ceil((1 + a.x) * w / 2); x < (1 + b.x) * w / 2; x++) wall = Math.max(wall, p[4 * (Math.floor((1 + a.y) * h / 2) * w + x)]);
+          return { turn, wall };
+        });
+      }
+      return got;
+    } finally {
+      for (const st of stages) st.dispose();
+      for (const out of sizes) out.dispose();
+      renderer.dispose();
+    }
+  });
+  for (const { on, hard, same } of smooth.views) {
+    assert.ok(on.n > 300 && hard.mean > 20 && hard.bad > 60, `the view has hard edges to smooth: ${JSON.stringify(hard)}`);
+    assert.ok(on.mean < .4 * hard.mean && on.bad < .2 * hard.bad, `edges come out smooth: ${JSON.stringify({ on, hard })}`);
+    assert.ok(same, 'the same picture however often it is drawn');
+  }
+  assert.ok(smooth.standing > 0 && smooth.stood > 0, 'the line where a floor cuts off a sheet that stands on it');
+  assert.equal(smooth.left, 0, 'no line under a walk, or where a card passes through');
+  for (const { turn, wall } of smooth.order) assert.ok(wall < 6, `the wall shows through the edge of a ladder before a shelf, turned by ${turn}: ${wall}`);
   // A dense moving group in one depth band. Compare the actual
   // premultiplied edges and holes with a draw per illustration.
   for (const sheet of [false, true])
@@ -1751,7 +1855,7 @@ try {
             ray.ray.intersectPlane(plane,hit);
             local.copy(hit).applyMatrix4(inv);
             const d = Math.max(Math.abs(local.x),Math.abs(local.y));
-            if (Math.abs(d-.5)<.002) continue;
+            if (Math.abs(d-.5)<.02) continue; // (the edge itself is smooth)
             const q = hit.distanceToSquared(source);
             const red = d>.5 || height<0 ? 0 : 255*.95*Math.max(0,1-q)**2/(1+12*q);
             if (Math.abs(red-data[4*(y*160+x)])>2) throw Error('Lamp on '+[face,i,x,y]);
@@ -4357,7 +4461,7 @@ try {
   await page.evaluate(async () => {
     const T = await import('/@id/three');
     const N = await import('/src/nutlight/index.ts');
-    const { W, H, makeRT, clearRT } = await import('/src/engine/gl.ts');
+    const { W, H, makeRT, clearRT, SUBFRAME } = await import('/src/engine/gl.ts');
     const renderer = new T.WebGLRenderer(), R = N.rig('morning'), out = makeRT(), warn = console.warn, said = [];
     renderer.autoClear = false;
     const px = new Uint16Array(4), scale = out.width / W, stages = [];
@@ -4378,31 +4482,44 @@ try {
       st.end();
       return at(700, 1040);
     };
-    const expect = (n, ...words) => {
+    // (the answer comes a moment after the frame, so that no frame waits for it)
+    const expect = async (n, ...words) => {
+      for (let i = 0; i < 200 && said.length < n; i++) await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 25));
       if (said.length !== n || words.some((w) => !said[n - 1].includes(w))) throw Error('Bare edge: ' + n + ' of ' + words + ', got ' + JSON.stringify(said));
     };
     console.warn = (...a) => said.push(a.join(' '));
     try {
       const short = stage('short'), a = frame(short, 1000, [1, 0, 0]), b = frame(short, 1000, [0, 0, 1]);
       if (a !== b || a === at(700, 500)) throw Error('A gap kept the frame before: ' + [a, b]);
-      expect(1, "'short'", 'bottom edge', '80 px deep on 100%');
+      await expect(1, "'short'", 'bottom edge', '80 px deep on 100%');
       frame(stage('whole'), 1080, [1, 0, 0]);
-      expect(1);
+      await expect(1);
       const red = frame(stage('kept'), 1000, [1, 0, 0], true), one = T.DataUtils.toHalfFloat(1);
       if (red !== [one, 0, 0].join()) throw Error('Lost a backdrop to keep: ' + red);
-      expect(1);
+      await expect(1);
       const aside = stage('aside');
       aside.cam = N.cam(930, 540);
       frame(aside, 1100, [0, 0, 0]);
-      expect(2, "'aside'", 'left edge', '30 px deep on 100%', 'camera at 930, 540');
+      await expect(2, "'aside'", 'left edge', '30 px deep on 100%', 'camera at 930, 540');
       frame(stage('live', { export: false }), 1000, [0, 0, 0]);
-      for (let i = 0; i < 200 && said.length < 3; i++) await new Promise((r) => setTimeout(r, 10));
-      expect(3, "'live'", 'bottom edge');
+      await expect(3, "'live'", 'bottom edge');
       N.bake(40, 32, (c) => c.fillRect(-60, 0, 40, 32));
-      expect(4, '40 × 32', 'came out empty');
+      await expect(4, '40 × 32', 'came out empty');
       N.bake(40, 32, (c) => c.fillRect(2, 2, 3, 3));
-      expect(4);
+      await expect(4);
+      // A frame of a render is many samples. One of them asks, and none waits for the answer.
+      const asks = { readRenderTargetPixelsAsync: 0, readRenderTargetPixels: 0 }, many = stage('many');
+      for (const k in asks) { const was = renderer[k]; renderer[k] = function (...a) { asks[k]++; return was.apply(this, a); }; }
+      for (let i = 0; i < 24; i++) {
+        SUBFRAME.k = i % 12;
+        many.begin(out);
+        many.rect(1300, 540, 2600, 1080, '#224466');
+        many.end();
+      }
+      if (asks.readRenderTargetPixelsAsync !== 2 || asks.readRenderTargetPixels) throw Error('Looked for bare edges ' + JSON.stringify(asks) + ' times in two frames');
     } finally {
+      SUBFRAME.k = -1;
       console.warn = warn;
       for (const st of stages) st.dispose();
       out.dispose();
@@ -4572,6 +4689,107 @@ try {
       renderer.dispose();
     }
   });
+  // A frame of a render is a dozen pictures or more, a quarter of a millisecond apart. What nobody can tell apart in them
+  // is drawn once, and still a moment looks the same whichever way it was reached.
+  const shared = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { curled } = await import('/src/nutlight/bend.ts');
+    const { W, H, makeRT } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer(), stand = N.POSE.stand;
+    const out = makeRT(W, H, { pxScale: .5, type: T.UnsignedByteType }), deep = makeRT(W, H, { pxScale: .5 });
+    renderer.autoClear = false;
+    const st = new N.Stage({ renderer, params: {}, W, H, id: 'shared' }, N.rig('hub'));
+    const [w, h] = [448, 384], px = new Uint8Array(4 * w * h), read = () => { renderer.readRenderTargetPixels(out, 246, 8, w, h, px); return px.slice(); };
+    const wipe = CanvasRenderingContext2D.prototype.clearRect, seen = { curl: 0, tail: [], still: {}, ways: ['', 0], glow: [] };
+    let paints = 0;
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) { paints++; return wipe.apply(this, a); };
+    const painted = (fn) => { const n = paints; fn(); return paints - n; };
+    const squirrel = (gear, more = {}) => new N.Squirrel({ ...N.CAST.amber, gear, ...more }, { height: 520 });
+    const bare = squirrel({}), vest = squirrel({ vest: true, cap: true }), suit = squirrel({ suit: true });
+    const show = (who, p, o) => { st.begin(out); st.clear('#8fa6c8'); who.draw(st, 960, 1000, p, { face: 1, ...o }); st.end(); };
+    try {
+      // The shader brings each spot of the paint to where the kit says it goes.
+      const spin = { at: [-112, -320], across: [-52, -246], down: [-222, -22] };
+      for (const spot of [[-112, -320], [-250, -300], [-200, -400], [-200, -200], [-150, -120], [-280, -260], [-60, -200]]) {
+        const art = { ...N.bakeAt(402, 486, 346, 468, (c) => { c.fillStyle = '#fff'; c.beginPath(); c.arc(spot[0], spot[1], 4, 0, 7); c.fill(); }), curl: spin };
+        for (const [turn, sx] of [[0, 1], [.34, 1], [-.34, 1], [.2, -1]]) {
+          st.begin(out);
+          st.clear('#000');
+          st.sprite(art, 960, 900, { curl: turn, sx, rim: 0 });
+          st.end();
+          read();
+          let n = 0, x = 0, y = 0;
+          for (let i = 0; i < w * h; i++) { const v = px[4 * i + 1]; n += v; x += v * (i % w + .5); y += v * (Math.floor(i / w) + .5); }
+          const [u, v] = curled(spin, spot, turn);
+          seen.curl = Math.max(seen.curl, Math.hypot(2 * (246 + x / n) - 960 - sx * u, 2 * (540 - 8 - y / n) - 900 - v) || (n ? 0 : 99));
+        }
+      }
+      // So a tail can curl as it likes and nothing is painted again, but for the shade it leaves on a back turned to us.
+      for (const view of ['side', 'front', 'back', 'away']) {
+        show(bare, { ...stand, tailTip: -.2 }, { view });
+        const was = read(), again = painted(() => show(bare, { ...stand, tailTip: .25 }, { view })), now = read();
+        seen.tail.push([view, again, was.filter((v, i) => Math.abs(v - now[i]) > 24).length]);
+      }
+      // A breath, a slow look round: a dozen samples share their drawings.
+      for (const [name, who, at, o] of [
+        ['front', bare, (t) => N.alive(stand, t, 3), { view: 'front' }], ['side', vest, (t) => N.alive(N.POSE.hold, t, 5), { view: 'side' }],
+        ['suit', suit, (t) => N.alive({ ...stand, turn: 1 }, t, 7), { view: 'front' }],
+      ]) {
+        const n = [];
+        for (let t = 2; t < 6; t += .4) { show(who, at(t), o); n.push(painted(() => { for (let i = 1; i < 12; i++) show(who, at(t + i / 3600), o); })); }
+        seen.still[name] = n.sort((a, b) => a - b)[n.length >> 1];
+      }
+      // Come to a moment straight from another pose, or up to it in steps too small to see.
+      const lamp = { x: 1200, y: 500, color: '#6CF5DC', r: 900 };
+      for (const [name, who, at, o] of [
+        ['turn', bare, (t) => N.turnTo(stand, t, 0), { view: 'front' }], ['turn in a vest', vest, (t) => N.turnTo(stand, t, 0), { view: 'front', sources: [lamp] }],
+        ['walk', bare, (t) => N.walk(t), { view: 'side' }], ['breath', suit, (t) => N.alive(N.POSE.point, t, 3), { view: 'front', sources: [lamp] }],
+        ['away', bare, (t) => N.alive({ ...stand, turn: .5 }, t, 3), { view: 'away', sources: [{ ...lamp, backlight: true }] }],
+      ]) for (const t of [.31, .47, .6]) {
+        show(who, N.POSE.cheer, o);
+        show(who, at(t), o);
+        const straight = read();
+        for (let i = 40; i >= 0; i--) show(who, at(t - i / 20000), o);
+        const slowly = read(), off = straight.reduce((m, v, i) => Math.max(m, Math.abs(v - slowly[i])), 0);
+        if (off > seen.ways[1]) seen.ways = [name + ' ' + t, off];
+      }
+      // Lights along a road are one glow: they light what lies behind them, not each other, in two draw calls.
+      const fine = new Uint16Array(4 * w * h);
+      const row = (back, together) => {
+        st.begin(deep);
+        st.rect(960, 540, 1920, 1080, '#28406a');
+        st.flush();
+        renderer.info.autoReset = false;
+        renderer.info.reset();
+        const lights = () => {
+          for (let i = 0; i < 30; i++) { const k = back ? 29 - i : i; st.glow(660 + 20 * k, 700, 90, k % 2 ? '#ffb45c' : '#5cc8ff', { gain: .5, lands: .8 }); }
+        };
+        if (together) st.withOneGlow(lights); else lights();
+        st.flush();
+        const calls = renderer.info.render.calls;
+        renderer.info.autoReset = true;
+        st.end();
+        renderer.readRenderTargetPixels(deep, 246, 8, w, h, fine);
+        return { calls, px: Array.from(fine, (v) => 255 * T.DataUtils.fromHalfFloat(v)) };
+      };
+      const one = row(false, true), other = row(true, true), apart = row(false, false);
+      seen.glow = [one.calls, apart.calls, one.px.reduce((m, v, i) => Math.max(m, Math.abs(v - other.px[i])), 0)];
+      return seen;
+    } finally {
+      CanvasRenderingContext2D.prototype.clearRect = wipe;
+      st.dispose();
+      out.dispose();
+      deep.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log({ shared });
+  assert.ok(shared.curl < .5, 'the shader turns a curl elsewhere than the kit says: ' + shared.curl);
+  for (const [view, again, moved] of shared.tail) assert.ok(again <= (view === 'away' ? 1 : 0) && moved > 300, 'a tail that curls is painted again, or stays: ' + [view, again, moved]);
+  for (const [name, n] of Object.entries(shared.still)) assert.ok(n <= 12, 'eleven more samples of ' + name + ' painted ' + n + ' drawings again');
+  assert.ok(shared.ways[1] <= 1, 'a moment looks different by the way it was reached: ' + shared.ways);
+  assert.ok(shared.glow[0] <= 3 && shared.glow[1] > 20 && shared.glow[2] < 3, 'lights drawn as one glow: calls together, calls apart, difference by order: ' + shared.glow);
   // From three quarters he goes on round into profile in one piece. The pictures at both ends are drawn in other ways, so
   // look at the joins, at every step between them, for anything seen through anything else, and at where the guides lie.
   const round = await page.evaluate(async () => {
@@ -4605,7 +4823,7 @@ try {
     const load = (wide, high) => N.bakeAt(wide, high, wide / 2, high / 2, (c) => { c.fillStyle = '#f4ead2'; c.fillRect(-wide / 2, -high / 2, wide, high); c.fillStyle = '#7a4a22'; c.fillRect(10 - wide / 2, 12 - high / 2, wide - 20, 12); });
     const page = load(110, 140), book = load(190, 130), sheet = load(250, 126);
     const carried = (who, p, art, o) => { const k = N.carry(who, [960, 1000], p, art, { face: 1, ...o }); return shot(who, k.pose, k.opts); };
-    const seen = { step: ['', 0], joins: ['', 0], through: ['', 0], ends: 0, guide: ['', 0], vest: ['', 0], bare: ['', 0] };
+    const seen = { step: ['', 0], swept: ['', 0], joins: ['', 0], through: ['', 0], ends: 0, guide: ['', 0], vest: ['', 0], bare: ['', 0] };
     const most = (key, name, v) => { if (v > seen[key][1]) seen[key] = [name, v]; };
     try {
       for (const [name, who, pose, face = 1, art] of [
@@ -4622,6 +4840,11 @@ try {
         }
         for (let i = 1; i < 43; i++) steps[i].forEach((d, k) => most('step', name + ' ' + (.9 + i * .025).toFixed(3), d - Math.max(near(steps[i - 1], k), near(steps[i + 1], k))));
         for (const [a, b] of [[1, 1.0002], [1.9998, 2]]) most('joins', name + ' ' + b, Math.max(...change(at(a), at(b))));
+      }
+      // (the far arm's drawing in front of his chest ends between these: what is left of it has faded by then)
+      for (const [name, pose] of [['cheer', N.POSE.cheer], ['walk', N.walk(.1)], ['lookUp', N.POSE.lookUp]]) {
+        const all = Array.from({ length: 16 }, (_, i) => shot(bare, { ...pose, turn: 1.66 + i * .004 })), steps = all.slice(1).map((p, i) => change(p, all[i]));
+        for (let i = 1; i < steps.length - 1; i++) steps[i].forEach((d, k) => most('swept', name + ' ' + (1.66 + i * .004).toFixed(3), d - Math.max(near(steps[i - 1], k), near(steps[i + 1], k))));
       }
       seen.ends = Math.max(...change(shot(coat, { ...stand, turn: 2 }), shot(coat, { ...stand, turn: 0 }, { view: 'side' })));
       seen.load = Math.max(...[[bare, page, 1], [coat, book, -1], [suit, sheet, 1]].map(([who, art, face]) =>
@@ -4686,6 +4909,7 @@ try {
   });
   console.log({ round });
   assert.ok(round.step[1] < .08, 'the turn into profile jumps: ' + round.step);
+  assert.ok(round.swept[1] < .004, 'the far arm is gone in a single step: ' + round.swept);
   assert.ok(round.joins[1] < .04, 'the turn into profile starts or ends with a jump: ' + round.joins);
   assert.equal(round.ends, 0, 'a front view turned into profile is not the side view');
   assert.ok(round.load < .03, 'what he carries into profile is not where the side view carries it: ' + round.load);

@@ -25,10 +25,13 @@ export interface BreezeOptions {
 export function breeze({ strength = 0.6, toward = 1, span = 1920, seed = 7, gust }: BreezeOptions = {}): Wind {
   if (!(span > 0 && strength >= 0 && Number.isFinite(span + strength))) throw Error('Give the breeze a positive span and strength');
   const a = 6.283 * ((seed * 0.618) % 1), b = 6.283 * ((seed * 0.367) % 1);
+  // (asked for a whole row of places at one time: what is the same for all of them is worked out once)
+  let at = NaN, slow = 0;
   return (t, x) => {
+    if (t !== at) { at = t; slow = 0.9 * drift1(t / 4.7, seed + 5); }
     const u = (x * toward) / span;
     const swell = smoothstep(-0.55, 0.85, drift1(t / 3.4 - u / 1.7, seed));
-    const roll = 0.64 * Math.sin(2.1 * t - 10.4 * u + a + 0.9 * drift1(t / 4.7, seed + 5)) + 0.36 * Math.sin(3.6 * t - 19.7 * u + b);
+    const roll = 0.64 * Math.sin(2.1 * t - 10.4 * u + a + slow) + 0.36 * Math.sin(3.6 * t - 19.7 * u + b);
     const push = 0.7 * strength * (0.5 * lerp(0.2, 1, swell) + lerp(0.36, 1, swell) * roll);
     return clamp(toward * push + (gust ? gust(t, x) : 0), -1, 1);
   };
@@ -54,11 +57,7 @@ const LAG = 0.16;
 /** The wind at evenly spaced places from `from` to `to`: now, and a moment ago for the tips. */
 function sample(out: Float32Array, wind: Wind, t: number, from: number, to: number) {
   const n = out.length / 2 - 1;
-  for (let i = 0; i <= n; i++) {
-    const x = lerp(from, to, i / n);
-    out[2 * i] = wind(t, x);
-    out[2 * i + 1] = wind(t - LAG, x);
-  }
+  for (const [k, at] of [[0, t], [1, t - LAG]] as const) for (let i = 0; i <= n; i++) out[2 * i + k] = wind(at, lerp(from, to, i / n));
 }
 
 /** The sun's path on the water: a painter returns it as `data.path`, in art units from its origin. */

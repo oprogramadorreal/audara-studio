@@ -18,6 +18,7 @@ import type { Focus } from './camera';
 import { floating } from './motion';
 import { SMOOTH_GLSL } from './stage-gl';
 import { breeze, Field, PAPER_STIR, stirMesh, type Wind } from './stir';
+import { Edges } from './edges';
 import { walkTo } from './squirrel';
 
 export type XYZ = readonly [number, number, number];
@@ -178,6 +179,11 @@ function skin(arts: Art[]) {
 // and culling. Move only its centre along the view axis and extend
 // its radius by the same amount. The mesh, sockets and depth stay put.
 type Ordered = Piece & { boundingSphere?: THREE.Sphere };
+/** A sheet in the picture: the depth it sorts by (`key`, more is nearer) and the one it ends up with (`z`), whether its
+ * depth changes across it, and seen from the eye its plane (n·p = d) and the patch it covers. */
+type Sheet = { piece: Ordered; offset: number; key: number; z: number; slant: boolean; done: boolean; n: THREE.Vector3; d: number; patch: Patch };
+type Patch = [left: number, right: number, bottom: number, top: number];
+const STEP = 1e-7;
 class PaperOrder {
   // Sort keys for ink in the same plane should tie. A different
   // offset or scale can leave a few bits after a transform and reverse
@@ -189,6 +195,8 @@ class PaperOrder {
   private z = new THREE.Vector3();
   private axis = new THREE.Vector3();
   private transpose = new THREE.Matrix3();
+  private seen = new THREE.Matrix4();
+  private moved = new Map<THREE.Mesh, number>();
   private correction(piece: THREE.Mesh, x: number, y: number, z: number) {
     if (piece.geometry.type !== 'PlaneGeometry') return 0;
     const tie = (piece.id - this.origin) * this.unit;
@@ -221,15 +229,25 @@ class PaperOrder {
     this.unit = 16 * Number.EPSILON * Math.max(eye.far, Math.abs(m[12]), Math.abs(m[13]), Math.abs(m[14]));
     this.height = height;
     this.z.setFromMatrixColumn(eye.matrixWorld, 2);
+    this.moved.clear();
+    const sheets: Sheet[] = [], { x: zx, z: zz } = this.z;
     for (const piece of singles) {
-      if (!piece.visible) continue;
+      let p: THREE.Object3D | null = piece;
+      while (p && p.visible) p = p.parent;
+      if (p) continue;
       if (!piece.geometry.boundingSphere) piece.geometry.computeBoundingSphere();
       const box = (piece.boundingSphere ??= new THREE.Sphere()).copy(piece.geometry.boundingSphere!);
       piece.updateWorldMatrix(true, false);
-      const c = box.center;
-      const { x, y, z } = this.axis.copy(c).applyMatrix4(piece.matrixWorld);
-      const offset = this.correction(piece, x, y, z);
+      const { x, y, z } = this.axis.copy(box.center).applyMatrix4(piece.matrixWorld);
+      const offset = this.correction(piece, x, y, z), key = this.axis.dot(this.z) + offset;
+      const w = piece.matrixWorld.elements, turn = Math.abs(w[0] * zx + w[2] * zz) + Math.abs(w[4] * zx + w[6] * zz);
+      const slant = turn > 1e-6 * (Math.hypot(w[0], w[1], w[2]) + Math.hypot(w[4], w[5], w[6]));
+      sheets.push({ piece, offset, key, z: key, slant, done: false, n: new THREE.Vector3(), d: 0, patch: [0, 0, 0, 0] });
+    }
+    if (sheets.some((s) => s.slant)) this.settle(eye, sheets);
+    for (const { piece, offset } of sheets) {
       if (!offset) continue;
+      const box = piece.boundingSphere!, c = box.center;
       this.axis.copy(this.z).applyMatrix3(this.transpose.setFromMatrix4(piece.matrixWorld).transpose());
       const length = this.axis.lengthSq();
       if (length > 1e-16) {
@@ -238,10 +256,63 @@ class PaperOrder {
       }
     }
   }
+  // A sheet at an angle to the view has no one depth. By their middles a ladder can come out farther than the long shelf
+  // it leans on, and then it is drawn first: its soft edges keep the colour of the wall behind both, and the shelf is
+  // missing there. So where two sheets share a patch of the picture, the ray through the middle of the patch tells which
+  // is in front. One that sorts out of turn moves: a sheet at an angle to just behind what stands in front of it, then
+  // any other to just past what stands behind it.
+  private settle(eye: THREE.PerspectiveCamera, sheets: Sheet[]) {
+    const p = eye.projectionMatrix.elements, list: Sheet[] = [];
+    const left = (p[8] - 1) / p[0], right = (p[8] + 1) / p[0], bottom = (p[9] - 1) / p[5], top = (p[9] + 1) / p[5];
+    for (const s of sheets) {
+      const { geometry, matrixWorld } = s.piece, m = this.seen.multiplyMatrices(eye.matrixWorldInverse, matrixWorld).elements;
+      s.n.set(m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4]);
+      s.d = s.n.x * m[12] + s.n.y * m[13] + s.n.z * m[14];
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
+      for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) {
+        const depth = -(m[2] * x + m[6] * y + m[14]), u = (m[0] * x + m[4] * y + m[12]) / depth, v = (m[1] * x + m[5] * y + m[13]) / depth;
+        if (depth < eye.near) { l = b = -Infinity; r = t = Infinity; } // one that reaches past the eye can cover anything
+        l = Math.min(l, u); r = Math.max(r, u); b = Math.min(b, v); t = Math.max(t, v);
+      }
+      s.patch = [Math.max(l, left), Math.min(r, right), Math.max(b, bottom), Math.min(t, top)];
+      if (s.patch[0] < s.patch[1] && s.patch[2] < s.patch[3]) list.push(s);
+    }
+    list.sort((a, b) => a.key - b.key);
+    // Each of 32 columns of the picture has a list of its own, so that a narrow sheet asks only those around it.
+    const columns: Sheet[][] = Array.from({ length: 32 }, () => []), column = (x: number) => Math.min(31, Math.floor(32 * (x - left) / (right - left)));
+    for (const s of list) for (let i = column(s.patch[0]); i <= column(s.patch[1]); i++) columns[i]!.push(s);
+    const around = ({ patch: [l, r] }: Sheet) => column(r) - column(l) > 3 ? list : columns.slice(column(l), column(r) + 1).flat();
+    const behind = (a: Sheet, b: Sheet) => {
+      if (a === b || a.piece.renderOrder !== b.piece.renderOrder) return false;
+      const l = Math.max(a.patch[0], b.patch[0]), r = Math.min(a.patch[1], b.patch[1]);
+      const d = Math.max(a.patch[2], b.patch[2]), u = Math.min(a.patch[3], b.patch[3]);
+      if (l >= r || d >= u) return false;
+      if (a.slant || b.slant) {
+        const x = (l + r) / 2, y = (d + u) / 2, far = a.d / (a.n.x * x + a.n.y * y - a.n.z), near = b.d / (b.n.x * x + b.n.y * y - b.n.z);
+        // In one plane the later drawing lies on top.
+        if (far > 0 && near > 0) return Math.abs(far - near) > 1e-9 * far ? far > near : a.piece.id < b.piece.id;
+      }
+      return a.key < b.key;
+    };
+    for (const s of list) if (s.slant) for (const o of around(s)) if (!o.slant && o.key <= s.z && behind(s, o)) s.z = o.key - STEP;
+    const settled = (s: Sheet) => {
+      if (s.done) return s.z;
+      s.done = true;
+      for (const o of around(s)) if (behind(o, s) && settled(o) >= s.z) s.z = o.z + STEP;
+      return s.z;
+    };
+    list.forEach(settled);
+    for (const s of list) if (s.z !== s.key) {
+      this.moved.set(s.piece, s.z - s.key);
+      s.offset += s.z - s.key;
+    }
+  }
   at(piece: THREE.Mesh, sphere: THREE.Sphere) {
     piece.updateWorldMatrix(true, false);
     sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
-    const offset = this.correction(piece, sphere.center.x, sphere.center.y, sphere.center.z);
+    const offset = this.correction(piece, sphere.center.x, sphere.center.y, sphere.center.z) + (this.moved.get(piece) ?? 0);
     sphere.center.addScaledVector(this.z, offset);
     sphere.radius += Math.abs(offset);
     return sphere.center.dot(this.z);
@@ -486,6 +557,11 @@ export class DepthStage extends Stage {
     for (const { mesh } of batch.bands) this.world.add(mesh);
   }
   private stock: { arts: Art[]; geometry: THREE.BoxGeometry; paint: Paint | Paint[] }[] = [];
+  // What ends at a hard edge, or stands on something that cuts it off (smooth).
+  private solids: Support[] = [];
+  private floors: Piece[] = [];
+  private standing = new Set<Piece>();
+  private edges = new Edges();
   readonly world = new THREE.Scene();
   readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
   private mirrors: Mirror[] = [];
@@ -538,7 +614,8 @@ export class DepthStage extends Stage {
     piece.renderOrder = o.order ?? (o.backdrop ? -30 : face === 'ground' ? -20 : 0);
     piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft && !o.backdrop);
     this.world.add(piece);
-    if (face !== 'ground' && !o.backdrop) this.singles.add(piece);
+    if (face === 'ground') { if (piece.material.depthWrite) this.floors.push(piece); }
+    else if (!o.backdrop) { this.singles.add(piece); this.standing.add(piece); }
     return piece;
   }
   /** Wrap a distant painting around the camera. Give its horizontal
@@ -660,6 +737,7 @@ export class DepthStage extends Stage {
         const a = art.layers[i]!;
         const back = this.place(a, a.w / art.w, [0, 0, 0], { ...o, facing: 'fixed', soft: true, castShadow: false, order: piece.renderOrder - .1 * (n - i) });
         this.singles.delete(back);
+        this.standing.delete(back);
         piece.add(back);
       }
       return piece;
@@ -721,6 +799,7 @@ export class DepthStage extends Stage {
     piece.scale.set(...size);
     piece.castShadow = true;
     this.world.add(piece);
+    this.solids.push(piece);
     return piece;
   }
   /** A live drawing over one solid face. Use a small canvas for a
@@ -1300,12 +1379,34 @@ export class DepthStage extends Stage {
       r.setRenderTarget(this.out);
       r.clearDepth();
       // A world's papers are several programs. Started together they compile side by side.
-      if (!this.shown) r.compile(this.world, this.eye);
+      if (!this.shown) {
+        r.compile(this.world, this.eye);
+        this.edges.compile(r);
+      }
       this.shown = true;
       r.render(this.world, this.eye);
     } finally {
       r.shadowMap.enabled = shadows;
     }
+    this.smooth(this.out);
+  }
+  /** Smooth the edges of the blocks, and of what stands on a floor or a block where that cuts it off (edges.ts). */
+  private smooth(out: THREE.WebGLRenderTarget) {
+    const { edges, solids, floors, standing, cards, world } = this;
+    if (!solids.length && !floors.length) return;
+    const shown = (piece: THREE.Mesh) => {
+      let p: THREE.Object3D | null = piece;
+      while (p && p.visible && p !== world) p = p.parent;
+      return p === world;
+    };
+    edges.begin(this.eye, out.width, out.height);
+    for (const p of solids) if (shown(p)) edges.block(p);
+    for (const p of floors) if (shown(p)) edges.floor(p);
+    // A walk plants its feet on the ground, wherever its card stands.
+    const walking = new Set<THREE.Mesh>();
+    for (const { mesh, soles } of cards) if (Number.isFinite(soles[0].lift)) walking.add(mesh);
+    for (const p of standing) if (!walking.has(p) && shown(p)) edges.sheet(p);
+    edges.render(this.ctx.renderer, out, this.spare(out));
   }
   override dispose() {
     if (this.disposed) return;
@@ -1330,6 +1431,7 @@ export class DepthStage extends Stage {
     for (const group of this.supportGroups) group.dispose();
     this.shadeInk?.dispose();
     this.field.dispose();
+    this.edges.dispose();
     for (const cover of this.receivers.values()) cover?.removeFromParent();
     this.receivers.clear();
     this.singles.clear();

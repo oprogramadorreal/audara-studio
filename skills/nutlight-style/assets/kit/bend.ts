@@ -1,7 +1,59 @@
+import { smootherstep } from '../engine/util';
 import type { Art, Pt } from './art';
 import type { SpriteOpts } from './stage';
 
 export const SPRITE_ROWS = 16;
+
+/** A part of a painting that turns by itself about a point, like the curl of a tail (Art.curl, and Stage.sprite's `curl`
+ * for how far). In art units from its anchor. The turn grows from nothing at the first of `across` to all of it at the
+ * second, and runs out again between the two of `down`, so the paint bends as one soft form. */
+export interface Curl {
+  at: Pt;
+  across: Pt;
+  down: Pt;
+}
+/** Where a point of the painting is once its curl has turned by `turn` radians. */
+export function curled(k: Curl, [x, y]: Pt, turn: number): Pt {
+  const w = smootherstep(k.across[0], k.across[1], x) * (1 - smootherstep(k.down[0], k.down[1], y));
+  if (!w || !turn) return [x, y];
+  const c = Math.cos(turn * w), s = Math.sin(turn * w), dx = x - k.at[0], dy = y - k.at[1];
+  return [k.at[0] + c * dx - s * dy, k.at[1] + s * dx + c * dy];
+}
+// The other way round, for the shader: which paint has come to this pixel? It kept its distance from the point, so only
+// the angle is to be found, and three steps of Newton's method find it to a thousandth of a unit. `turned` is what a
+// small step on the picture is in the paint there, for the taps toward a light.
+export const CURL_GLSL = /* glsl */ `
+uniform vec2 curlBox; uniform vec4 curlSpan; uniform vec4 curlRamp; uniform vec3 curlAt;
+vec2 uncurl(vec2 uv, out mat2 turned) {
+  vec2 d = (uv - curlBox) * curlSpan.xy + curlSpan.zw - curlAt.xy, v, grow;
+  float turn = 0.0, c, s, k;
+  for (int i = 0; i < 4; i++) {
+    c = cos(turn); s = sin(turn);
+    v = vec2(c * d.x + s * d.y, c * d.y - s * d.x);
+    vec2 u = clamp((curlAt.xy + v - curlRamp.xy) * curlRamp.zw, 0.0, 1.0), on = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+    grow = curlAt.z * vec2(1.0 - on.y, -on.x) * 30.0 * u * u * (1.0 - u) * (1.0 - u) * curlRamp.zw;
+    k = 1.0 - grow.x * v.y + grow.y * v.x;
+    if (i < 3) turn -= (turn - curlAt.z * on.x * (1.0 - on.y)) / k;
+  }
+  turned = mat2(c, -s, s, c) + outerProduct(vec2(v.y, -v.x), vec2(grow.x * c - grow.y * s, grow.x * s + grow.y * c) / k);
+  turned[0].y *= curlSpan.x / curlSpan.y;
+  turned[1].x *= curlSpan.y / curlSpan.x;
+  return curlBox + (curlAt.xy + v - curlSpan.zw) / curlSpan.xy;
+}`;
+export const curlUniforms = () => ({
+  curlBox: { value: new Float32Array(2) }, curlSpan: { value: new Float32Array(4) }, curlRamp: { value: new Float32Array(4) }, curlAt: { value: new Float32Array(3) },
+});
+/** Set them for one painting. Without one nothing turns. */
+export function setCurl(u: Record<string, { value: Float32Array }>, a?: Art, turn = 0) {
+  const k = a?.curl;
+  u.curlAt!.value[2] = k ? turn : 0;
+  if (!a || !k || !turn) return;
+  const w = a.w + 2 * a.pad, h = a.h + 2 * a.pad;
+  u.curlAt!.value.set(k.at);
+  u.curlBox!.value.set([a.u0, a.v0]);
+  u.curlSpan!.value.set([w / (a.u1 - a.u0), h / (a.v1 - a.v0), -a.ax * a.w - a.pad, -a.ay * a.h - a.pad]);
+  u.curlRamp!.value.set([k.across[0], k.down[0], 1 / (k.across[1] - k.across[0]), 1 / (k.down[1] - k.down[0])]);
+}
 
 /** Where a point of a Stage.sprite lands, in the space of (x,y).
  * Measure offsets from the chosen anchor, before scale and mirror.

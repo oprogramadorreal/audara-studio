@@ -3104,9 +3104,10 @@ colours of every scene. The scenes took longer to open while showing about as mu
 
 **What changed.** All of it is in `skills/nutlight-style/assets/kit`, apart from the few lines that let the engine start
 its shaders early. design.md has the reasons ("The body leads and the loose parts follow", "A setting moves without
-being asked", "A richer picture still opens quickly", "Painted in the order the references are painted", "As much colour
-as before", "A place is made of what someone keeps in it", "A load is one thing to ask for", "A face reads from any
-side", "One squirrel, all the way round", "What the kit can see, it says", "A name doesn't say how a thing looks").
+being asked", "A richer picture still opens quickly", "A hard edge is paid for many times over", "Painted in the order
+the references are painted", "As much colour as before", "A place is made of what someone keeps in it", "A load is one
+thing to ask for", "A face reads from any side", "One squirrel, all the way round", "What the kit can see, it says",
+"A name doesn't say how a thing looks").
 - The squirrels (`squirrel.ts`). One face holds at every angle, and the front view turns on into profile with the whole
   body, what it wears and what it carries, without a cut (`turnTo`, `fromSide`, `morph.ts`). The body in profile has
   the sweep it had in 0.30.0. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach
@@ -3123,7 +3124,11 @@ side", "One squirrel, all the way round", "What the kit can see, it says", "A na
 - What moves by itself. `stir.ts` is one wind for both stages, and `valley` a lake view whose clouds and sun path
   move. `aloft.ts` has birds and petals. `hover` floats a camera at rest, for a scene that asks for it.
 - What it costs. A page's shaders compile side by side while the scene paints, the preview shows the picture before it
-  rehearses, and what repeats is painted once and stamped (`stamps.ts`).
+  rehearses, and what repeats is painted once and stamped (`stamps.ts`). A final frame settles after fewer pictures:
+  `edges.ts` smooths the edges of blocks and of what stands on a floor, and pictures too close in time to tell a pose
+  apart share the drawing of it.
+- Drawings at an angle to each other in the depth stage are sorted by where they overlap in the picture, so a ladder no
+  longer blanks out part of the shelves it leans on.
 - Paint drawn far above its baked size is read smoothly (`stage-gl.ts`). `bakeFit` finds the box of a prop by itself.
 - What a first scene trips over. `Stage.begin` empties the frame to the sky colour, and the console names an edge no
   layer covers or a bake that came out empty. A view with its own air takes no second haze. Meadows, hills and lakes
@@ -3157,10 +3162,15 @@ one page keeps its first answer, so the console says when an act reads what anot
 with the cut sides of its paintings marked in magenta found two laptops without the top of their lids, both from before
 this change.
 
-On an RTX 5070 Laptop, nine scenes took 1.5 to 3.5 seconds to open in a new browser with 0.30.0 and take 1.1 to 1.9. A
-reload took 0.5 to 2.2 seconds and takes 0.4 to 1.3. It is about half for six of them, and about the same for the
-starter, the library and the wind, the last two with far more in them. Playback keeps up with the display in both, at
-about 170 frames a second.
+On an RTX 5070 Laptop, nine scenes took 1.5 to 3.4 seconds to open in a new browser with 0.30.0 and take 1.2 to 1.9. A
+reload took 0.4 to 2.1 seconds and takes 0.4 to 1.2, the same for the starter and the library and shorter for the
+other seven. Playback keeps up with the display in both, at about 170 frames a second.
+
+The final render was timed last, and it had grown without anyone noticing. A frame of the library averaged three times
+the pictures it had in 0.30.0, since what had been added to it stood on the floor with hard edges. With those smoothed,
+two seconds of each of twelve scenes average 23% fewer pictures than in 0.30.0, and all twelve render in 150 seconds,
+where it was 164. None takes longer. One clip made for the comparison does, 20 seconds in place of 14. Two squirrels
+fill its frame and turn without a pause, and every step is painted where 0.30.0 dissolved between two drawings.
 
 **Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Systems other than
 Windows, and GPUs other than the two of one laptop. From the second session's list: a silent video in the engine's

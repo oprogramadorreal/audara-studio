@@ -12,10 +12,11 @@
 // Output alpha: a = coverage × (1 − add), so one batch mixes alpha-over (add 0) and pure light (add 1). A MarkBatch
 // made with `lands` multiplies instead: light that lands on what is drawn already.
 import * as THREE from 'three';
-import { SPRITE_ROWS } from './bend';
+import { CURL_GLSL, curlUniforms, setCurl, SPRITE_ROWS } from './bend';
 export { SPRITE_ROWS };
 import { GLSL_COMMON } from '../engine/glsl/common';
 import { W, H, rtScale } from '../engine/gl';
+import type { Art } from './art';
 import { SPRITE_STIR, stirUniforms } from './stir';
 
 /** A sprite's haze as its instance carries it (one float): the haze (0..1), the share of the look's AIR_KEEPS a light
@@ -44,6 +45,16 @@ export function targetSize(rt: THREE.WebGLRenderTarget | null): [number, number]
   return rt ? [rt.width / s, rt.height / s] : [W, H];
 }
 
+// A batch's shader places everything it draws itself. Nothing reads a matrix, so three.js works none out.
+const EYE = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+EYE.matrixWorldAutoUpdate = false;
+function sceneOf(geo: THREE.BufferGeometry, mat: THREE.Material) {
+  const scene = new THREE.Scene(), mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false; scene.matrixWorldAutoUpdate = false;
+  scene.add(mesh);
+  return scene;
+}
+
 const HEAD = /* glsl */ `precision highp float;\nprecision highp int;\n`;
 const CLIP_GLSL = /* glsl */ `
 float clipMask(vec2 px, vec4 c) {
@@ -63,8 +74,7 @@ abstract class InstBatch {
   protected buf: THREE.InstancedInterleavedBuffer;
   protected geo = new THREE.InstancedBufferGeometry();
   mat: THREE.RawShaderMaterial;
-  protected scene = new THREE.Scene();
-  protected cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  protected scene: THREE.Scene;
   /** `rows`: the quad cut into this many strips along its height (1: the plain quad), for a batch whose vertex shader
    * bends it */
   constructor(public stride: number, public capacity: number, attrs: [string, number][], vert: string, frag: string, uniforms: Record<string, THREE.IUniform>, rows = 1) {
@@ -84,9 +94,7 @@ abstract class InstBatch {
     if (off !== stride) throw new Error(`stage-gl.ts: stride ${stride} != attributes ${off}`);
     this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: HEAD + vert, fragmentShader: HEAD + GLSL_COMMON + frag, uniforms });
     premultBlend(this.mat);
-    const mesh = new THREE.Mesh(this.geo, this.mat);
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
+    this.scene = sceneOf(this.geo, this.mat);
   }
   get full() { return this.count >= this.capacity; }
   /** Move a short run into a larger buffer before either is drawn.
@@ -100,7 +108,7 @@ abstract class InstBatch {
   /** Index of the next instance's first float. */
   next() { return this.count++ * this.stride; }
   /** Start compiling what it draws with, and don't wait for it. */
-  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
+  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, EYE); }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {
     if (this.count === 0) return;
     this.buf.clearUpdateRanges();
@@ -114,7 +122,7 @@ abstract class InstBatch {
     const [tw, th] = targetSize(target);
     (this.mat.uniforms.invRes!.value as THREE.Vector2).set(1 / tw, 1 / th);
     renderer.setRenderTarget(target);
-    renderer.render(this.scene, this.cam);
+    renderer.render(this.scene, EYE);
     this.count = 0;
   }
   dispose() { this.geo.dispose(); this.mat.dispose(); }
@@ -237,9 +245,12 @@ uniform sampler2D tex; uniform int srcMode; uniform vec3 hazeTop; uniform vec3 h
 out vec4 fragColor;
 ${CLIP_GLSL}
 ${SPRITE_STIR}
+${CURL_GLSL}
 ${SMOOTH_GLSL}
-// Where this pixel reads the paint: its own place, or the one the wind or the water moved here (stir.ts).
-vec2 UV;
+// Where this pixel reads the paint: its own place, or the one the wind, the water (stir.ts) or a curl (bend.ts) moved
+// here. A light's tap is a step from there, turned with the paint.
+vec2 UV; mat2 TURNED = mat2(1.0);
+vec2 tap(vec2 toward) { return clamp(UV + TURNED * toward, vBox.xy, vBox.zw); }
 // A light in the scene on this art, in this one composite (its coverage stays the art's). Close round the light (L.w of
 // its reach, at full strength in the inner third: the paw on the key, not the arm) the surface turns to its colour at
 // about its own value, less on pale surfaces: warm fur goes clearly teal under a cyan key (a part-way mix of opposites
@@ -272,9 +283,9 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
   } else c = mix(c, toward, Aw);
   if (LR.z > 0.0) {
     float e1 = exp2(bias), e2 = exp2(bias + 2.5);
-    float a3 = textureGrad(tex, clamp(UV + LR.xy, vBox.xy, vBox.zw), gx * e1, gy * e1).a;
-    float b1 = textureGrad(tex, clamp(UV - LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
-    float b2 = textureGrad(tex, clamp(UV + LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
+    float a3 = textureGrad(tex, tap(LR.xy), gx * e1, gy * e1).a;
+    float b1 = textureGrad(tex, tap(LR.xy * -1.5), gx * e2, gy * e2).a;
+    float b2 = textureGrad(tex, tap(LR.xy * 1.5), gx * e2, gy * e2).a;
     float facing = sat((b1 - b2) * 2.5);
     // (a crisp line as wide as the tap, and inside it a soft skirt from the blurred tap half again as far, never more
     // than half a mix and gone by the skirt's inner side; half as much on a near-black surface, which takes a glint,
@@ -318,13 +329,17 @@ void main() {
   float bias = vFx.z;
   // both taps before any branch or discard: implicit derivatives need the whole 2x2 quad (the light's taps below take
   // these gradients explicitly)
-  UV = stirNow.x + stirPath.z > 0.0 ? clamp(stir(vUV), vBox.xy, vBox.zw) : vUV;
+  UV = vUV;
+  if (stirNow.x + stirPath.z > 0.0) UV = clamp(stir(UV), vBox.xy, vBox.zw);
+  if (curlAt.z != 0.0) UV = clamp(uncurl(UV, TURNED), vBox.xy, vBox.zw);
   vec2 gx = dFdx(UV), gy = dFdy(UV);
   vec4 s = texture(tex, UV, bias);
-  float a2 = texture(tex, clamp(UV + vRim.xy, vBox.xy, vBox.zw), bias).a;
+  vec2 off = tap(vRim.xy);
+  float a2 = texture(tex, off, bias).a;
+  bool rimmed = vClip.w >= 0.0 && vRimC.r + vRimC.g + vRimC.b > 0.0;
   if (srcMode == 0) {
     s = smoothRead(s, tex, UV, vBox, gx, gy, bias);
-    a2 = smoothRead(vec4(a2), tex, clamp(UV + vRim.xy, vBox.xy, vBox.zw), vBox, gx, gy, bias).a;
+    if (rimmed) a2 = smoothRead(vec4(a2), tex, off, vBox, gx, gy, bias).a;
   }
   float a = s.a;
   if (a < 0.0015) discard;
@@ -337,7 +352,7 @@ void main() {
   }
   vec3 c = srcMode == 0 ? toLinear(ink) : s.rgb;
   c *= vCol.rgb;
-  if (vClip.w >= 0.0 && vRimC.r + vRimC.g + vRimC.b > 0.0) {
+  if (rimmed) {
     // Nearly tangent light grazes the antialiased edge. Reject the
     // subpixel coverage differences that turn into a dotted rim in motion.
     float rim = sat((a - a2) / max(a, 1e-3)) * smoothstep(0.06, 0.36, a - a2);
@@ -384,7 +399,7 @@ export class SpriteBatch extends InstBatch {
     super(SPRITE_STRIDE, capacity,
       [['iC', 2], ['iAx', 2], ['iAy', 2], ['iUV', 4], ['iCol', 4], ['iFx', 4], ['iRim', 4], ['iRimC', 4], ['iClip', 4], ['iLit', 4], ['iLitC', 4], ['iLitR', 4], ['iMit', 4], ['iMitC', 4], ['iMitR', 4]],
       SPRITE_VERT, SPRITE_FRAG,
-      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, airK: { value: new THREE.Vector3() }, ...stirUniforms(), invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
+      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, airK: { value: new THREE.Vector3() }, ...stirUniforms(), ...curlUniforms(), invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
       SPRITE_ROWS);
   }
   override next(bend = 0) {
@@ -395,6 +410,8 @@ export class SpriteBatch extends InstBatch {
     return super.next();
   }
   setTexture(tex: THREE.Texture, srcMode: number) { this.mat.uniforms.tex!.value = tex; this.mat.uniforms.srcMode!.value = srcMode; }
+  /** The painting of this run whose curl has turned, if any (Art.curl). */
+  setCurl(a: Art | undefined, turn: number) { setCurl(this.mat.uniforms, a, turn); }
   /** Nothing in this run moves by itself. A pooled batch may have drawn a meadow last. */
   still() { this.mat.uniforms.stirNow!.value.x = 0; this.mat.uniforms.stirPath!.value.z = 0; }
   /** The air's colour at the frame's top and at its bottom (h: the frame's height); how much of the haze a light keeps
@@ -566,8 +583,7 @@ export class RibbonBatch {
   private ibuf: THREE.BufferAttribute;
   private geo = new THREE.BufferGeometry();
   mat: THREE.RawShaderMaterial;
-  private scene = new THREE.Scene();
-  private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private scene: THREE.Scene;
   constructor(public capV = 32768) {
     this.data = new Float32Array(capV * RIB_STRIDE);
     this.idx = new Uint32Array(capV * 3);
@@ -583,9 +599,7 @@ export class RibbonBatch {
     this.geo.setIndex(this.ibuf);
     this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: HEAD + RIB_VERT, fragmentShader: HEAD + GLSL_COMMON + RIB_FRAG, uniforms: { targetAA: { value: 1 }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } } });
     premultBlend(this.mat);
-    const mesh = new THREE.Mesh(this.geo, this.mat);
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
+    this.scene = sceneOf(this.geo, this.mat);
   }
   take(small: RibbonBatch) {
     this.data.set(small.data.subarray(0, small.nv * RIB_STRIDE));
@@ -594,7 +608,7 @@ export class RibbonBatch {
     small.nv = 0; small.ni = 0;
   }
   room(nv: number) { return this.nv + nv <= this.capV && this.ni + (nv - 2) * 3 <= this.idx.length; }
-  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
+  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, EYE); }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {
     if (this.ni === 0) { this.nv = 0; return; }
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.nv * RIB_STRIDE); this.buf.needsUpdate = true;
@@ -604,7 +618,7 @@ export class RibbonBatch {
     const [tw, th] = targetSize(target);
     (this.mat.uniforms.invRes!.value as THREE.Vector2).set(1 / tw, 1 / th);
     renderer.setRenderTarget(target);
-    renderer.render(this.scene, this.cam);
+    renderer.render(this.scene, EYE);
     this.nv = 0; this.ni = 0;
   }
   dispose() { this.geo.dispose(); this.mat.dispose(); }
@@ -634,8 +648,7 @@ function quadGeometry() {
 }
 export class QuadPass {
   mat: THREE.RawShaderMaterial;
-  private scene = new THREE.Scene();
-  private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private scene: THREE.Scene;
   constructor(frag: string, uniforms: Record<string, THREE.IUniform>, opaque = false) {
     this.mat = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: HEAD + QUAD_VERT, fragmentShader: HEAD + GLSL_COMMON + frag,
@@ -643,12 +656,10 @@ export class QuadPass {
     });
     if (opaque) { this.mat.blending = THREE.NoBlending; this.mat.depthTest = false; this.mat.depthWrite = false; this.mat.side = THREE.DoubleSide; }
     else premultBlend(this.mat);
-    const mesh = new THREE.Mesh(quadGeometry(), this.mat);
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
+    this.scene = sceneOf(quadGeometry(), this.mat);
   }
   get u() { return this.mat.uniforms; }
-  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, this.cam); }
+  compile(renderer: THREE.WebGLRenderer) { renderer.compile(this.scene, EYE); }
   /** Place the quad: centre and half axes in screen px. */
   place(cx: number, cy: number, ax: [number, number], ay: [number, number]) {
     (this.u.uC!.value as THREE.Vector2).set(cx, cy);
@@ -659,7 +670,7 @@ export class QuadPass {
     const [tw, th] = targetSize(target);
     (this.u.invRes!.value as THREE.Vector2).set(1 / tw, 1 / th);
     renderer.setRenderTarget(target);
-    renderer.render(this.scene, this.cam);
+    renderer.render(this.scene, EYE);
   }
   dispose() { this.mat.dispose(); }
 }

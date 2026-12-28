@@ -150,8 +150,10 @@ export default class Stack extends Scene {
   a far tower keeps a lit side and its rows of windows. A pale thing that gives off no light (paper, a plate, a far
   character) says `matte: true` on its sprite, or `st.withMatte(() => …)` round several, and fades as a surface; the
   squirrels draw matte. A painting with its own sky and air has no use for a second haze: its painter returns
-  `{ haze: 0 }` among its data, as the valleys do, and `depth` then only moves it. Added light (`glow`, `beam`, `rect` with `add`) takes `lands` (0..1): how much of it lies on
-  what is behind it instead of hanging in the air in front (a wash on a far wall: `lands: 1`).
+  `{ haze: 0 }` among its data, as the valleys do, and `depth` then only moves it. Added light (`glow`, `beam`,
+  `rect` with `add`) takes `lands` (0..1): how much of it lies on what is behind it instead of hanging in the air in
+  front (a wash on a far wall: `lands: 1`). Lights in a row that reach into each other, like the lamps of a road, go
+  inside `st.withOneGlow(() => …)`: they land on what is behind them all, and draw as one.
 - Where paint meets light mix it with `litBy(base, light, k)`. The surface brightens in its own hue, then goes over to
   the light's: a navy panel under a lamp turns bronze and then gold. A straight mix of the two is grey half way.
   `pool`, `halo` (light round a flat lamp), `strip` and `paintRays` fade a lamp's light the same way. For a colour that
@@ -1158,9 +1160,10 @@ warm while the rest goes to the shade's violet.
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `stir(t, wind)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, slice, bend, bendFrom, still, screen, clip, shadowPath, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, add, blur, flat, crop, slice, bend, bendFrom, curl, still, screen, clip, shadowPath, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
-their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` · `flush` ·
+their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` ·
+`withOneGlow` · `flush` ·
 `end()` (the rig's post). `disc`, `rect`, `tri` and `glow` are centred on the point you give. Depth: 1 the subject, above 1 farther (parallax, the air: "Distance", above), below 1 the
 foreground. `bake(w, h, paint,
 { res, anchor, rim, flex })` and `Atlas` paint once, before `render()`. Paint drawn larger than it was baked is read
