@@ -2001,7 +2001,8 @@ def cmd_place(a) -> dict:
                 # (by its words: its span may reach into what the video plays through a pause, none of it heard)
                 if not any(heard(w["start"], w["end"], o.window) for w in src):
                     notes.append(f"line {i + 1}, sentence {k + 1}: the video doesn't play it (its mix or its end "
-                                 "cuts the narration there), so its translation isn't placed")
+                                 "cuts the narration there), so its translation isn't placed: "
+                                 f"\"{short(' '.join(str(w['w']) for w in dst), 60)}\"")
                     continue
                 pieces.append({"line": i, "k": k, "words": dst, "target": max(plays_from, src[0]["start"]), "why": "sentence",
                                "orig_end": min(plays_to, src[-1]["end"])})
@@ -2254,6 +2255,9 @@ def cmd_place(a) -> dict:
     for a_ in anchors:
         p = next((p for p in pieces if any(w is a_["word"] for w in p["words"])), None)
         if p is None or "placed" not in p:
+            if a_["T"] < dur:  # (its moment is in the video and the word isn't: an adapted line can move it there)
+                issues.append(f"anchor on line {a_['line']}: \"{a_['translated']}\" isn't in the dub: it is said in a "
+                              "sentence that stands for one the video doesn't play. Say it in a sentence that is played")
             continue
         r = p["placed"]
         t = r["start"] + (a_["word"]["start"] - p["words"][0]["start"]) / r["tempo"]

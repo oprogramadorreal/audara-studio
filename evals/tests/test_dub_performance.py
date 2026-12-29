@@ -9,8 +9,8 @@ a voice that stops while the original goes on, a pause in the wrong place betwee
 a sentence timed as one word; it raises none of them as an issue; it reads a dialogue made by a project's own tool,
 with no job; it takes frames only from a video as long as this one, and draws sound and frames on one clock up to its
 end. A word anchored to a moment of the picture is
-never heard before it, whether it is cut out, moves with its sentence or is read faster, and what can't be moved is
-an open issue.
+never heard before it, whether it is cut out, moves with its sentence or is read faster, and what can't be moved, or
+is left out of the video with its sentence, is an open issue.
 
 ScriptTest, against evals/mocks/elevenlabs.py, served in-process: a dub's own script (dub.txt) buys only what it
 changes and is what the dub's subtitles say, the translation staying what the original voice's subtitles say; takes
@@ -282,6 +282,23 @@ class LookTest(unittest.TestCase):
         rec = self.take("en", [("Here it is.", [(0, 0.5), (0.5, 1.0), (1.0, 5.2)]), ("End.", [(6, 7)])], "1\t@1\tHere\n")
         self.assertEqual(rec["pieces"][0]["lead"], 0)
         self.assertGreaterEqual(self.heard_at("Here"), 1.0)
+
+    def test_an_anchored_word_left_out_with_a_sentence_is_said(self):
+        # the final render ends after the name; the adapted line says the name in its second sentence, which goes with
+        # the one the video doesn't play
+        self.film("v.mp4", 4.0)
+        self.original([("Quem vence e Ana. Parabens!", [(1, 1.4), (1.4, 1.8), (1.8, 2), (2, 3), (5, 6)])])
+        said = [("The winner is... Ana, congratulations!", [(0, 0.3), (0.3, 0.7), (0.7, 1), (1.6, 2), (2, 3)])]
+        for anchor in ("1\t@2\tAna\n", "1\tAna\tAna\n"):
+            rec = self.take("en", said, anchor)
+            self.assertTrue(any("isn't in the dub" in x for x in rec["issues"]), rec["issues"])
+            self.assertTrue(any("Ana, congratulations!" in x for x in rec["notes"]), rec["notes"])
+        rec = self.take("en", said, "1\t@5\tAna\n")  # (nor is its moment in the video)
+        self.assertEqual(rec["issues"], [])
+        rec = self.take("en", [("The winner is Ana. Congratulations!", [(0, 0.3), (0.3, 0.7), (0.7, 1), (1, 2), (3, 4)])],
+                        "1\t@2\tAna\n")
+        self.assertEqual(rec["issues"], [])
+        self.assertAlmostEqual(self.heard_at("Ana"), 2, delta=0.02)
 
     def test_what_cant_wait_is_said(self):
         # two sentences said in one breath: the second can't be moved alone, and is heard before its moment
