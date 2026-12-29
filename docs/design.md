@@ -456,11 +456,25 @@ to soundtrack: "Delivering it anywhere").
 
 How a track is made, and why:
 
-- **One text for two uses:** the translation is both the subtitles' text and the dub's script, so what is
-  read and what is heard agree.
+- **A performance, not a translation read aloud** (since 0.33.0). The director shouldn't have to ask for a second,
+  acted pass, so `dub.md` opens with the acting and the tools serve it. What is on screen decides how tightly the
+  words are held: a speaker in view holds them to a mouth and a body, a voice alone only to what is shown. The text
+  gives that context and the questions to ask, not a sequence or a number to reach. A silence can be the scene's or
+  left over, and only someone looking can tell.
+- **Seen before it is delivered.** Every check once passed on dubs whose voice stopped seconds before the original,
+  because a track can be complete, clean and badly acted. `dub.py look` draws the frames over both voices on one
+  clock and lists where they part, measured on the sound, since word times can cover a pause (a Japanese sentence is
+  timed as one word). It raises no issue: whether an early end is wrong depends on the picture, and a second list of
+  open issues would be obeyed instead of read. It comes before the transcription, which costs again after every
+  change. It reads only the words and the voices, so a project's own dub of several voices is seen the same way.
+- **A script of its own where the performance needs one.** The translation is what people read over the original
+  voice and has to stay faithful to it; a dub may need other words. `dub/<code>/dub.txt` holds them, the dub's
+  subtitles follow it, and most languages never need it. One text for both uses, as until 0.33.0, made every
+  adaptation change what was read over the original too.
 - **Sentence anchors, a few word anchors.** The picture is timed to the original, so each translated
   sentence starts where its original does; a sentence that can't fit within small bounds is an open issue
-  saying how much shorter it must be.
+  saying how much shorter it must be. A word can also wait for a moment of the picture itself (`@83.4`), and then it
+  is never heard before it: a reveal told early is spoiled, where one told late is only late.
 - **Cuts where the sound is quiet, not where the word times say.** Word times drift where a sound has no
   letters: a scoff a tag asked for moved them 0.4 s and a cut clipped "Computer", which its transcript still
   heard whole (history.md, 2026-12-02). But silence alone can be a stop inside a word. A short dip away
@@ -475,8 +489,8 @@ How a track is made, and why:
   for words heard twice: a short tagged line said twice in most of a dialogue's 15 dubs passed a 97 to 100%
   similarity. The matching stays small: a change to it earns its code by a result on real transcripts, not a
   written form that might occur (it once grew 700 lines that changed nothing real: docs/history.md,
-  2026-12-03). What nothing checks (an accent, a delivery, the translation's meaning) is said before the yes
-  and in every hand-off.
+  2026-12-03). What nothing checks (an accent, the acting, the translation's meaning) is said before the yes
+  and in every hand-off, with what was judged against the picture and how.
 - **One voice, for now.** A dialogue is refused by `plan` rather than priced in one voice. Dialogue in
   `dub.py` is the next step, with the question it reopens: whether a Voice Library voice can take a cap on
   the rate the account was billed.
@@ -487,7 +501,9 @@ Considered and left out: a new skill for languages (its description would overla
 soundtrack's, where every rule it needs lives); ElevenLabs' dubbing API (it separates speech from a finished
 mix and translates on its own, where here the stems exist and the translation is read before anything is
 paid); YouTube's automatic dubbing as the only path (from Portuguese only into English and Spanish, in a
-voice it picks); a local transcriber for the check (heavy on a CPU, unmeasured here); lifting every flagged
+voice it picks); predicting a line's length from its text (about 10% off on 15 real dubs, and wrong about half the
+short lines, where a take says it exactly); stretching a voice to fill its time, or a share of the original's speech
+a dub has to cover (both answer a measurement and not the scene); a local transcriber for the check (heavy on a CPU, unmeasured here); lifting every flagged
 line; reconciling an unknown outcome through the account's history API; and tags per language (YouTube has
 none).
 

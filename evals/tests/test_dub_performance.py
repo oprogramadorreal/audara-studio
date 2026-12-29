@@ -7,7 +7,8 @@
 LookTest, on small projects made here (tones for voices, a test pattern for the picture): `look` finds, on the sound,
 a voice that stops while the original goes on, a pause in the wrong place between ends that match, and a pause inside
 a sentence timed as one word; it raises none of them as an issue; it reads a dialogue made by a project's own tool,
-with no job; it takes frames only from a video as long as this one. A word anchored to a moment of the picture is
+with no job; it takes frames only from a video as long as this one, and draws sound and frames on one clock up to its
+end. A word anchored to a moment of the picture is
 never heard before it, whether it is cut out, moves with its sentence or is read faster, and what can't be moved is
 an open issue.
 
@@ -189,6 +190,23 @@ class LookTest(unittest.TestCase):
     def heard_at(self, word: str, code: str = "en") -> float:
         doc = dub.read_json(self.v / "dub" / code / "data" / "words-placed.json")
         return next(w["start"] for l in doc["lines"] for w in l["words"] if w["w"].startswith(word))
+
+    def test_a_strip_keeps_one_clock_to_the_videos_end(self):
+        from PIL import Image
+        self.film("v.mp4", self.LEN)
+        self.original([("Um dois.", [(1, 2), (2, 3)]), ("Tres.", [(4, 5)]), ("Fim agora.", [(11, 12), (12.5, 13)])])
+        r = self.look(lines="1-2")
+        with Image.open(self.root / r["sheets"][0]) as im:
+            one = im.height
+        r = self.look(lines="3")
+        with Image.open(self.root / r["sheets"][0]) as im:
+            self.assertEqual(im.height, one)  # (two neighbours take the one row a line alone takes)
+            y = 26 + 20 + 112 + 20 - 4  # inside the level's band, under a 200 x 112 frame
+            at = lambda t: 8 + int((t - 10.6) / 12 * 1600)  # noqa: E731 (the row runs on from 10.6 s, past the end)
+            blue = lambda t: im.getpixel((at(t), y))[2] - im.getpixel((at(t), y))[0] > 60  # noqa: E731
+            self.assertEqual([blue(t) for t in (11.1, 11.9, 12.25, 12.6, 12.9, 13.3, 16, 20)],
+                             [True, True, False, True, True, False, False, False])
+            self.assertEqual(im.convert("L").getpixel((at(16), 26 + 20 + 50)), 255)  # no frame past the end
 
     def test_a_word_waits_for_the_picture(self):
         self.original([("Este aqui modelo.", [(1, 2), (2, 3), (3, 4)]), ("Fim.", [(9, 10)])])
