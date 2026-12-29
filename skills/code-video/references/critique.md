@@ -118,11 +118,12 @@ new time, and say in the hand-off what stayed unchecked.
 
 **Only when the director asks.** No critic round runs on your own initiative: no storyboard, scene or
 full-cut round, no verification, none before a render. A long piece, a hard one or a doubt of yours isn't a
-request, and neither is "check this carefully" or "make it great": those are your own loops.
+request. Neither is "check this carefully", "make it great" or "review the whole video": you do those yourself,
+with your own loops, whatever the review is for (faults, ideas, passages for a short).
 
-- **A request** comes in any words ("run the critics on this", "have fresh eyes review it") and turns on
-  everything below as written: the rounds Cadence gives the work, their verification, the ledger, the review
-  before the render. On a cut no critic has seen, it starts with a full-cut round.
+- **A request** asks for someone other than you to look, in any words ("run the critics on this", "have fresh
+  eyes review it", "get an independent review"), and turns on everything below as written: the rounds Cadence
+  gives the work, their verification, the ledger, the review before the render. On a cut no critic has seen, it starts with a full-cut round.
 - **It covers the work it came with** until that is delivered, in however many turns: the build or the
   change, the notes on it, and the review before its render (Delivery, step 2). Other work asked for later
   (another scene, a new version, the next video) starts without one. A standing request ("critics on every
@@ -191,9 +192,9 @@ session that built the video passed it after looking at one frame and an eight-f
     The build then ends in the preview (Hand-off); a render waits for their yes to what they've previewed
     (Delivery);
   - after the build, a round when the director asks for one, and the one before the render (Delivery,
-    step 2). Asking for one means asking for a critic or a review of the whole video; "check this part
-    carefully" is a note, answered from your stills loop on that part (asked for a critic on that part, one
-    on a clip of it). A round of notes, however many, goes through your stills loop (A round of notes) and back to the
+    step 2). Asking for one means asking for a critic or an independent review; "review the whole video"
+    is yours to do, and "check this part carefully" is a note, answered from your stills loop on that part
+    (asked for a critic on that part, one on a clip of it). A round of notes, however many, goes through your stills loop (A round of notes) and back to the
     preview, not to a critic. On one 13-minute video, critic rounds after six of its seven rounds of notes,
     with the fixes they led to, took about half of those rounds' time while the director, who never asked
     for one, wrote the next notes; the critics raised few of those notes before him, each defect they

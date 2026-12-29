@@ -3199,8 +3199,9 @@ large follow-up (new scenes, a new ending) counted as a build by the text, and c
 frame notes never did (0.8.1). A round takes minutes, and the director would rather rely on the agent's own checks.
 
 **What changed.** `critique.md`, "The critic": critics run only when the director asks, in the message, in STYLE.md's
-Decisions or in the treatment. A request covers the work it came with until that is delivered, the review before its
-render included, and not what they ask for next. Asking for care or for the best is not a request. Without one, the
+Decisions or in the treatment. A request asks for someone other than the agent to look. It covers the work it came with
+until that is delivered, the review before its render included, and not what they ask for next. Asking for care, for the
+best or for a review of the whole video is not one: the agent does that review itself. Without a request, the
 agent reviews its own build: `verify`, a draft of the whole at full size read with `qc.py`, the sheets, and a reply
 that says no critic reviewed it. With one, the cadence, the ledger and the four prompts are what they were: the prompts
 didn't change by a byte. The same holds in nutlight-style, and for a thumbnail's critic in youtube-package. A native
@@ -3209,7 +3210,8 @@ reader of a translation or a dub stays, as it checks a language and not the work
 **Evidence.** A planning question on fourteen situations, answered by Sonnet 5.6 with the old text and the new, and by
 Codex with the new. With the old text twelve of them started critics. With the new, the seven without a request start
 none and the seven with one start theirs. The question found a fault in the first wording: critics asked for with a
-build, notes made since, then "render it" skipped the review before the render, which now has its own sentence.
+build, notes made since, then "render it" skipped the review before the render, which now has its own sentence. A second
+fault came from review: "review the whole video" still brought critics, as the old text had taken it for asking for one.
 Then the same 35-second explainer was asked for twice in Claude Code. Without a request it started no agent, ran its
 own checks and said that no critic had reviewed it. With "Run your critics on it" it ran a full-cut critic, made the
 fixes, and had a fresh one verify them, with the ledger and files of before.
