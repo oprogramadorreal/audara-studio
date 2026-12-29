@@ -486,14 +486,16 @@ When the director says yes to a version they've previewed, or says not to wait:
 
    **Only when the director asked for critics on this work** (The critic), the review, before the render. A
    picture no critic has seen, or changed since the last critic round, gets one full-cut round on a
-   `--draft --scale 1` of the whole video (the last one, when nothing changed after it), and its fixes, unless
-   this request already ran its rounds, in however many turns (a full-cut round and its verification, or
-   the full-cut round alone for a short piece or when the director asked for speed). That is delivery's only
-   round: fixes made after it are listed as not yet reviewed, not sent through another round and another render. A render made before its review
-   is thrown away when the review finds anything, and each costs minutes. Its fixes change what they said
-   yes to, so they go back to the preview with a `?t=` link each, and the render waits for a new yes, which
-   renders without another round. When they said not to wait, render with the fixes listed as not yet
-   reviewed.
+   `--draft --scale 1` of the whole video (the last one, when nothing changed after it), and its fixes. The
+   rounds of a build already handed over don't stand in for it: what changed since, by a note or by their own
+   fixes, is what it reviews. It is skipped only when the message that asked for this render also asked for the
+   work and that work's rounds have run, in however many turns (a full-cut round and its verification, or the
+   full-cut round alone for a short piece or when the director asked for speed). That is delivery's only round:
+   fixes made after it are listed as not yet reviewed, not sent through another round and another render. A
+   render made before its review is thrown away when the review finds anything, and each costs minutes. Its
+   fixes change what they said yes to, so they go back to the preview with a `?t=` link each, and the render
+   waits for a new yes, which renders without another round. When they said not to wait, render with the fixes
+   listed as not yet reviewed.
 3. `bun scripts/render.ts video --video <video>` → `out/<video>/<video>.mp4`, once, after the last
    change, and wait for it before you reply: it takes minutes, often past a tool's time limit for one
    command (then run it in the background and check on it until it ends), the reply needs its result,
