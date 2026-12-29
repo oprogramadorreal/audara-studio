@@ -220,6 +220,7 @@ export class Engine {
     this.ctx = { renderer: this.renderer, audio: this.audio, words: this.words, comp: this.comp, W, H, id: '', params: {}, start: 0, end: 0, export: this.exporting };
     // (the live preview skips a bloom pyramid a frame multiplies by 0; render.ts always runs it: Post)
     this.post = new Post(!RENDERING);
+    for (const pass of [this.blit, ...this.post.passes]) pass.compile(this.renderer); // while the scenes load
     this.hud = new Hud();
     const entries = only ? this.timeline.filter(only) : this.timeline;
     await Promise.all(entries.map(async (e) => { this.loaded.set(e.id, await this.loadEntry(e)); }));

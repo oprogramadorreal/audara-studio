@@ -1,10 +1,11 @@
 // Paint shared by the halls, instruments and outdoor structures.
 // All geometry lives in the caller's coordinate system, including the light.
-import { css, mixs } from './color';
+import { css, ebb, litBy, mixs, vivid } from './color';
 import { ell, lgrad, rgrad } from './props';
 import { rr } from './art';
 import type { Rig } from './light';
 import type { Path } from './motion';
+import { F, font } from '../engine/type';
 import { fbm1, mulberry32 } from '../engine/util';
 
 export type C2 = CanvasRenderingContext2D;
@@ -34,40 +35,78 @@ export function reflectedBars(
   c.restore();
 }
 
-/** Pool of light or shadow with a soft edge. */
+/** Pool of light or shadow with a soft edge. A lamp's yellow sinks through amber and bronze as it thins, a cyan to blue. */
 export function pool(c: C2, x: number, y: number, rx: number, ry: number, color: string, a: number) {
   if (!(rx > 0 && ry > 0 && a > 0)) return;
+  const far = ebb(color);
   c.save(); c.translate(x, y); c.scale(rx, ry);
-  c.fillStyle = rgrad(c, 0, 0, 1, [[0,css(color,a)], [.36,css(color,.57*a)], [1,css(color,0)]]);
+  c.fillStyle = rgrad(c, 0, 0, 1, [[0,css(color,a)], [.36,css(mixs(color,far,.5),.57*a)], [.7,css(far,.17*a)], [1,css(far,0)]]);
   c.fillRect(-1, -1, 2, 2); c.restore();
 }
+
+/** Light round a flat lamp: full across the box (x, y, w, h), then falling away over `r`, as far past an end as past a
+ * side and round each corner. A pool stretched over a long bar lights its middle and leaves the ends dark. */
+export function halo(c: C2, x: number, y: number, w: number, h: number, r: number, color: string, a: number) {
+  if (!(w > 0 && h > 0 && r > 0 && a > 0)) return;
+  // Bright against the lamp, then a long dim skirt: three bells of light over each other. All of them depend on nothing but
+  // how far a point is from the lamp, so one falloff holds all three, and a small sheet of it stretches to any size.
+  const bell = (u: number) => Math.max(0, (Math.exp(-4.2 * u * u) - 0.015) / 0.985), far = ebb(color), near = mixs(color, far, 0.4);
+  const stops = [0, 0.05, 0.1, 0.15, 0.2, 0.28, 0.36, 0.45, 0.54, 0.66, 0.8, 1].map((u): [number, string] => {
+    let tone = far, k = 0.22 * a * bell(u);
+    for (const [q, col, by] of [[0.54, near, 0.3], [0.28, color, 0.5]] as const) {
+      const over = by * a * bell(u / q), sum = over + k * (1 - over);
+      if (sum > 0) tone = mixs(tone, col, over / sum);
+      k = sum;
+    }
+    return [u, css(tone, k)];
+  });
+  // Its corners are quarters of a disc and its sides are bands, cut on whole pixels so they meet without a seam.
+  const cut = (long: number) => { const q = Math.min(24 / r, 1000 / (long + 2 * r)), edge = Math.max(2, Math.round(r * q)); return [edge, Math.max(1, Math.round(long * q))] as const; };
+  const [ex, mx] = cut(w), [ey, my] = cut(h), W = 2 * ex + mx, H = 2 * ey + my;
+  // Setting a sheet down copies all of it, so a small lamp has a small one.
+  const wide = W > 126 ? 1024 : 128, high = H > 126 ? 1024 : 128;
+  const g = (glowSheets[(wide >> 10) + 2 * (high >> 10)] ??= Object.assign(document.createElement('canvas'), { width: wide, height: high }).getContext('2d', { willReadFrequently: true })!);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, W + 2, H + 2);
+  g.fillStyle = stops[0]![1];
+  g.fillRect(ex, ey, mx, my);
+  g.fillStyle = rgrad(g, 0, 0, 1, stops);
+  for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) { g.setTransform(u * ex, 0, 0, v * ey, u < 0 ? ex : ex + mx, v < 0 ? ey : ey + my); g.fillRect(0, 0, 1, 1); }
+  g.fillStyle = lgrad(g, 0, 0, 1, 0, stops);
+  g.setTransform(-ex, 0, 0, my, ex, ey); g.fillRect(0, 0, 1, 1);
+  g.setTransform(ex, 0, 0, my, ex + mx, ey); g.fillRect(0, 0, 1, 1);
+  g.setTransform(0, -ey, mx, 0, ex, ey); g.fillRect(0, 0, 1, 1);
+  g.setTransform(0, ey, mx, 0, ex, ey + my); g.fillRect(0, 0, 1, 1);
+  c.drawImage(g.canvas, 0, 0, W, H, x - r, y - r, w + 2 * r, h + 2 * r);
+}
+const glowSheets: (C2 | undefined)[] = [];
 
 /** A strip light sunk into a surface, in the surface's own perspective. */
 export function strip(c: C2, x: number, y: number, w: number, h: number, color: string, shine: string, a = 1) {
   if (!(w > 0 && h > 0 && a > 0)) return;
   c.save(); c.globalAlpha *= a;
-  const path = rr(x, y, w, h, Math.min(w,h) * .38);
-  // Each end fades over the same distance as the sides. A glow
-  // proportional to the length can reach well past the texture.
-  const r = Math.min(w,h) * 3.32;
-  pool(c, x + w/2, y + h/2, .5*w + r, .5*h + r, color, .49);
-  c.fillStyle = color; c.fill(path);
-  c.fillStyle = css(shine, .52); c.fill(rr(x + .05*w, y + .09*h, .9*w, .52*h, Math.min(w,h)*.23));
+  const t = Math.min(w, h), tall = h > w;
+  // The glow starts from the middle of each rounded corner, so it comes round it too. (A wide panel glows no further
+  // than a lamp half its width.)
+  const q = t * .38;
+  halo(c, x + q, y + q, w - 2 * q, h - 2 * q, q + 3.32 * (t < 12 ? t : Math.sqrt(12 * t)), color, 1);
+  c.fillStyle = color; c.fill(rr(x, y, w, h, q));
+  // The hot core runs the length of the tube, whichever way it lies.
+  c.fillStyle = css(shine, .52);
+  c.fill(tall ? rr(x + .24*w, y + .05*h, .52*w, .9*h, t*.23) : rr(x + .05*w, y + .09*h, .9*w, .52*h, t*.23));
   c.restore();
 }
 
-/** Brush and reflections around a turned piece. The near-white strips sit
- * beside dark reflections, so even a small lit collar has a metallic edge. */
+/** Across a turned piece of metal from `left` to `right`: steel, or old gold with `brass`. One broad light on the side the
+ * light comes from with a hard edge to it, the horizon's dark line past the middle, and what the ground throws back on
+ * the far side. A small collar takes the same reflections as a tank. */
 export function metal(c: C2, R: Rig, left: number, right: number, brass = false) {
-  const k = R.c, d = brass ? mixs(k.rackGroove,k.woodDark,.32) : k.structDeep;
-  const body = brass ? mixs(k.metal,k.windowWarm,.24) : k.metal;
-  const edge = brass ? k.windowWarm : k.metalLit, light = mixs(edge,k.paper,.64);
-  const lamp = mixs(k.windowWarm,k.paper,.32);
-  return lgrad(c,left,0,right,0,[
-    [0,light],[.012,edge],[.018,body],[.056,d],[.088,body],[.095,edge],[.123,edge],[.124,body],
-    [.25,d],[.259,body],[.278,light],[.289,edge],[.294,body],[.38,d],[.53,body],[.535,d],
-    [.646,body],[.716,edge],[.718,lamp],[.741,light],[.753,body],[.83,body],[.843,d],
-    [.966,body],[.975,edge],[.986,lamp],[1,d],
+  const k = R.c, body = brass ? vivid(mixs(k.windowWarm, k.wood, 0.42), 1.16) : k.metal, edge = brass ? mixs(k.windowWarm, k.lampLight, 0.25) : k.metalLit;
+  const dark = brass ? vivid(mixs(k.woodDark, k.structDeep, 0.3), 1.1) : mixs(k.metal, k.structDeep, 0.76), dim = mixs(body, dark, 0.52), light = mixs(edge, k.paper, 0.66), back = mixs(body, brass ? k.brick : mixs(k.metalLit, k.windowWarm, 0.45), 0.5);
+  const flip = R.L[0] > 0.1, [a, b] = flip ? [right, left] : [left, right];
+  return lgrad(c, a, 0, b, 0, [
+    [0, dim], [0.05, body], [0.13, edge], [0.17, light], [0.27, light], [0.285, edge], [0.36, body],
+    [0.52, mixs(body, dark, 0.28)], [0.6, dark], [0.64, dim], [0.78, body], [0.86, back], [0.92, back], [0.95, dim], [1, dark],
   ]);
 }
 
@@ -125,7 +164,7 @@ export interface ReliefOptions {
 export function relief(c:C2,R:Rig,path:Path2D,[x,y,w,h]:Box,color:string,o:ReliefOptions={}) {
   const {edge=Math.min(w,h)*.058,shade=.47,gloss=0,inset=false}=o;
   const [lx,ly]=R.L;
-  const lit=o.lit??mixs(color,R.hex.key,.46), dark=mixs(color,R.hex.shadow,shade);
+  const lit=o.lit??litBy(color,R.hex.key,.46), dark=mixs(color,R.hex.shadow,shade);
   const cx=x+w*.5,cy=y+h*.5, r=(Math.abs(lx)*w+Math.abs(ly)*h)*.5;
   const dx=lx*r,dy=ly*r;
   c.save();
@@ -172,10 +211,10 @@ export function paving(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
   c.fillStyle=mixs(color,R.hex.shadow,.65);c.fillRect(x,y,w,h);
   for(let i=0;i<rows;i++)for(let j=-1;j<cols;j++){
     const value=rnd()-.49;
-    const tone=mixs(color,value>0?light:R.hex.shadow,Math.abs(value)*2*variation);
+    const tone=(value>0?litBy:mixs)(color,value>0?light:R.hex.shadow,Math.abs(value)*2*variation);
     const rect:Box=[x+dx*(j+(i%2)*stagger)+g*.5,y+i*dy+g*.5,dx-g,dy-g];
     const tile=rr(...rect,o.round??g);
-    relief(c,R,tile,rect,tone,{shade:.18,lit:mixs(tone,light,.46),gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
+    relief(c,R,tile,rect,tone,{shade:.18,lit:litBy(tone,light,.46),gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
   }
   c.restore();
 }
@@ -329,7 +368,7 @@ export function moulding(
   if (!(width > 0)) return;
   const [x, y] = R.L;
   const color = o.color ?? R.c.metal,
-    shine = o.lit ?? mixs(color, R.hex.key, 0.76),
+    shine = o.lit ?? litBy(color, R.hex.key, 0.76),
     dark = o.dark ?? mixs(color, R.hex.shadow, 0.68);
   const ink = mixs(shine, R.c.paper, 0.75),
     gloss = o.gloss ?? 1;
@@ -444,9 +483,9 @@ export function enamel(
   c.restore();
 }
 
-/** A fan of light through a window, canopy, haze or water surface.
- * From and to are centres. The two widths set the beam's spread.
- * Paint in the appropriate layer so solids can pass in front. */
+/** A fan of light through a window, canopy, haze or water surface: a few broad shafts of unequal width, each with a narrow
+ * blade beside it, that start clear of the opening, crisp there and softer the farther they reach. From and to are centres. The two widths set the beam's
+ * spread. Paint in the appropriate layer so solids can pass in front. */
 export function paintRays(
   c: C2,
   R: Rig,
@@ -455,45 +494,51 @@ export function paintRays(
   width: number,
   o: { endWidth?: number; color?: string; seed?: number; shafts?: number; dust?: number; alpha?: number } = {}
 ) {
-  const { color = R.c.paper, seed = 31, shafts = 7, dust = 0, alpha = 0.64, endWidth = width * 1.93 } = o;
+  const { color = mixs(R.c.paper, R.c.lampLight, 0.5), seed = 31, shafts = 5, dust = 0, alpha = 0.64, endWidth = width * 1.93 } = o;
   const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
   if (!(len > 0 && width > 0 && endWidth >= 0)) return;
   const rng = mulberry32(seed),
-    v = Math.atan2(to[1] - from[1], to[0] - from[0]);
+    v = Math.atan2(to[1] - from[1], to[0] - from[0]),
+    far = ebb(color);
   c.save();
   c.translate(...from);
   c.rotate(v - Math.PI / 2);
   c.globalAlpha *= alpha;
   c.fillStyle = lgrad(c, 0, 0, 0, len, [
-    [0, css(color, 0.77)],
-    [0.36, css(color, 0.32)],
-    [1, css(color, 0)],
+    [0, css(color, 0)],
+    [0.05, css(color, 0.82)],
+    [0.4, css(mixs(color, far, 0.35), 0.48)],
+    [0.72, css(mixs(color, far, 0.7), 0.17)],
+    [1, css(far, 0)],
   ]);
+  const strength = c.globalAlpha,
+    steps = 5;
   const beam = (u: number, span: number, k: number) => {
-    const a = u - 0.5,
-      b = a + span;
-    const p = new Path2D();
-    p.moveTo(a * width, 0);
-    p.lineTo(b * width, 0);
-    p.lineTo(b * endWidth, len);
-    p.lineTo(a * endWidth, len);
-    p.closePath();
-    c.save();
-    c.globalAlpha *= k;
-    c.fill(p);
-    c.restore();
+    // Nested sheets. Their edges part company with distance, and that is the softness.
+    for (let i = 0; i < steps; i++) {
+      const q = (i + 0.5) / steps - 0.5,
+        near = span * 0.05 * q,
+        off = span * 0.34 * q,
+        a = u - 0.5,
+        b = a + span;
+      const p = new Path2D();
+      p.moveTo((a - near) * width, 0);
+      p.lineTo((b + near) * width, 0);
+      p.lineTo((b + off) * endWidth, len);
+      p.lineTo((a - off) * endWidth, len);
+      p.closePath();
+      c.globalAlpha = (strength * k) / steps;
+      c.fill(p);
+    }
   };
-  beam(0, 1, 0.118);
+  beam(0, 1, 0.16);
   for (let i = 0; i < shafts; i++) {
-    const a = (i + rng() * 0.38) / shafts,
-      b = (0.09 + 0.5 * rng()) / shafts;
-    const k = 0.3 + 0.67 * rng();
-    beam(a, b, k * 0.72);
-    beam(a - 0.14 * b, b * 1.28, k * 0.23);
-    beam(a + b * 1.13, b * 0.066, k * 0.715);
+    const b = (0.3 + 0.85 * rng() ** 1.4) / shafts, u = ((i + rng() * 0.6) / shafts) * (1 - b), k = 0.45 + 0.55 * rng();
+    beam(u, b, k);
+    // Something in the opening splits it: a narrow bright blade beside each broad shaft.
+    beam(u + b * 1.18, b * (0.08 + 0.12 * rng()), k * 0.85);
   }
   c.fillStyle = color;
-  const strength = c.globalAlpha;
   for (let i = 0; i < dust; i++) {
     const u = rng(),
       x = (rng() - 0.5) * (width + u * (endWidth - width));
@@ -505,8 +550,11 @@ export function paintRays(
 }
 
 /** Recessed shelves. Paint each compartment from the centre of its
- * bottom edge, upward (-Y), or leave it closed. The rails, contact
- * edge and falloff from the shelf above go over the contents. */
+ * bottom edge, upward (-Y). Without `fill`, or where it returns
+ * false, a drawer closes the compartment, with `label` on its plate.
+ * The rails, contact edge and falloff from the shelf above go over
+ * the contents. A `lamp` colour hangs a slim light under every board
+ * instead. */
 export function paintCabinet(
   c: C2,
   R: Rig,
@@ -518,10 +566,12 @@ export function paintCabinet(
     frame?: string;
     back?: string;
     lip?: string;
-    fill?: (c: C2, cell: { row: number; col: number; w: number; h: number; random: () => number }) => void;
+    lamp?: string;
+    fill?: (c: C2, cell: { row: number; col: number; w: number; h: number; random: () => number }) => boolean | void;
+    label?: (row: number, col: number) => string | undefined;
   } = {}
 ) {
-  const { rows = 4, cols = 3, frame = R.c.wood, back = R.c.woodDark, lip = R.c.metalLit, seed = 281 } = o;
+  const { rows = 4, cols = 3, frame = R.c.wood, back = R.c.woodDark, lip = o.lamp ?? R.c.metalLit, lamp, seed = 281 } = o;
   if (!(Number.isInteger(rows) && Number.isInteger(cols) && Math.min(rows, cols, w, h) > 0))
     throw Error('Give positive cabinet dimensions and whole rows and columns');
   const unit = Math.min(w / cols, h / rows),
@@ -544,23 +594,43 @@ export function paintCabinet(
       const opening = rr(x0, y0, cw, ch, 0.41 * rail);
       relief(c, R, opening, [x0, y0, cw, ch], back, { inset: true, edge: 0.69 * rail, gloss: 0.12 });
       c.clip(opening);
-      if (o.fill) {
-        c.save();
-        o.fill(c, { row: j, col: i, w: cw, h: ch, random });
-        c.restore();
-      } else {
+      if (lamp) {
+        // The back of the shelf takes the light first.
+        c.fillStyle = lgrad(c, 0, y0, 0, 0, [
+          [0, mixs(back, lamp, 0.62)],
+          [0.3, mixs(back, R.c.warmLight, 0.4)],
+          [0.72, mixs(back, frame, 0.5)],
+          [1, back],
+        ]);
+        c.fillRect(x0, y0, cw, ch);
+      }
+      c.save();
+      const open = !!o.fill && o.fill(c, { row: j, col: i, w: cw, h: ch, random }) !== false;
+      c.restore();
+      if (!open) {
+        const word = o.label?.(j, i),
+          plate = word ? 0.8 : 0.46;
         const face = random() < 0.25 ? mixs(frame, back, 0.41) : frame;
         enamel(c, R, [x0 + rail * 0.16, y0 + rail * 0.18, cw - 0.32 * rail, ch - 0.29 * rail], face, {
           trim: back,
           rim: rail * 0.42,
           pins: false,
         });
-        enamel(c, R, [x0 * 0.46, y0 * 0.774, cw * 0.46, ch * 0.326], R.c.paper, {
+        enamel(c, R, [x0 * plate, y0 * 0.774, cw * plate, ch * 0.326], R.c.paper, {
           trim: lip,
           pins: false,
           radius: rail * 0.24,
           rim: 0.33 * rail,
         });
+        if (word) {
+          const write = (size: number) => (c.font = font(F.archivo(87.5, 700), size));
+          write(0.235 * ch);
+          write(0.235 * ch * Math.min(1, (0.7 * cw) / c.measureText(word).width));
+          c.fillStyle = R.c.ink;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText(word, 0, y0 * 0.6);
+        }
         relief(
           c,
           R,
@@ -570,14 +640,32 @@ export function paintCabinet(
           { gloss: 0.56 }
         );
       }
-      c.fillStyle = lgrad(c, 0, y0, 0, 0, [
-        [0, css(dark, 0.79)],
-        [0.23, css(dark, 0.15)],
-        [0.64, css(dark, 0)],
-        [0.934, css(dark, 0.082)],
-        [1, css(dark, 0.65)],
-      ]);
+      c.fillStyle = lamp
+        ? lgrad(c, 0, y0, 0, 0, [
+            [0, css(lamp, 0.62)],
+            [0.12, css(lamp, 0.3)],
+            [0.44, css(R.c.warmLight, 0.1)],
+            [0.7, css(dark, 0)],
+            [1, css(dark, 0.56)],
+          ])
+        : lgrad(c, 0, y0, 0, 0, [
+            [0, css(dark, 0.79)],
+            [0.23, css(dark, 0.15)],
+            [0.64, css(dark, 0)],
+            [0.934, css(dark, 0.082)],
+            [1, css(dark, 0.65)],
+          ]);
       c.fillRect(x0, y0, cw, ch);
+      if (lamp) {
+        c.fillStyle = lgrad(c, x0, 0, -x0, 0, [
+          [0, css(dark, 0.6)],
+          [0.07, css(dark, 0)],
+          [0.93, css(dark, 0)],
+          [1, css(dark, 0.6)],
+        ]);
+        c.fillRect(x0, y0, cw, ch);
+        strip(c, x0 + cw * 0.06, y0 + rail * 0.16, cw * 0.88, rail * 0.2, lamp, R.c.paper);
+      }
       c.restore();
     }
     const t = base + rail * 0.016;

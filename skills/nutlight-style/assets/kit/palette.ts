@@ -235,6 +235,11 @@ export const MORNING: SettingPalette = {
   desk: '#8A5434', deskTop: '#B87448', chair: '#2E4A7A', chairLit: '#5A7AB0', screen: '#0E3050', device: '#3A4458', metal: '#8A9AB0', metalLit: '#E8F0F8',
   // the daylight's own values for the keys the night's value structure deepened or saturated
   struct: '#113A7C', structLit: '#2E72C6', structDeep: '#030C26', module: '#1E529A', moduleTop: '#3274C2', moduleSide: '#143A7A',
+  // the open country in the sun: blue hills warm on the side it reaches, teal water, green meadows, ripe fields
+  hill: '#5B82AC', hillLit: '#E8CFA6', hillFar: '#9CC0DA', water: '#3580AE', waterLit: '#D6F0F0',
+  field: '#CFAE4A', fieldLit: '#F5DB84', fieldShade: '#4C6C42', meadow: '#4C8C48', meadowLit: '#B2D468',
+  sun: '#FFF1CC', sunEdge: '#FFCE78', sunGlow: '#FFE0A4',
+  asphalt: '#64748A', asphaltLit: '#A8B6C4', lane: '#FFF8E8', kerb: '#93A0AE', kerbTop: '#DCE4EA',
   core: '#56EAF5', holo: '#5CE0F8', code1: '#4FDCF5', conduitGlow: '#48E6FF', screenGlow: '#2488C6',
 };
 
@@ -246,6 +251,7 @@ export const DUSK: SettingPalette = {
   leafNear: '#0A0A24', leafMid: '#182452', leafFar: '#2E4480', leafMoon: '#3E5492', leafTeal: '#121838', leafTealLit: '#3A5090', leafWarm: '#C08468',
   tower: '#1A347E', towerSide: '#0E1A4C', towerEdge: '#5E86DA', towerFar: '#3654A8', towerHaze: '#4460B4',
   rack: '#1C3882', rackGroove: '#060A28', fan: '#0E1846', slotOff: '#1C3670', deck: '#22428E', deckLit: '#4A74CC', conduit: '#1E4690',
+  meadow: '#123252', meadowLit: '#4478A0', // (the sky's blue on the grass: the night's near-black meadow stood in it like a hole)
   charRim: '#C4C0FF',
 };
 
@@ -266,6 +272,8 @@ export const EMBER: SettingPalette = {
   deck: '#4A1E2A', deckLit: '#AE5840', conduit: '#3E1828', windowWarm: '#FFA048',
   struct: '#2C1022', structLit: '#A0503E', structDeep: '#0A0410', brick: '#5C2630',
   device: '#1C0C1A', metal: '#4A2236', metalLit: '#D8906A',
+  // the country under that sky: plum hills, a wine-dark lake (the night's blue ones stood in it like cut-outs)
+  hill: '#3E1A32', hillLit: '#A04C3C', hillFar: '#5C2A3A', water: '#2A1228', waterLit: '#E68C50', meadow: '#2E1B2C', meadowLit: '#92503C',
   charRim: '#FFB07A',
 };
 
@@ -394,12 +402,12 @@ export const LIGHTS = {
   blueHour: {
     palette: {
       ...DUSK,
-      skyTop: '#06148E', skyMid: '#3561EA', skyLow: '#FFB195', cloud: '#704CAD', cloudLit: '#FFA387',
-      hill: '#142677', tower: '#0B2588', towerSide: '#070F47', towerEdge: '#357EF6', towerHaze: '#284EE2',
-      towerFar: '#203DB7', struct: '#081549', structLit: '#205AED', metal: '#102970', metalLit: '#628EFF',
+      skyTop: '#053A92', skyMid: '#386AE8', skyLow: '#FFB195', cloud: '#7A56B4', cloudLit: '#FFA387',
+      hill: '#143488', tower: '#0A2E90', towerSide: '#06174E', towerEdge: '#3582F6', towerHaze: '#2A5CE0',
+      towerFar: '#2249BC', struct: '#081549', structLit: '#205AED', metal: '#102970', metalLit: '#628EFF',
       slot: '#26CCFF', holo: '#40DEFF', deck: '#173EA8', deckLit: '#4989FF', rack: '#142468',
       leafNear: '#030C1D', leafMid: '#102961', leafTeal: '#081539', leafTealLit: '#185967', plant: '#21482F', plantLit: '#86A138',
-      water: '#071A9A', waterLit: '#35A1FF', lampLight: '#FFE1BB', screenGlow: '#2B89FF', paper: '#F1F9FF'
+      water: '#0A2A96', waterLit: '#35A1FF', meadow: '#0C2F62', meadowLit: '#3F8CB4', lampLight: '#FFE1BB', screenGlow: '#2B89FF', paper: '#F1F9FF'
     },
     key: '#FFD3A1', fill: '#1C369B', rim: '#FFAD75', shadow: '#130D37', angle: -128, elevation: .35,
     rimK: .66, hazeK: .14, night: .86, post: { ...POST_NIGHT, vignette: .21, ca: .19, bloom: .8, bloomThreshold: 1.36, bloomKnee: .19 }

@@ -6,7 +6,7 @@ import { SCALE } from '../engine/gl';
 import { clamp, smootherstep } from '../engine/util';
 import type { Col } from './color';
 import type { SqDrawOpts } from './squirrel';
-import { bake, BUDGET, type Art, type Pt } from './art';
+import { bake, BUDGET, type Art, type Layered, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
 import { Cord, type CordOptions } from './cord';
 import type { DrawingPlane } from './overlap';
@@ -15,6 +15,10 @@ import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
 import { Lamp, mount, type Face } from './lamp';
 import type { Focus } from './camera';
+import { floating } from './motion';
+import { SMOOTH_GLSL } from './stage-gl';
+import { breeze, Field, PAPER_STIR, stirMesh, type Wind } from './stir';
+import { Edges } from './edges';
 import { walkTo } from './squirrel';
 
 export type XYZ = readonly [number, number, number];
@@ -45,20 +49,24 @@ type Piece = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
 // A sky turns with the view. One strip bends the painting around
 // the eye. Only the direction of a ray matters, even in a dolly.
-type Span = { arc: number; level: number; height: number; art: Art; edge: number };
+type Span = { arc: number; level: number; height: number; art: Pick<Art, 'w' | 'h' | 'data'>; edge: number };
 
 function wrap(art: Art, span: Span) {
-  const g = new THREE.PlaneGeometry(1, 1, Math.ceil(span.arc * 60), 1);
+  // A layer covers its own part of the whole picture.
+  const { w, h } = span.art, part = art === span.art ? [0, 0, 1, 1] : [-(art.ox ?? 0) / w, -(art.oy ?? 0) / h, art.w / w, art.h / h];
+  const [px, py, pw, ph] = part as [number, number, number, number];
+  const g = new THREE.PlaneGeometry(1, 1, Math.ceil(span.arc * pw * 60), 1);
   const points = g.getAttribute('position'), uv = g.getAttribute('uv');
   const edge = span.edge;
   for (let i = 0; i < points.count; i++) {
-    const u = uv.getX(i), v = uv.getY(i), a = (u - .5) * span.arc;
-    points.setXYZ(i, Math.sin(a), (v - 1 + span.level) * span.height, -Math.cos(a));
+    const u = uv.getX(i), v = uv.getY(i), a = (px + u * pw - .5) * span.arc;
+    points.setXYZ(i, Math.sin(a), (span.level - py - (1 - v) * ph) * span.height, -Math.cos(a));
     const s = edge + u * (1 - 2 * edge);
     const du = (art.pad + s * art.w) / (2 * art.pad + art.w);
     const dv = (art.pad + (1 - v) * art.h) / (2 * art.pad + art.h);
     uv.setXY(i, art.u0 + du * (art.u1 - art.u0), art.v0 + dv * (art.v1 - art.v0));
   }
+  stirMesh(g, art);
   return g;
 }
 
@@ -69,10 +77,11 @@ function planeOf(a: Art) {
   const plane = new THREE.PlaneGeometry(1 + (2 * pad) / w, (h + 2 * pad) / w).translate(0.5 - ax, ((ay - 0.5) * h) / w, 0);
   const uv = plane.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v0 : v1);
+  stirMesh(plane, a);
   return plane;
 }
 
-function paper(a: Art, soft: boolean) {
+function paper(a: Art, soft: boolean, field: Field) {
   const m = new THREE.MeshBasicMaterial({
     map: a.tex,
     side: THREE.DoubleSide,
@@ -88,11 +97,21 @@ function paper(a: Art, soft: boolean) {
   // Keep Three's normal map and alpha test for the shadow pass.
   if (a.srcMode === 0)
     m.onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace(
+      // Grass bends and water sparkles by reading the paint from another place (stir.ts).
+      Object.assign(s.uniforms, field.uniforms);
+      s.vertexShader = PAPER_STIR.vertexHead + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + PAPER_STIR.vertex);
+      s.fragmentShader = PAPER_STIR.fragmentHead + SMOOTH_GLSL + s.fragmentShader.replace(
         '#include <map_fragment>',
         `
-      vec4 ink = texture2D(map, vMapUv);
-      diffuseColor *= sRGBTransferEOTF(vec4(ink.rgb / max(ink.a,0.001),ink.a));`
+      vec2 inkUv = stir(vMapUv);
+      vec4 ink = smoothRead(texture2D(map, inkUv), map, inkUv, vStirRoom.z > 0.0 ? vStirRoom : vec4(0.0, 0.0, 1.0, 1.0), dFdx(inkUv), dFdy(inkUv), 0.0);
+      vec3 dye = ink.rgb / max(ink.a, 0.001);
+      if (ink.a < 0.3) {
+        // Nearly clear paint: take its colour from a few texels round, as the sprites do (stage-gl.ts).
+        vec4 wide = textureGrad(map, inkUv, dFdx(inkUv) * 5.0, dFdy(inkUv) * 5.0);
+        dye = mix(wide.rgb / max(wide.a, 0.001), dye, smoothstep(0.1, 0.3, ink.a));
+      }
+      diffuseColor *= sRGBTransferEOTF(vec4(dye, ink.a));`
       );
     };
   return m;
@@ -160,6 +179,41 @@ function skin(arts: Art[]) {
 // and culling. Move only its centre along the view axis and extend
 // its radius by the same amount. The mesh, sockets and depth stay put.
 type Ordered = Piece & { boundingSphere?: THREE.Sphere };
+/** A sheet in the picture: the depth it sorts by (`key`, more is nearer) and the one it ends up with (`z`), whether its
+ * depth changes across it, and seen from the eye its plane (n·p = d), its outline and the box round that. */
+type Sheet = {
+  piece: Ordered; offset: number; key: number; z: number; slant: boolean; done: boolean; n: THREE.Vector3; d: number; outline: Outline; patch: Patch;
+};
+type Patch = [left: number, right: number, bottom: number, top: number];
+/** The corners of a convex shape, x and y by turns, counterclockwise. */
+type Outline = number[];
+/** The part of an outline on one side of a line, where a·x + b·y >= c. */
+function partOf(o: Outline, a: number, b: number, c: number) {
+  const part: Outline = [];
+  for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) {
+    const x = o[i]!, y = o[i + 1]!, u = o[j]!, v = o[j + 1]!, now = a * x + b * y - c, was = a * u + b * v - c;
+    if (now < 0 !== was < 0) part.push(u + ((x - u) * was) / (was - now), v + ((y - v) * was) / (was - now));
+    if (now >= 0) part.push(x, y);
+  }
+  return part;
+}
+/** A point inside what two outlines share, if they share anything. */
+function shared(o: Outline, q: Outline) {
+  for (let i = 0, j = q.length - 2; i < q.length && o.length; j = i, i += 2) {
+    const a = q[j + 1]! - q[i + 1]!, b = q[i]! - q[j]!;
+    o = partOf(o, a, b, a * q[j]! + b * q[j + 1]!);
+  }
+  if (o.length < 6) return;
+  let x = 0, y = 0;
+  for (let i = 0; i < o.length; i += 2) { x += o[i]!; y += o[i + 1]!; }
+  return [(2 * x) / o.length, (2 * y) / o.length] as const;
+}
+function holds(o: Outline, x: number, y: number) {
+  for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2)
+    if ((o[i]! - o[j]!) * (y - o[j + 1]!) < (o[i + 1]! - o[j + 1]!) * (x - o[j]!)) return false;
+  return true;
+}
+const STEP = 1e-7;
 class PaperOrder {
   // Sort keys for ink in the same plane should tie. A different
   // offset or scale can leave a few bits after a transform and reverse
@@ -171,6 +225,8 @@ class PaperOrder {
   private z = new THREE.Vector3();
   private axis = new THREE.Vector3();
   private transpose = new THREE.Matrix3();
+  private seen = new THREE.Matrix4();
+  private moved = new Map<THREE.Mesh, number>();
   private correction(piece: THREE.Mesh, x: number, y: number, z: number) {
     if (piece.geometry.type !== 'PlaneGeometry') return 0;
     const tie = (piece.id - this.origin) * this.unit;
@@ -203,15 +259,25 @@ class PaperOrder {
     this.unit = 16 * Number.EPSILON * Math.max(eye.far, Math.abs(m[12]), Math.abs(m[13]), Math.abs(m[14]));
     this.height = height;
     this.z.setFromMatrixColumn(eye.matrixWorld, 2);
+    this.moved.clear();
+    const sheets: Sheet[] = [], { x: zx, z: zz } = this.z;
     for (const piece of singles) {
-      if (!piece.visible) continue;
+      let p: THREE.Object3D | null = piece;
+      while (p && p.visible) p = p.parent;
+      if (p) continue;
       if (!piece.geometry.boundingSphere) piece.geometry.computeBoundingSphere();
       const box = (piece.boundingSphere ??= new THREE.Sphere()).copy(piece.geometry.boundingSphere!);
       piece.updateWorldMatrix(true, false);
-      const c = box.center;
-      const { x, y, z } = this.axis.copy(c).applyMatrix4(piece.matrixWorld);
-      const offset = this.correction(piece, x, y, z);
+      const { x, y, z } = this.axis.copy(box.center).applyMatrix4(piece.matrixWorld);
+      const offset = this.correction(piece, x, y, z), key = this.axis.dot(this.z) + offset;
+      const w = piece.matrixWorld.elements, turn = Math.abs(w[0] * zx + w[2] * zz) + Math.abs(w[4] * zx + w[6] * zz);
+      const slant = turn > 1e-6 * (Math.hypot(w[0], w[1], w[2]) + Math.hypot(w[4], w[5], w[6]));
+      sheets.push({ piece, offset, key, z: key, slant, done: false, n: new THREE.Vector3(), d: 0, outline: [], patch: [0, 0, 0, 0] });
+    }
+    if (sheets.some((s) => s.slant)) this.settle(eye, sheets);
+    for (const { piece, offset } of sheets) {
       if (!offset) continue;
+      const box = piece.boundingSphere!, c = box.center;
       this.axis.copy(this.z).applyMatrix3(this.transpose.setFromMatrix4(piece.matrixWorld).transpose());
       const length = this.axis.lengthSq();
       if (length > 1e-16) {
@@ -220,10 +286,83 @@ class PaperOrder {
       }
     }
   }
+  // A sheet at an angle to the view has no one depth. By their middles a ladder can come out farther than the long shelf
+  // it leans on, and then it is drawn first: its soft edges keep the colour of the wall behind both, and the shelf is
+  // missing there. So where two sheets share a patch of the picture, a ray through the inside of the patch tells which is
+  // in front. One that sorts out of turn moves: a sheet at an angle to just behind what stands in front of it, then
+  // any other to just past what stands behind it.
+  private settle(eye: THREE.PerspectiveCamera, sheets: Sheet[]) {
+    const p = eye.projectionMatrix.elements, list: Sheet[] = [];
+    const left = (p[8] - 1) / p[0], right = (p[8] + 1) / p[0], bottom = (p[9] - 1) / p[5], top = (p[9] + 1) / p[5];
+    for (const s of sheets) {
+      const { geometry, matrixWorld } = s.piece, m = this.seen.multiplyMatrices(eye.matrixWorldInverse, matrixWorld).elements;
+      s.n.set(m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4]);
+      s.d = s.n.x * m[12] + s.n.y * m[13] + s.n.z * m[14];
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      // (what reaches past the eye is cut off just ahead of it)
+      let o: Outline = [min.x, min.y, max.x, min.y, max.x, max.y, min.x, max.y];
+      if (o.some((_, i) => !(i % 2) && -(m[2] * o[i]! + m[6] * o[i + 1]! + m[14]) < eye.near)) o = partOf(o, -m[2], -m[6], eye.near + m[14]);
+      for (let i = 0; i < o.length; i += 2) {
+        const x = o[i]!, y = o[i + 1]!, depth = -(m[2] * x + m[6] * y + m[14]);
+        o[i] = (m[0] * x + m[4] * y + m[12]) / depth; o[i + 1] = (m[1] * x + m[5] * y + m[13]) / depth;
+      }
+      if (s.d > 0) for (let i = 0, j = o.length - 2; i < j; i += 2, j -= 2) [o[i], o[i + 1], o[j], o[j + 1]] = [o[j]!, o[j + 1]!, o[i]!, o[i + 1]!];
+      const box = (): Patch => {
+        let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
+        for (let i = 0; i < o.length; i += 2) { l = Math.min(l, o[i]!); r = Math.max(r, o[i]!); b = Math.min(b, o[i + 1]!); t = Math.max(t, o[i + 1]!); }
+        return [l, r, b, t];
+      };
+      let [l, r, b, t] = box();
+      if (l < left || r > right || b < bottom || t > top) {
+        o = partOf(partOf(partOf(partOf(o, 1, 0, left), -1, 0, -right), 0, 1, bottom), 0, -1, -top);
+        [l, r, b, t] = box();
+      }
+      s.outline = o;
+      s.patch = [Math.max(l, left), Math.min(r, right), Math.max(b, bottom), Math.min(t, top)];
+      if (s.patch[0] < s.patch[1] && s.patch[2] < s.patch[3]) list.push(s);
+    }
+    list.sort((a, b) => a.key - b.key);
+    // Each of 32 columns of the picture has a list of its own, so that a narrow sheet asks only those around it.
+    const columns: Sheet[][] = Array.from({ length: 32 }, () => []), column = (x: number) => Math.min(31, Math.floor(32 * (x - left) / (right - left)));
+    for (const s of list) for (let i = column(s.patch[0]); i <= column(s.patch[1]); i++) columns[i]!.push(s);
+    const around = ({ patch: [l, r] }: Sheet) => column(r) - column(l) > 3 ? list : columns.slice(column(l), column(r) + 1).flat();
+    const behind = (a: Sheet, b: Sheet) => {
+      if (a === b || a.piece.renderOrder !== b.piece.renderOrder) return false;
+      const l = Math.max(a.patch[0], b.patch[0]), r = Math.min(a.patch[1], b.patch[1]);
+      const d = Math.max(a.patch[2], b.patch[2]), u = Math.min(a.patch[3], b.patch[3]);
+      if (l >= r || d >= u) return false;
+      if (a.slant || b.slant) {
+        // (the middle of what their boxes share is a point of both, mostly)
+        let x = (l + r) / 2, y = (d + u) / 2;
+        if (!holds(a.outline, x, y) || !holds(b.outline, x, y)) {
+          const at = shared(a.outline, b.outline);
+          if (!at) return false;
+          [x, y] = at;
+        }
+        const far = a.d / (a.n.x * x + a.n.y * y - a.n.z), near = b.d / (b.n.x * x + b.n.y * y - b.n.z);
+        // In one plane the later drawing lies on top.
+        if (far > 0 && near > 0) return Math.abs(far - near) > 1e-9 * far ? far > near : a.piece.id < b.piece.id;
+      }
+      return a.key < b.key;
+    };
+    for (const s of list) if (s.slant) for (const o of around(s)) if (!o.slant && o.key <= s.z && behind(s, o)) s.z = o.key - STEP;
+    const settled = (s: Sheet) => {
+      if (s.done) return s.z;
+      s.done = true;
+      for (const o of around(s)) if (behind(o, s) && settled(o) >= s.z) s.z = o.z + STEP;
+      return s.z;
+    };
+    list.forEach(settled);
+    for (const s of list) if (s.z !== s.key) {
+      this.moved.set(s.piece, s.z - s.key);
+      s.offset += s.z - s.key;
+    }
+  }
   at(piece: THREE.Mesh, sphere: THREE.Sphere) {
     piece.updateWorldMatrix(true, false);
     sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
-    const offset = this.correction(piece, sphere.center.x, sphere.center.y, sphere.center.z);
+    const offset = this.correction(piece, sphere.center.x, sphere.center.y, sphere.center.z) + (this.moved.get(piece) ?? 0);
     sphere.center.addScaledVector(this.z, offset);
     sphere.radius += Math.abs(offset);
     return sphere.center.dot(this.z);
@@ -429,6 +568,16 @@ class SupportBatch {
 }
 
 export class DepthStage extends Stage {
+  private readonly field = new Field();
+  private blowing: { t: number; wind: Wind } | null = null;
+  private lull?: Wind;
+  /** As on a Stage: everything placed that was baked with `flex` bends to the wind and the sun's path sparkles. A gust
+   * crosses the ground at a slant. For a flag or a mill read your breeze() at x − z/2. Give it the span of ground in the
+   * shot (default 12). */
+  override stir(t: number | null, wind?: Wind) {
+    this.blowing = t === null ? null : { t, wind: wind ?? (this.lull ??= breeze({ span: 12 })) };
+    return this;
+  }
   private supportGroups: SupportBatch[] = [];
   private batches: PaperBatch[] = [];
   private singles = new Set<Ordered>();
@@ -458,6 +607,11 @@ export class DepthStage extends Stage {
     for (const { mesh } of batch.bands) this.world.add(mesh);
   }
   private stock: { arts: Art[]; geometry: THREE.BoxGeometry; paint: Paint | Paint[] }[] = [];
+  // What ends at a hard edge, or stands on something that cuts it off (smooth).
+  private solids: Support[] = [];
+  private floors: Piece[] = [];
+  private standing = new Set<Piece>();
+  private edges = new Edges();
   readonly world = new THREE.Scene();
   readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
   private mirrors: Mirror[] = [];
@@ -490,6 +644,7 @@ export class DepthStage extends Stage {
   private normalQ = new THREE.Quaternion();
   private vertical = new THREE.Vector3(0, 1, 0);
   private lookDir = new THREE.Vector3();
+  private aim = new THREE.Vector3();
 
   // Keep the width along +X on level ground and use the same
   // tangent plane for the artwork and its cast shadows.
@@ -509,22 +664,43 @@ export class DepthStage extends Stage {
     piece.renderOrder = o.order ?? (o.backdrop ? -30 : face === 'ground' ? -20 : 0);
     piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft && !o.backdrop);
     this.world.add(piece);
-    if (face !== 'ground' && !o.backdrop) this.singles.add(piece);
+    if (face === 'ground') { if (piece.material.depthWrite) this.floors.push(piece); }
+    else if (!o.backdrop) { this.singles.add(piece); this.standing.add(piece); }
     return piece;
   }
   /** Wrap a distant painting around the camera. Give its horizontal
    * angle in degrees. level is the fraction down the art at eye
    * height. The shot looks at its centre at yaw (radians). */
-  panorama(art: Art, degrees = 160, { level = .5, yaw = 0 } = {}) {
+  panorama(art: Art | Layered, degrees = 160, { level = .5, yaw = 0 } = {}): Piece {
     if (!(degrees > 0 && degrees <= 360 && level >= 0 && level <= 1 && Number.isFinite(yaw)))
       throw Error('Wrap at most 360 degrees. Put eye level between 0 and 1');
     const arc = degrees * Math.PI / 180;
     // Keep the seam in ink. Even one clear texel can leave a bright
     // line as a full circle shrinks on screen.
-    const edge = degrees < 360 || (!art.pad && !art.u0 && art.u1 >= 1)
+    const many = 'layers' in art;
+    if (many && degrees >= 360) throw Error('Wrap a picture in layers less than all the way round');
+    const edge = many || degrees < 360 || (!art.pad && !art.u0 && art.u1 >= 1)
       ? 0 : Math.min(.015, Math.max(1 / 640, 1.5 / art.w));
-    const span = { arc, level, height: arc * art.h / art.w, edge, art };
-    const paint = paper(art, true), before = paint.onBeforeCompile;
+    const span: Span = { arc, level, height: arc * art.h / art.w, edge, art };
+    if (many) {
+      // The front layer carries the rest, so it is the one to turn or hide.
+      const [front, ...rest] = [...art.layers].reverse().map((a, i) => this.skyStrip(a, span, -31 - .1 * i));
+      front!.add(...rest);
+      front!.position.copy(this.eye.position);
+      front!.rotation.y = yaw;
+      this.skies.set(front!, span);
+      this.world.add(front!);
+      return front!;
+    }
+    const piece = this.skyStrip(art, span, -31);
+    piece.position.copy(this.eye.position);
+    piece.rotation.y = yaw;
+    this.skies.set(piece, span);
+    this.world.add(piece);
+    return piece;
+  }
+  private skyStrip(art: Art, span: Span, order: number): Piece {
+    const paint = paper(art, true, this.field), before = paint.onBeforeCompile;
     paint.fog = false;
     // Draw at the far plane behind opaque scenery, even through
     // a steep tilt. Preserve the ordinary sRGB decode for bakes.
@@ -535,11 +711,7 @@ export class DepthStage extends Stage {
     };
     paint.customProgramCacheKey = () => 'panorama' + art.srcMode;
     const piece = new THREE.Mesh(wrap(art, span), paint);
-    piece.renderOrder = -31;
-    piece.position.copy(this.eye.position);
-    piece.rotation.y = yaw;
-    this.skies.set(piece, span);
-    this.world.add(piece);
+    piece.renderOrder = order;
     return piece;
   }
 
@@ -606,7 +778,20 @@ export class DepthStage extends Stage {
   }
   /** Static or moving Art. Repeating an Art shares its geometry, paint
    * and texture. Width excludes transparent padding, includes the drawing. */
-  place(art: Art, width: number, at: Position, o: PlaceOptions = {}) {
+  place(art: Art | Layered, width: number, at: Position, o: PlaceOptions = {}): Piece {
+    if ('layers' in art) {
+      // The front layer carries the rest. Move, turn or hide that one, and measure on it as on one painting.
+      const n = art.layers.length - 1, front = art.layers[n]!, piece = this.place(front, width, at, o);
+      this.placedArt.set(piece.geometry, { ...front, w: art.w, h: art.h, ax: .5, ay: .5 });
+      for (let i = 0; i < n; i++) {
+        const a = art.layers[i]!;
+        const back = this.place(a, a.w / art.w, [0, 0, 0], { ...o, facing: 'fixed', soft: true, castShadow: false, order: piece.renderOrder - .1 * (n - i) });
+        this.singles.delete(back);
+        this.standing.delete(back);
+        piece.add(back);
+      }
+      return piece;
+    }
     let g = this.pieces.get(art);
     if (!(width > 0)) throw Error('Place art at a positive width');
     if (!g) {
@@ -634,7 +819,7 @@ export class DepthStage extends Stage {
     const key = art.srcMode + (solid ? 4 : soft ? 2 : 0) + (backdrop ? 8 : 0);
     let m = group.get(key);
     if (!m) {
-      m = paper(art, soft);
+      m = paper(art, soft, this.field);
       m.fog = !backdrop;
       if (art.srcMode === 0) this.baked.add(m);
       if (solid) {
@@ -664,6 +849,7 @@ export class DepthStage extends Stage {
     piece.scale.set(...size);
     piece.castShadow = true;
     this.world.add(piece);
+    this.solids.push(piece);
     return piece;
   }
   /** A live drawing over one solid face. Use a small canvas for a
@@ -934,7 +1120,7 @@ export class DepthStage extends Stage {
    * Start from the sky colour. Keep only a base painted for this sample. */
   override begin(out: THREE.WebGLRenderTarget, look?: typeof this.look, keep = false) {
     for (const card of this.cards) card.rest();
-    super.begin(out, look);
+    super.begin(out, look, true); // open sky is a backdrop here, so no look at the edges
     if (!keep) this.clear(this.look.skyTop);
     return this;
   }
@@ -1141,13 +1327,25 @@ export class DepthStage extends Stage {
     return this.view(p, at, fov);
   }
 
+  /** A camera that rests longer than a beat turns the picture into a still. Call this after view, arc or frameOn: the eye
+   * circles what it looks at, by one degree and slowly, so the subject stays put and the world in front of it and behind
+   * it slides. For a shot that looks past its subject give the subject as `about`. `k` fades it: 0 where a join needs
+   * the exact frame. The setting must reach a little past the frame (coverScale). */
+  hover(t: number, k = 1, o: { seed?: number; about?: Position } = {}) {
+    if (!k) return this;
+    const f = floating(t, o.seed), aim = this.aim.clone(), c = o.about ? setPoint(new THREE.Vector3(), o.about) : aim.clone();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.eye.matrixWorld, 0), up = new THREE.Vector3(0, 1, 0);
+    const turn = (p: THREE.Vector3) => p.sub(c).multiplyScalar(1 + 0.008 * k * f.z).applyAxisAngle(right, -0.006 * k * f.y).applyAxisAngle(up, 0.019 * k * f.x).add(c);
+    return this.view(turn(this.eye.position.clone()), turn(aim), this.eye.fov);
+  }
+
   /** Set each frame before projecting any reaches or anchors. */
   view(from: Position, at: Position, fov = 34) {
     const eye = this.eye;
     this.lens(fov);
     setPoint(eye.position, from);
-    eye.lookAt(setPoint(this.lookDir, at));
-    this.sightHeight = this.lookDir.y;
+    eye.lookAt(setPoint(this.aim, at));
+    this.sightHeight = this.aim.y;
     eye.updateMatrixWorld();
     const d = eye.getWorldDirection(this.lookDir);
     const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);
@@ -1176,7 +1374,7 @@ export class DepthStage extends Stage {
     for (const { piece, owner, normal, card, mark, width, depth } of this.footprints) {
       let p: THREE.Object3D | null = owner;
       while (p && p.visible && p !== this.world) p = p.parent;
-      const fade = mark?.inset ? 14 : 30;
+      const stair = mark?.inset !== undefined, fade = stair ? 14 : 30;
       piece.visible = p === this.world && (!mark || mark.lift < fade);
       if (!piece.visible) continue;
       owner.getWorldPosition(piece.position);
@@ -1184,7 +1382,7 @@ export class DepthStage extends Stage {
       // own scale, which maps illustration pixels to those units.
       const deck = owner.parent === this.world ? null : owner.parent;
       const k = deck ? axis.setFromMatrixColumn(deck.matrixWorld, 0).length() : 1;
-      piece.scale.set(k * width * (mark?.inset ? .58 : 1), k * depth, 1);
+      piece.scale.set(k * width * (stair ? .58 : 1), k * depth, 1);
       if (mark) {
         piece.position.copy(mark.ground);
         // A narrower patch fits a stair. Move its centre from
@@ -1207,13 +1405,19 @@ export class DepthStage extends Stage {
     }
   }
 
+  private shown = false;
   /** Draw over the sky. Pass frame seconds for rippling reflections. */
   show(time = 0) {
     this.flush();
     if (!this.out) throw Error('Call begin before show');
-    const r = this.ctx.renderer,
+    const { eye, blowing } = this,
+      r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
-    this.eye.updateWorldMatrix(true, false);
+    eye.updateWorldMatrix(true, false);
+    // The wind is laid out round the camera, so it waits for this frame's
+    // view. Round the last frame's it came out a rounding step apart.
+    if (blowing) this.field.set(blowing.t, blowing.wind, eye.position.x - eye.position.z / 2);
+    else this.field.still();
     for (const cord of this.cords) if (cord.mesh.visible) cord.update(this.eye);
     this.paperOrder.set(this.eye, this.sightHeight, this.singles);
     for (const batch of this.batches) batch.update(this.world, this.paperOrder, this.eye);
@@ -1224,10 +1428,35 @@ export class DepthStage extends Stage {
       r.shadowMap.enabled = !!this.light;
       r.setRenderTarget(this.out);
       r.clearDepth();
+      // A world's papers are several programs. Started together they compile side by side.
+      if (!this.shown) {
+        r.compile(this.world, this.eye);
+        this.edges.compile(r);
+      }
+      this.shown = true;
       r.render(this.world, this.eye);
     } finally {
       r.shadowMap.enabled = shadows;
     }
+    this.smooth(this.out);
+  }
+  /** Smooth the edges of the blocks, and of what stands on a floor or a block where that cuts it off (edges.ts). */
+  private smooth(out: THREE.WebGLRenderTarget) {
+    const { edges, solids, floors, standing, cards, world } = this;
+    if (!solids.length && !floors.length) return;
+    const shown = (piece: THREE.Mesh) => {
+      let p: THREE.Object3D | null = piece;
+      while (p && p.visible && p !== world) p = p.parent;
+      return p === world;
+    };
+    edges.begin(this.eye, out.width, out.height);
+    for (const p of solids) if (shown(p)) edges.block(p);
+    for (const p of floors) if (shown(p)) edges.floor(p);
+    // A walk plants its feet on the ground, wherever its card stands.
+    const walking = new Set<THREE.Mesh>();
+    for (const { mesh, soles } of cards) if (Number.isFinite(soles[0].lift)) walking.add(mesh);
+    for (const p of standing) if (!walking.has(p) && shown(p)) edges.sheet(p);
+    edges.render(this.ctx.renderer, out, this.spare(out));
   }
   override dispose() {
     if (this.disposed) return;
@@ -1236,10 +1465,11 @@ export class DepthStage extends Stage {
     for (const cord of this.cords) cord.mesh.geometry.dispose();
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
-    for (const sky of this.skies.keys()) {
-      sky.geometry.dispose();
-      sky.material.dispose();
-    }
+    for (const sky of this.skies.keys())
+      for (const part of [sky, ...(sky.children as Piece[])]) {
+        part.geometry.dispose();
+        part.material.dispose();
+      }
     this.skies.clear();
     for (const s of this.stock) s.geometry.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
@@ -1250,6 +1480,8 @@ export class DepthStage extends Stage {
     this.receiver?.material.dispose();
     for (const group of this.supportGroups) group.dispose();
     this.shadeInk?.dispose();
+    this.field.dispose();
+    this.edges.dispose();
     for (const cover of this.receivers.values()) cover?.removeFromParent();
     this.receivers.clear();
     this.singles.clear();

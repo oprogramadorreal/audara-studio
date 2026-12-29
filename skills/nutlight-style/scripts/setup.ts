@@ -10,7 +10,7 @@ const examples = new Map<string, Cue[]>([
   ['pixel16', [['pixel16', 0, 4]]],
   ['beacons', [['beacons', 0, 10, true]]],
   ['gestures', [['gestures', 0, 6, true]]],
-  ['chimes', [['chimes', 0, 6, true]]],
+  ['chimes', [['chimes', 0, 8, true]]],
   ['tram', [['tram', 0, 8, true]]],
   ['post', [['mail', 0, 12, true]]],
   [
@@ -127,7 +127,7 @@ if (id) {
   );
   writes.set(
     path.join(dest, 'timeline.ts'),
-    `// This silent example uses seconds. Turn off rehearsal after checking the move.
+    `// This silent example uses seconds. A rehearsal checks the move once. Take its \`true\` off for a final render.
 import type { TimelineEntry } from '../../src/engine/engine';
 
 const HERE = import.meta.url;

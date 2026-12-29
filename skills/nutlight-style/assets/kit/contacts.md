@@ -76,8 +76,9 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   to turn the drawing about its foot through a world mark. Omit it to check an existing heading.
   For two hands, choose coplanar marks, align once, then check both. A touch needs an approach
   **across** a face. If the actor is parallel to it, move the foot or turn the surface.
-- A `pin` at full weight checks the joint against the mark. A miss can mean too close as well as
-  too far. Move the stance or the mark, lean in, or let the first shoulder follow with `brace:true`.
+- A `pin` at full weight checks the joint against the mark, and a miss stops the frame with an error that says by how
+  much. It can mean too close as well as too far. `actor.standFor(x, y, groundY, o, pose)` gives the place to stand from
+  which the near paw reaches it. Or move the mark, lean in, or let the first shoulder follow with `brace:true`.
   Keep the second shoulder from moving the first grip. Use `joint:'tipF'` for the far hand.
   A plain point gives position only. An edge also aims the wrist and guards the approach.
   Use `toward:[dx,dy]` to orient a free grip. The wrist turns with the forearm on the way
@@ -92,7 +93,8 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   in either end view. `pad:1` or `-1` picks the tangent in the actor's coordinates.
   In both views the shoulder rises as needed and the wrist slides along the surface
   while turning. The fingers and folded sleeve still need room at zero weight.
-  Keep calling `pin` there while the arm rests against the surface.
+  Keep calling `pin` there while the arm rests against the surface. Another pin, a `mixPose`
+  or an `indicate` that names this arm, laid over it, takes the hand from there bit by bit.
   With the finger tucked (`pointN:0`), take `armN.curl` from 0 to 1 to bring the other
   two fingers down around the mark. The middle finger stays put, even on a moving edge.
   Use `pointF` and `armF.curl` for the other paw.
@@ -107,12 +109,15 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   to let the body take up the motion.
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
+  In profile the hand keeps ahead of its own shoulder on the way, whatever the offsets.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).
 - For a planted hand in `'front'` or `'away'`, ease `swivel` on `pin` from 0 towards .5 to turn
   the elbow towards the viewer. Continue to 1 to show the other side of the bend.
   The projected arm shortens as it turns. A close grip or planted palm limits the
-  turn to keep the wrist open. With `grasp`, `swivel` and `otherSwivel` control the
-  two elbows separately. Let the moving surface or handle guide the wrist throughout.
+  turn to keep the wrist open. A free hand takes the same way to its mark whatever the turn. Going straight
+  from one mark to the next, a change of turn can lead it along another arc, smooth and exact at both ends.
+  With `grasp`, `swivel` and `otherSwivel` control the two elbows separately. Let the moving surface
+  or handle guide the wrist throughout.
 - An even speed along a line can still whip the elbow around. For a move that starts
   and stops at rest, prepare `handTime = N.paceReaches(jointsAt, [[a,b],[c,d]])`
   once. Give it the original joints at each time in seconds, as in the `post`
@@ -159,8 +164,8 @@ use the point to locate a mark on its face, then use `surface` to meet it.
 ## Check between keys
 
 Here is a setup check for the spatial press above. Rehearse after building the actors and moving
-parts. If they follow the camera, run the camera function in the check too. Enter this block
-only during review, e.g. under `if (this.ctx.params?.rehearse)`.
+parts. If they follow the camera, run the camera function in the check too. Put it under
+`if (this.ctx.params?.rehearse)`, so that the timeline can turn it off for a final render.
 
 ```ts
 const { actor, card, button } = this
@@ -170,23 +175,32 @@ N.rehearse(0, 2.5, (t, check) => {
     card, margin: 12, against: { button: solid },
     lock: { tip: clock(t).press === 1 ? edge : undefined },
   })
-})
+}, { stage: this.st })
 ```
 
-- `rehearse` visits both ends and the interval at 240 Hz by default. On a failure it reports
-  the time, actor and part. The second callback argument checks one actor. Pass the same
+- `rehearse` visits both ends and the interval at 240 Hz by default. It runs to the end and reports each kind of
+  fault once, with its first and last time, so you can mend them together: the actor, the part and by how much. The same
+  fault by another amount is one kind. Every actor has their own, under their `key` or name, also when two go wrong at
+  once. Only an error that is thrown, like a pin out of reach, ends its sample: what your function does after it is
+  checked once that is mended, and the report says so.
+  The second callback argument checks one actor. Pass the same
   `draw` options as for paint. On Stage use `{ at: origin, draw: opts, against: { button: solid } }`
   with the flat solid. On a cutout the default origin is [0,0]. If one rig plays two characters,
   give each a different `key`. Skip a character while absent.
+- With `{ stage: this.st }` the preview shows the picture first and checks in its idle moments. The first failure
+  comes up at that stage's next frame, among the preview's errors. A render still checks before its first frame.
+  `rehearse` returns the number of samples, or 0 when they were left for later. Without a stage it checks at once,
+  which is what a measurement needs, since the scene is built from its answer. `hz` there sets the rate.
 - `check` compares shoulder, forearm and wrist motion with the preceding sample, checks the
   requested foot plants, hands against face, and cropping on a card. To [measure the required
   crop](depth.md#size-the-live-surface), pass `measure` instead of checking the current margins.
-  Hands may overlap in profile and back views. Set `layeredHands: false` to separate them
-  there, or `true` for a deliberate overlap such as a clap. For a hand covering the mouth use the
+  Hands may overlap in profile and back views, and in front view past three quarters. Set
+  `layeredHands: false` to separate them there, or `true` for a deliberate overlap such as a clap. For a hand covering the mouth use the
   individual tests in [Paws on things](README.md#paws-on-things) and inspect the cover.
 - After `card.walk` on a solid deck add `floor: deck.solid` to the check options. This
   compares both ground marks with the actual top, even while a foot lifts. It also tests
-  the position of each planted heel. Use `ground: deck` in the walk to read that height
+  the position of each planted heel. The marks are under the pose you check, wherever he has turned since the walk.
+  Walk him in every sample, as in every frame. Use `ground: deck` in the walk to read that height
   on a moving or tilted support. For a loose object at world XZ, use `box.topAt(x,z)`
   for its base height and `box.onTop(point)` to check a world contact. A wide base
   needs its corners checked too. These checks use the top face of a box.
@@ -263,7 +277,8 @@ Place the actor's origin on the cushion top. Finish the pose and breathing, then
 `actor.onSeat(N.alive({...N.POSE.sit, lean}, t, 28))` before a `pin` or a `grasp`.
 Keep it on for the whole lean. The hip rolls a little, the torso bends, and the paws
 can follow a target while the feet stay put. This replaces the step, jump and slope
-offsets. Use the ordinary seated pose for a chair painted around its hip pivot.
+offsets. Use the ordinary seated pose for a chair painted around its hip pivot. Its base stays
+level 14 units under that pivot however far it leans, and its feet rest at the same height.
 
 In a moving vehicle, add the cushion, control and fixed-facing cutout mesh to the same
 group. Move the group. Give `grasp` the lever's axle in drawing coordinates and specify
@@ -277,15 +292,18 @@ guide and test it against the elbow, face and knees, leaving the intended grip f
 Anchor the Art at its first handle. `N.grasp(actor, origin, pose, art, at, opts, options)`
 returns `{pose, opts, prop}`. Draw with **both** returned pose and options even during release.
 The handle stays put while fingers close around it. Set `weight` from 0 to 1 to close and reverse
-to let go. Move the handle only after contact. Give `other:[dx,dy]` in the prop's own drawing
-for a second hand, `lead` to stagger the approach and `otherVia` for a different arc.
-`angle` turns clockwise in the picture. `socket` places a different point, such as the base,
-at the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)`
-to guide another touch. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top
-is 68 units above the handle. Keep the base on its support while it rests there.
-Call `watch` before `grasp` so the chin check includes the nod. Recheck on the final
-pose with `actor.faceGap(...origin, pose, prop.edge([0,-68]), opts)`. Compare it with the
-requested gap times the actor scale. The `gestures` example does this on a turning tablet.
+to let go. Move the handle only after contact. From the front the weight goes with a long reach. Give
+`sway: false` when the pose already leans to it or a tight prop has no room for a body that comes closer. Give
+`other:[dx,dy]` in the prop's own drawing for a second hand, `lead` to stagger the approach and `otherVia` for a
+different arc. `angle` turns clockwise in the picture. `socket` places a different point, such as the base, at
+the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)` to guide another
+touch. For a load in both arms, still or on a walk, [`carry`](README.md#paws-on-things) does all of this. With `grasp`
+alone, something carried on a walk goes with the shoulders: add most of the way
+`actor.joints(...origin, pose, opts).neck` moves, up, down and side to side, to its mark, or the chin comes down
+on the paws. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top is 68 units above the handle.
+Keep the base on its support while it rests there. Call `watch` before `grasp` so the chin check includes the
+nod. Recheck on the final pose with `actor.faceGap(...origin, pose, prop.edge([0,-68]), opts)`. Compare it with
+the requested gap times the actor scale. The `gestures` example does this on a turning tablet.
 
 In space, bring a free `st.place` drawing and the cutout into the same plane at pickup.
 `st.take(piece, card)` returns an Attachment to use as `at`. It checks alignment and supplies

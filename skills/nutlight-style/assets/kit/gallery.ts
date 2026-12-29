@@ -1,17 +1,18 @@
 // A cylindrical wall of bays, its galleries and the floor. One projection
 // places the cabinets, ceilings, landings and the posts of the glass rail.
-import { clamp, hash, lerp, mulberry32 } from '../engine/util';
-import { polyPath, rr, type Art, type Pt } from './art';
+import { clamp, hash, lerp, mulberry32, smootherstep } from '../engine/util';
+import { pack, polyPath, rr, type Art, type Pt } from './art';
 import { mixs, css } from './color';
-import { bakeAt, ell, lgrad, paintBookRow, paintCrown, paintLeaf, paintDeskLamp, paintSmallPlant } from './props';
-import { paintBalcony, paintRack } from './structures';
-import { paintOpening, paintWorkstation } from './worktop';
-import { paintReadout } from './readout';
+import { bakeAt, ell, lgrad, paintLeaf, paintSmallPlant } from './props';
+import { paintCrown } from './nature';
+import { paintBalcony } from './structures';
+import { paintWorkstation } from './worktop';
+import { hallAir, paintFolk } from './folk';
+import { paintBay, paintDepths, type Bay, type Lamp } from './hall';
 import { band, metal, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
-import type { Stage } from './stage';
+import { hazeAt, type Stage } from './stage';
 
-type Bay = 'racks' | 'offices' | 'lab' | 'window';
 type BayPoint = (u: number, v?: number) => Pt;
 export interface GalleryOptions {
   /** An open colonnade leaves the view through its windows to the scene. */
@@ -44,6 +45,11 @@ export interface GalleryOptions {
   bays?: number;
   /** Stair on the right (+1) or left (-1). */
   stairs?: 1 | -1 | false;
+  /** How many small squirrels go about their work along the first gallery (default 2, none in an open colonnade). */
+  folk?: number;
+  /** Stretches of the wall, each from x to x, with something before them that has to read: a machine, a board, an actor
+   * with ears and tail. They keep to the blue, without a lit room or a passer-by. */
+  clear?: readonly (readonly [number, number])[];
   seed?: number;
   /** Magnification of the baked art for a close-up. */
   res?: number;
@@ -64,270 +70,62 @@ function plan(o: GalleryOptions) {
 }
 
 type Plan = ReturnType<typeof plan>;
-type Lamp = { x: number; y: number; seed: number; warm: boolean };
 
-/** One bay in its own coordinates. A rack sits in a recess and an office
- * has its own pool of light behind a second layer of glass. */
-function bay(c: C2, R: Rig, kind: Bay, seed: number, width: number, height: number, ceiling: number) {
-  const k = R.c,
-    dark = k.structDeep,
-    lamp = k.windowWarm,
-    rnd = mulberry32(seed);
-  const wall = mixs(k.struct, k.hubBg, 0.55),
-    amber = mixs(k.led, k.lampLight, 0.46);
-  const lamps: Lamp[] = [];
-  c.save();
-  c.scale(width / 300, height / 320);
-  if (kind === 'window') {
-    // Cut through the backing before tinting it. The floor hides
-    // the overlap at the bottom of the tangent.
-    c.clearRect(3, 0, 297, 320);
-    c.fillStyle = lgrad(c, 0, 0, 0, 320, [
-      [0, css(dark, 0.77)],
-      [0.19, css(k.towerEdge, 0.12)],
-      [0.72, css(k.deckLit, 0.044)],
-      [1, css(k.rack, 0.38)],
-    ]);
-    c.fillRect(3, 0, 297, 320);
-    c.save();
-    c.clip(rr(7, 0, 293, 320, 0));
-    const u = 56 + 228 * rnd();
-    c.fillStyle = css(k.holo, 0.069);
-    for (const dx of [0, 57]) {
-      const x = u + dx,
-        w = dx ? 8 : 39;
-      c.fill(
-        polyPath([
-          [x, 0],
-          [x + w, 0],
-          [x + w - 131, 320],
-          [x - 131, 320],
-        ])
-      );
-    }
-    c.restore();
-    c.fillStyle = lgrad(c, 0, 0, 19, 0, [
-      [0, dark],
-      [0.58, k.struct],
-      [0.66, k.metalLit],
-      [0.73, k.rack],
-      [1, dark],
-    ]);
-    c.fillRect(0, 0, 19, 320);
-    c.restore();
-    return lamps;
+/** How much air stands between the viewer and the wall at x: most at its deepest, nearly none at the sides. */
+const airAt = (g: Plan, x: number) => Math.exp(-(((x - g.cx) / 640) ** 2));
+
+/** What fills a storey, in runs of two to four bays: a room is as wide as its run, and the openings between them show
+ * the deep hall. The middle stays blue, behind whoever stands there. Warm rooms keep to the sides, and out of the bays
+ * the scene wants `clear`. */
+function storey(wall: Bay, row: number, count: number, seed: number, clear: (bay: number) => boolean) {
+  const cells: { kind: Bay; end: boolean; quiet?: boolean }[] = [];
+  if (wall === 'window' || wall === 'view') {
+    for (let i = 0; i < count; i++) cells.push({ kind: wall, end: i % 3 === 0 });
+    return cells;
   }
-  c.fillStyle = lgrad(c, 0, 0, 0, 320, [
-    [0, dark],
-    [0.32, wall],
-    [1, k.metal],
-  ]);
-  c.fillRect(-1, 0, 302, 323);
-  if (kind === 'racks') {
-    const count = rnd() > 0.64 ? 3 : 4,
-      instrument = rnd() < 0.32;
-    c.fillStyle = dark;
-    c.fill(rr(15, 31, 270, 302, 18));
-    c.save();
-    c.translate(21, 45);
-    for (let n = 0; n < count; n++) {
-      const w = 258 / count;
-      c.save();
-      c.translate(w * n, 275);
-      if (instrument && n === 0) {
-        const screen = w * 2 - 5;
-        c.fillStyle = k.bezel;
-        c.fill(rr(0, -266, screen, 256, 9));
-        c.translate(6, -251);
-        c.fillStyle = k.screen;
-        c.fill(rr(0, 0, screen - 12, 234, 6));
-        paintReadout(c, R, screen - 12, 234, { diagram: rnd() > 0.36 ? 'orbit' : 'network', seed });
-        pool(c, screen * 0.5, 84, screen * 0.75, 160, k.slot, 0.21);
-        n++;
-      } else {
-        const data = paintRack(c, R, w - 4, 274, {
-          d: 5,
-          rows: 2 + Math.floor(rnd() * 2),
-          strip: 'none',
-          warm: 0.16 + 0.21 * rnd(),
-          density: 0.49 + 0.5 * rnd(),
-          seed: seed * 7 + n,
-        });
-        const p = data.lights[Math.floor(hash(seed, n) * data.lights.length)];
-        if (p)
-          lamps.push({
-            x: (width * (21 + w * n + p.x + p.w * 0.5)) / 300,
-            y: (height * (320 + p.y + p.h * 0.5)) / 320,
-            seed: seed * 11 + n,
-            warm: p.warm,
-          });
-      }
-      c.restore();
-    }
-    c.restore();
-    c.fillStyle = lgrad(c, 0, 0, 0, 320, [
-      [0, css(dark, 0.68)],
-      [0.4, css(wall, 0.11)],
-      [1, css(k.struct, 0.32)],
-    ]);
-    c.fillRect(15, 0, 270, 320);
-    c.fillStyle = k.metal;
-    c.fill(rr(31, 28, 235, 14, 5));
-    strip(c, 44, 32, 35 + 90 * rnd(), 4, k.slot, k.paper);
-  } else if (kind === 'lab') {
-    c.save();
-    c.translate(8, ceiling + 7);
-    c.scale(1, (314 - ceiling) / 290);
-    const w = 290,
-      h = 290,
-      cool = rnd() > 0.64;
-    paintOpening(c, R, w, h, {
-      edge: 29,
-      radius: 53,
-      light: cool ? k.slot : k.windowWarm,
-      divisions: cool ? 3 : 2,
-      glass: 0.34,
-      inside: (q) => {
-        q.fillStyle = lgrad(q, 0, 0, 0, h, [
-          [0, dark],
-          [0.32, k.module],
-          [0.85, wall],
-          [1, k.metalLit],
-        ]);
-        q.fillRect(0, 0, w, h);
-        q.fillStyle = css(k.metalLit, 0.31);
-        q.fillRect(0, 52, 298, 7);
-        q.fillStyle = k.device;
-        q.fillRect(0, 59, 298, 7);
-        for (let i = 0; i < 7; i++) {
-          const x = 36 + 32 * i,
-            y = 72 + Math.round(72 * rnd());
-          strip(q, x, y, 4 + 31 * rnd(), 4, rnd() > 0.5 ? k.led : k.holo, k.paper);
-        }
-        q.translate(141, 284);
-        paintWorkstation(q, R, 288, { seed, plant: rnd() > 0.46, shift: 12 });
-      },
-    });
-    c.restore();
-  } else {
-    const warm = rnd() < 0.71;
-    const lit = warm ? mixs(k.wallLit, lamp, 0.43) : k.metalLit;
-    const shade = warm ? mixs(k.woodDark, k.metal, 0.41) : k.module;
-    c.save();
-    c.clip(rr(7, 31, 286, 292, 24));
-    c.fillStyle = lgrad(c, 0, 0, 0, 320, [
-      [0, shade],
-      [0.29, lit],
-      [0.73, mixs(lit, shade, 0.43)],
-      [1, shade],
-    ]);
-    c.fillRect(0, 20, 300, 303);
-    c.fillStyle = css(shade, 0.43);
-    c.fill(
-      polyPath([
-        [0, 0],
-        [300, 0],
-        [300, 62],
-        [65, 93],
-        [0, 83],
-      ])
-    );
-    c.fillRect(4, 96, 25, 224);
-    c.fillRect(235, 72, 11, 239);
-    if (rnd() > 0.42) {
-      c.save();
-      c.translate(52, 170);
-      paintBookRow(c, R, 165, 44, seed);
-      c.fillStyle = shade;
-      c.fillRect(-3, 0, 173, 7);
-      c.restore();
-    } else {
-      c.fillStyle = css(k.paper, 0.15);
-      c.fillRect(75, 145, 127, 95);
-      c.fillStyle = css(k.ink, 0.3);
-      c.fillRect(86, 166, 93, 4);
-      c.fillRect(86, 182, 48, 4);
-    }
-    for (const x of [58, 203]) {
-      pool(c, x, 80, 113, 111, lit, 0.54);
-      c.fillStyle = k.lampLight;
-      c.fill(ell(x, 67, 23, 6));
-    }
-    c.fillStyle = shade;
-    c.fillRect(25, 254, 251, 13);
-    c.fillRect(43, 262, 8, 70);
-    c.fillRect(239, 262, 8, 70);
-    c.save();
-    if (rnd() < 0.5) {
-      c.translate(300, 0);
-      c.scale(-1, 1);
-    }
-    const n = rnd() < 0.42 ? 2 : 1;
-    for (let i = 0; i < n; i++) {
-      c.save();
-      c.translate(53 + 94 * i, 184 + 3 * i);
-      c.fillStyle = k.device;
-      c.fillRect(40, 44, 6, 26);
-      c.fill(rr(-3, -3, 94, 61, 5));
-      c.fillStyle = k.screen;
-      c.fillRect(0, 0, 88, 55);
-      paintReadout(c, R, 88, 55, { diagram: i === 1 ? 'orbit' : 'code', seed });
-      pool(c, 43, 25, 120, 75, k.slot, 0.37);
-      c.restore();
-    }
-    c.save();
-    c.translate(243, 254);
-    if (n === 1 && rnd() > 0.46) paintDeskLamp(c, R, 0.79);
-    else paintSmallPlant(c, R, n === 1 ? 1.22 : 0.62, seed);
-    c.restore();
-    c.translate(rnd() * 108, 0);
-    c.fillStyle = k.chair;
-    c.fill(rr(44, 223, 52, 79, 13));
-    c.fillRect(64, 272, 9, 51);
-    c.restore();
-    c.fillStyle = css(k.paper, 0.12);
-    c.fill(
-      polyPath([
-        [118, 23],
-        [192, 23],
-        [40, 335],
-        [-34, 335],
-      ])
-    );
-    c.fillStyle = k.metal;
-    for (const x of [9, 98, 200, 282]) c.fillRect(x, 27, 5, 300);
-    c.restore();
-    strip(c, 28, 29, 244, 6, lamp, k.paper);
+  const rnd = mulberry32(seed * 97 + row * 31 + 3),
+    mid = (count - 1) / 2;
+  const share: Partial<Record<Bay, number>> =
+    wall === 'racks'
+      ? row === 0 ? { racks: 1, lab: 0.24 } : row % 2 ? { view: 1, racks: 0.4, offices: 0.7 } : { racks: 1, view: 0.6, offices: 0.4 }
+      : wall === 'shelves' ? { shelves: 1, view: 0.6, offices: row ? 0.3 : 0 }
+      : row === 0 ? { [wall]: 1, racks: wall === 'lab' ? 0.4 : 0.8 } : { offices: 0.7, [wall]: 0.8, view: 0.9, racks: 0.7 };
+  while (cells.length < count) {
+    const at = cells.length,
+      last = cells[at - 1]?.kind;
+    let n = 2 + Math.floor(rnd() * 2.4);
+    const fits = (kind: string) =>
+      kind !== last && (kind !== 'offices' || wall === 'offices' || at + n - 1 < mid - 0.5 || at > mid + 0.5) && (kind !== 'racks' || row === 0 || wall !== 'racks' || at > mid || at + n <= mid || row % 2 === 0);
+    const open = Object.entries(share).filter(([kind]) => fits(kind)) as [Bay, number][];
+    let pick = rnd() * open.reduce((sum, [, much]) => sum + much, 0);
+    const kind = (open.find(([, much]) => (pick -= much) <= 0) ?? open[0] ?? (['view', 1] as const))[0];
+    if (kind === 'racks' && row === 0) n++;
+    if (wall === 'shelves') n = kind === 'shelves' ? n + 1 : kind === 'view' ? 1 : n;
+    for (let j = 0; j < n; j++) cells.push({ kind: kind === 'offices' && clear(at + j) ? 'view' : kind, end: false, quiet: clear(at + j) });
   }
-  const shade = mixs(k.metal, k.structDeep, 0.56);
-  c.fillStyle = lgrad(c, 0, 0, 42, 0, [
-    [0, dark],
-    [0.26, shade],
-    [0.38, k.metal],
-    [0.83, k.module],
-    [1, dark],
-  ]);
-  c.fillRect(-6, 6, 43, 312);
-  c.fillStyle = css(k.metalLit, 0.41);
-  c.fillRect(8, 2, 2, 299);
-  c.fillStyle = k.metal;
-  c.fill(rr(-11, 28, 53, 19, 8));
-  c.fillStyle = dark;
-  c.fill(rr(-4, 37, 40, 12, 6));
-  if (rnd() > 0.24) {
-    strip(c, 4, 65, 26, 8, amber, k.paper);
-    strip(c, 14, 70, 7, 38 + 88 * rnd(), amber, k.paper);
-    pool(c, 17, 64, 82, 90, lamp, 0.4);
+  cells.forEach((cell, i) => (cell.end = cell.kind !== cells[i - 1]?.kind));
+  return cells;
+}
+
+/** A walk along the gallery to one `side` of its middle, as two distances from it: about `near` to it and `long`, further
+ * out than `past`, and off what has to stay clear by half a squirrel's length. */
+function openWalk(cx: number, side: number, near: number, long: number, past: number, clear: readonly (readonly [number, number])[]): [number, number] {
+  const shut = clear.map(([a, b]) => side > 0 ? [a - cx - 70, b - cx + 70] : [cx - b - 70, cx - a + 70]).filter(([, b]) => b! > past).sort((p, q) => p[0]! - q[0]!);
+  for (const [a, b] of shut) {
+    if (a! - past >= 200) {
+      const from = Math.max(past, Math.min(near, a! - long));
+      return [from, Math.min(from + long, a!)];
+    }
+    past = Math.max(past, b!);
   }
-  c.fillStyle = css(dark, 0.83);
-  c.fillRect(-6, 280, 43, 4);
-  c.restore();
-  return lamps;
+  const from = Math.max(past, near);
+  return [from, from + long];
 }
 
 /** Draw a curving ribbon between two heights, following the wall even
  * between the projected bay corners. */
-function ribbon(c: C2, g: Plan, y: number, h: number, col: string | CanvasGradient, a = -480, b = 2400) {
+const ribbon = (c: C2, g: Plan, y: number, h: number, col: string | CanvasGradient, a = -480, b = 2400) => { c.fillStyle = col; c.fill(along(g, y, h, a, b)); };
+function along(g: Plan, y: number, h: number, a = -480, b = 2400) {
   const p = new Path2D(),
     steps = Math.max(1, Math.ceil((b - a) / 32));
   for (let i = 0; i <= steps; i++) {
@@ -339,11 +137,99 @@ function ribbon(c: C2, g: Plan, y: number, h: number, col: string | CanvasGradie
     p.lineTo(x, g.project(x, y + h));
   }
   p.closePath();
-  c.fillStyle = col;
-  c.fill(p);
+  return p;
 }
 
 const underside = (g: Plan, y: number) => clamp((g.horizon - y) / 14, 0, 52);
+
+/** The slab between two storeys: a lit lip, a plain face that turns away with the wall, an underside in the light of
+ * the rooms below, and a thin dark rail in front of whoever stands behind it. */
+function slab(c: C2, R: Rig, g: Plan, y: number, seed: number, above: (x: number) => Bay | undefined, below: (x: number) => Bay | undefined) {
+  const k = R.c,
+    depth = 35,
+    under = underside(g, y) * 0.84,
+    haze = hallAir(R);
+  const grade = (col: string, keep = 0.62) =>
+    lgrad(c, -480, 0, 2400, 0, Array.from({ length: 13 }, (_, i) => [i / 12, mixs(col, haze, keep * airAt(g, -480 + 240 * i))]));
+  const body = mixs(k.struct, k.metal, 0.7),
+    edge = mixs(k.metalLit, k.structLit, 0.3);
+  const lightOf = (kind: Bay | undefined) => (kind === 'offices' ? k.windowWarm : kind === 'lab' ? k.slot : kind === 'view' ? k.deckLit : null);
+  const n = Math.ceil(1.2 / g.step),
+    bays: [number, number][] = [];
+  for (let i = -n; i <= n; i++) {
+    const a = g.edge(i),
+      b = g.edge(i + 1);
+    if (b > a && a < 2390 && b > -470) bays.push([Math.max(a, -480), Math.min(b, 2400)]);
+  }
+  ribbon(c, g, y + depth - 1, under + 1, grade(mixs(k.structDeep, k.struct, 0.4)));
+  ribbon(c, g, y, depth, grade(mixs(body, k.structLit, 0.3)));
+  ribbon(c, g, y + 9, depth - 9, grade(body));
+  ribbon(c, g, y + depth * 0.72, depth * 0.28, grade(mixs(body, k.structDeep, 0.4)));
+  // A lit room spills along the slab and thins out past its ends.
+  const spill = (at: (x: number) => Bay | undefined, paint: (a: number, b: number, light: string, fade: (col: string) => CanvasGradient) => void) => {
+    for (let i = 0; i < bays.length; ) {
+      const kind = at((bays[i]![0] + bays[i]![1]) / 2),
+        a = bays[i]![0];
+      let b = bays[i++]![1];
+      while (i < bays.length && at((bays[i]![0] + bays[i]![1]) / 2) === kind) b = bays[i++]![1];
+      const light = lightOf(kind);
+      if (light)
+        paint(a, b, light, (col) =>
+          lgrad(c, a, 0, b, 0, [
+            [0, css(col, 0)],
+            [0.12, css(col, 0.94)],
+            [0.88, css(col, 0.94)],
+            [1, css(col, 0)],
+          ])
+        );
+    }
+  };
+  ribbon(c, g, y + depth - 1.8, 1.8, css(edge, 0.4));
+  ribbon(c, g, y - 2, 2.4, css(edge, 0.72));
+  spill(below, (a, b, light, fade) => {
+    const warm = light === k.windowWarm;
+    if (under > 4) ribbon(c, g, y + depth, under, fade(mixs(mixs(body, haze, 0.2), warm ? mixs(light, k.wallShade, 0.4) : light, 0.32)), a, b);
+    ribbon(c, g, y + depth - 2.4, 2.8, fade(mixs(edge, warm ? mixs(light, k.paper, 0.24) : light, warm ? 0.86 : 0.5)), a, b);
+  });
+  spill(above, (a, b, light, fade) => ribbon(c, g, y - 2, 3.2, fade(mixs(edge, mixs(light, k.paper, 0.2), 0.8)), a, b));
+  // A lamp set in its face at each bay, long or short, and what it throws up and down the metal.
+  const lamp = mixs(k.windowWarm, k.led, 0.3);
+  c.save();
+  c.clip(along(g, y, depth + under));
+  bays.forEach(([a, b], i) => {
+    c.fillStyle = css(k.structDeep, 0.5);
+    c.fillRect(a, g.project(a, y + 2), 1.8, g.project(a, y + depth - 3) - g.project(a, y + 2));
+    const w = b - a, long = hash(seed, i + 61) < 0.5, u = a + w * (long ? 0.16 : 0.34), v = a + w * (long ? 0.84 : 0.66), m = (u + v) / 2;
+    pool(c, m, g.project(m, y + 17), (v - u) * 0.72, depth * 1.05, lamp, 0.42);
+    ribbon(c, g, y + 11, 13, css(k.structDeep, 0.66), u - 4, v + 4);
+    ribbon(c, g, y + 13, 9, lamp, u, v);
+    ribbon(c, g, y + 14.4, 4, mixs(k.lampLight, k.paper, 0.3), u + 2, v - 2);
+    if (hash(seed, i) > 0.5) ribbon(c, g, y + 15, 5, k.slot, a + 0.05 * w, a + 0.09 * w);
+  });
+  c.restore();
+}
+/** The rail along the edge of a slab. Every thing on it follows the curve, so it closes up toward the middle. */
+function rail(c: C2, R: Rig, g: Plan, y: number) {
+  const k = R.c, n = Math.ceil(1.2 / g.step), haze = hallAir(R), dark = mixs(k.struct, k.metal, 0.3);
+  const tone = lgrad(c, -480, 0, 2400, 0, Array.from({ length: 13 }, (_, i) => [i / 12, mixs(dark, haze, 0.5 * airAt(g, -480 + 240 * i))]));
+  c.fillStyle = tone;
+  for (let i = -3 * n; i <= 3 * n; i++) {
+    const a = g.edge(Math.floor(i / 3)), b = g.edge(Math.floor(i / 3) + 1), x = lerp(a, b, (((i % 3) + 3) % 3) / 3);
+    if (!(b > a) || x < -470 || x > 2390) continue;
+    c.fillRect(x, g.project(x, y - 41), 3.6, g.project(x, y) - g.project(x, y - 41));
+    c.fillRect(x - 1.8, g.project(x, y - 5), 7.2, 4);
+  }
+  ribbon(c, g, y - 24, 2.2, tone);
+  ribbon(c, g, y - 42, 3.8, tone);
+  ribbon(c, g, y - 43, 1.3, css(mixs(k.metalLit, k.structLit, 0.3), 0.55));
+}
+/** Someone going along a gallery in hops of about 46, `from` … `to` and back, with a stop to look about at each end:
+ * how far along (0..1), how high off the floor, which way they face and lean. */
+function beat(t: number, long: number, stay: number) {
+  const hop = 0.44, n = Math.max(1, Math.round(long / 46)), leg = n * hop + stay, u = ((t % (2 * leg)) + 2 * leg) % (2 * leg), back = u >= leg, v = u - (back ? leg : 0);
+  const done = Math.min(n, v / hop), i = Math.floor(done), s = Math.min(1, (done - i) / 0.74), along = (i + s * s * (3 - 2 * s)) / n, turned = v > n * hop + stay * 0.6;
+  return { along: back ? 1 - along : along, up: 4 * s * (1 - s) * 13, face: back === turned ? 1 : -1, lean: i < n ? 0.16 * Math.sin(2 * Math.PI * s) : 0 };
+}
 
 function landing(c: C2, R: Rig, g: Plan, y: number, open: boolean, seed: number) {
   const k = R.c,
@@ -579,7 +465,10 @@ function fillBay(
   row: number,
   col: number,
   id: number,
-  lamps?: Lamp[]
+  bays: Map<string, BayPoint>,
+  lamps?: Lamp[],
+  end = false,
+  quiet = false
 ) {
   const t = g.floor - (row + 1) * g.pitch,
     y = t + g.pitch,
@@ -588,40 +477,56 @@ function fillBay(
   const top = Math.min(g.project(x, t), g.project(x + w, t) - w * slope);
   const h = Math.max(g.project(x, y), g.project(x + w, y) - w * slope) - top + 9;
   c.save();
+  // Keep to the curve of the storey. A pillar may stand over the edge.
+  const outline = new Path2D();
+  for (let i = -1; i <= 9; i++) outline.lineTo(x + (w * i) / 8, g.project(x + (w * i) / 8, t));
+  for (let i = 9; i >= -1; i--) outline.lineTo(x + (w * i) / 8, g.project(x + (w * i) / 8, y) + 9);
+  outline.closePath();
+  c.clip(outline);
   c.translate(x, top);
   c.transform(1, slope, 0, 1, 0, 0);
+  const point: BayPoint = (u, v) => {
+    const dx = (u * w) / 300;
+    return [x + dx, v === undefined ? g.project(x + dx, y) : top + dx * slope + (v * h) / 320];
+  };
+  bays.set(col + ',' + row, point);
   let choice: boolean | Bay | void = false;
   if (o.bay) {
     c.save();
     c.scale(w / 300, h / 320);
     c.clip(rr(0, 0, 300, 320, 0));
-    choice = o.bay(c, row, col, id, (u, v) => {
-      const dx = (u * w) / 300;
-      return [x + dx, v === undefined ? g.project(x + dx, y) : top + dx * slope + (v * h) / 320];
-    });
+    choice = o.bay(c, row, col, id, point);
     c.restore();
   }
   if (choice !== true) {
-    // The upper balcony can hide the entire light over a bay. Measure
-    // where its curved soffit meets the drawing's local coordinates.
-    const kind = choice || stock;
-    const level = t + 45 + underside(g, t);
+    // The room starts under the slab above. Measure where that curved
+    // soffit meets the drawing's local coordinates.
+    const kind = choice || stock,
+      unit = w / 300,
+      level = t + 35 + underside(g, t) * 0.84;
     let clearance = 0;
-    if (kind === 'lab')
-      for (let i = 0; i <= 8; i++) {
-        const dx = (w * i) / 8;
-        clearance = Math.max(clearance, g.project(x + dx, level) - top - dx * slope);
-      }
-    const ceiling = clamp((320 * clearance) / h, 16, 135);
-    const lights = bay(c, R, kind, id, w, h, ceiling);
-    if (lamps) for (const p of lights) lamps.push({ ...p, x: x + p.x, y: top + slope * p.x + p.y });
+    for (let i = 0; i <= 8; i++) {
+      const dx = (w * i) / 8;
+      clearance = Math.max(clearance, g.project(x + dx, level) - top - dx * slope);
+    }
+    c.scale(unit, unit);
+    const lights = paintBay(c, R, kind, {
+      h: h / unit,
+      top: Math.max(6, clearance / unit - 5),
+      seed: id,
+      air: airAt(g, x + w / 2),
+      above: t < g.horizon - g.pitch * 0.9,
+      end,
+      quiet,
+    });
+    if (lamps) for (const p of lights) lamps.push({ ...p, x: x + p.x * unit, y: top + (slope * p.x + p.y) * unit });
   }
   c.restore();
 }
 
 /** The curved sill crosses the window. Below it, space for the view
  * between free standing bays at the foot of each mullion. */
-function arcade(c: C2, R: Rig, g: Plan, seed: number, o: GalleryOptions) {
+function arcade(c: C2, R: Rig, g: Plan, seed: number, o: GalleryOptions, bays: Map<string, BayPoint>) {
   const k = R.c,
     top = g.floor - 2.02 * g.pitch,
     apron = g.floor - 0.84 * g.pitch;
@@ -665,7 +570,7 @@ function arcade(c: C2, R: Rig, g: Plan, seed: number, o: GalleryOptions) {
           id = seed + row * 131 + column;
         const w = 286 * unit,
           x = inner + (side > 0 ? j : -j - 1) * w;
-        fillBay(c, gear, g, o, 'racks', x, w, row, column, id);
+        fillBay(c, gear, g, o, 'racks', x, w, row, column, id, bays);
       }
     }
     // Sunlit piers run behind the cantilevers.
@@ -894,9 +799,18 @@ function guard(c: C2, R: Rig, x: number, y: number, side: number) {
 export class Gallery {
   private wall: Art;
   private deck: Art;
+  /** The far end of the hall, on a plane of its own. A custom bay may leave its glass clear for the scene behind, so
+   * there the depths are painted into the wall. */
+  private deep?: Art;
   private lights: Lamp[] = [];
+  /** Who walks the first gallery, and its rail, which stands in front of them. */
+  private folk: { art: Art; from: number; to: number; phase: number; stay: number; at: (x: number) => Pt }[] = [];
+  private rail?: Art;
   private floor: number;
   private blur: number;
+  private bays = new Map<string, BayPoint>();
+  /** The wall's own distance from the stage, unless `draw` is given another. What goes on it is drawn at it too. */
+  readonly depth = 1.62;
   constructor(
     private R: Rig,
     o: GalleryOptions = {}
@@ -911,36 +825,55 @@ export class Gallery {
     if (!Number.isFinite(o.floorDepth ?? 650) || (o.floorDepth ?? 650) < 0)
       throw Error('Give a finite, non-negative floor depth');
     const stairs = o.stairs ?? (which === 'racks' ? 1 : false);
+    if (which !== 'open' && which !== 'window' && !o.bay)
+      this.deep = bakeAt(2840, g.floor + 340, 460, 300, (c) => paintDepths(c, R, { from: -460, to: 2380, top: -300, foot: g.floor + 40, cx: g.cx, seed }), {
+        res: 0.5 * res,
+      });
+    const first = g.floor - g.pitch, walkers = which === 'open' || first < 60 ? 0 : clamp(Math.round(o.folk ?? 2), 0, 4);
+    if (walkers) {
+      const high = Math.min(g.project(-460, first - 44), g.project(2380, first - 44), first - 44) - 6, rnd = mulberry32(seed + 71);
+      this.rail = bakeAt(2840, Math.max(first, g.project(2380, first)) + 8 - high, 460, -high, (c) => rail(c, R, g, first), { res: 0.71 * res });
+      const cast = pack({
+        amber: [148, 134, (c) => paintFolk(c, R, 0, 0, 1, { pose: 'stand', fur: 'amber', far: 0.05 }), { origin: [90, 128] }],
+        coral: [148, 134, (c) => paintFolk(c, R, 0, 0, 1, { pose: 'stand', fur: 'coral', far: 0.05 }), { origin: [90, 128] }],
+      }, 0.8 * res);
+      const gone = [0, 0];
+      for (let i = 0; i < walkers; i++) {
+        // One to each side of the middle, where the action stands, and the next ones further out.
+        const side = i % 2 ? 1 : -1, near = 230 + 380 * Math.floor(i / 2) + 120 * rnd(), long = 190 + 200 * rnd();
+        const [from, to] = openWalk(g.cx, side, near, long, gone[i % 2]!, o.clear ?? []);
+        gone[i % 2] = to;
+        this.folk.push({ art: i % 2 ? cast.coral : cast.amber, from: g.cx + side * from, to: g.cx + side * to, phase: 40 * rnd(), stay: 2.4 + 3 * rnd(), at: (x) => [g.project(x, first) - 2, Math.sqrt(1 + ((x - g.cx) / g.radius) ** 2)] });
+      }
+    }
     this.wall = bakeAt(
       2840,
       1660,
       460,
       300,
       (c) => {
-        if (which === 'open') arcade(c, R, g, seed, o);
+        if (which === 'open') arcade(c, R, g, seed, o, this.bays);
         else {
-          const n = Math.ceil(1.15 / g.step);
-          c.fillStyle = k.structDeep;
-          c.fillRect(-480, -320, 2880, 1730);
-          for (let row = 0; row * g.pitch < g.floor + 330; row++) {
-            const y = g.floor - row * g.pitch;
+          const n = Math.ceil(1.15 / g.step),
+            rows = Math.ceil((g.floor + 330) / g.pitch),
+            // (a room may stand up to a quarter behind what has to read)
+            clear = (bay: number) => { const l = g.edge(bay - n), r = g.edge(bay - n + 1); return (o.clear ?? []).some(([a, b]) => Math.min(r, b) - Math.max(l, a) > 0.25 * (r - l)); },
+            plan = Array.from({ length: rows + 1 }, (_, row) => storey(which, row, 2 * n + 1, seed, clear));
+          const kindAt = (row: number) => (x: number) => plan[row]?.[Math.floor(Math.atan((x - g.cx) / g.radius) / g.step + 0.5) + n]?.kind;
+          if (!this.deep && which !== 'window') paintDepths(c, R, { from: -460, to: 2380, top: -300, foot: g.floor + 40, cx: g.cx, seed });
+          for (let row = 0; row < rows; row++) {
             for (let i = -n; i <= n; i++) {
               const x = g.edge(i),
                 u = g.edge(i + 1),
                 w = u - x;
               if (w <= 0 || x > 2390 || u < -470) continue;
-              const id = seed + row * 131 + i;
-              const stock =
-                which === 'racks' ||
-                (which !== 'window' && hash(seed, id) <= (which === 'lab' ? 0.24 : row === 0 ? 0.81 : 0.53))
-                  ? 'racks'
-                  : which;
-              fillBay(c, R, g, o, stock, x, w, row, i, id, this.lights);
+              const cell = plan[row]![i + n]!;
+              fillBay(c, R, g, o, cell.kind, x, w, row, i, seed + row * 131 + i, this.bays, this.lights, cell.end, cell.quiet);
             }
-            landing(c, R, g, y, false, seed + row);
+            slab(c, R, g, g.floor - row * g.pitch, seed + row, kindAt(row), kindAt(row - 1));
+            if (row && !(row === 1 && walkers)) rail(c, R, g, g.floor - row * g.pitch);
           }
-          pool(c, g.cx, g.floor - 87, 1040, 817, k.deckLit, 0.38);
-          pool(c, g.cx + 261, 140, 454, 571, k.hubBg, 0.24);
+          ribbon(c, g, g.floor + 34, 300, k.structDeep);
         }
         // The upper tread and its balcony stay together on a dolly.
         if (stairs) {
@@ -951,14 +884,15 @@ export class Gallery {
       },
       { res: 0.71 * res, defocus: o.defocus }
     );
-    const first = g.floor - (o.furnish ? 570 : 205);
+    const above = g.floor - (o.furnish ? 570 : 205);
     this.deck = bakeAt(
       2840,
-      g.floor - first + (o.floorDepth ?? 650),
+      g.floor - above + (o.floorDepth ?? 650),
       460,
-      -first,
+      -above,
       (c) => {
         paintFloor(c, R, g.floor, o);
+        this.mirror(c, g.floor);
         guard(c, R, g.cx - 286, g.floor + 13, -1);
         guard(c, R, g.cx + 677, g.floor + 19, 1);
         if (o.furnish) {
@@ -972,15 +906,68 @@ export class Gallery {
     );
   }
 
+  /** The wall upside down in the polish of the floor, gone within a few steps of it. */
+  private mirror(c: C2, floor: number) {
+    const a = this.wall,
+      from = a.tex.image as HTMLCanvasElement | undefined;
+    if (!from?.width || !this.deep) return;
+    const tall = 300,
+      sheet = document.createElement('canvas'),
+      s = 0.5;
+    sheet.width = Math.ceil(a.w * s);
+    sheet.height = Math.ceil(tall * s);
+    const q = sheet.getContext('2d', { willReadFrequently: true })!;
+    q.setTransform(s, 0, 0, -s, 0, tall * s);
+    const u = (a.u1 - a.u0) * from.width / (a.w + 2 * a.pad);
+    const v = (a.v1 - a.v0) * from.height / (a.h + 2 * a.pad);
+    q.drawImage(from, a.u0 * from.width + a.pad * u, a.v0 * from.height + (a.pad + 300 + floor - tall) * v, a.w * u, tall * v, 0, 0, a.w, tall);
+    q.globalCompositeOperation = 'destination-in';
+    q.setTransform(1, 0, 0, 1, 0, 0);
+    q.fillStyle = lgrad(q, 0, 0, 0, sheet.height, [
+      [0, 'rgba(0,0,0,.42)'],
+      [0.4, 'rgba(0,0,0,.2)'],
+      [1, 'rgba(0,0,0,0)'],
+    ]);
+    q.fillRect(0, 0, sheet.width, sheet.height);
+    c.drawImage(sheet, -460, floor, a.w, tall);
+  }
+
+  /** A place on the wall, on the stage: the bay as `bay` counts them, and the spot in its 300 by 320. Without v, the
+   * floor under it. For a book that lights up, or something that flies off to its shelf. */
+  at(column: number, row: number, u = 150, v?: number): Pt {
+    const point = this.bays.get(column + ',' + row);
+    if (!point) throw Error(`This gallery has no bay in column ${column} of floor ${row}`);
+    return point(u, v);
+  }
   draw(st: Stage, t: number, o: { depth?: number; blur?: number; lights?: number } = {}) {
-    const depth = o.depth ?? 1.62,
+    const depth = o.depth ?? this.depth,
       blur = o.blur ?? this.blur,
       k = this.R.c;
-    st.sprite(this.wall, 0, 0, { depth, blur });
+    // The wall's own colours carry its distance. What the stage adds is a share of its air.
+    const closed = !!this.deep,
+      haze = closed ? 0.3 * hazeAt(st.look, depth) : undefined;
+    if (this.deep) {
+      const far = { depth: 1 + (depth - 1) * 2.5, haze: 0 };
+      st.sprite(this.deep, 0, 0, { ...far, blur });
+      // Cabins ride between the storeys and wait at each end, no two in step.
+      for (const [i, q] of (this.deep.data.lifts as { x: number; top: number; foot: number }[]).entries()) {
+        const u = (t / (15 + 4 * i) + 0.37 * i) % 2,
+          y = lerp(q.foot, q.top, smootherstep(0.12, 0.88, u < 1 ? u : 2 - u)),
+          light = i % 3 ? k.slot : k.windowWarm;
+        st.rect(q.x, y, 13, 21, mixs(light, k.paper, 0.3), { ...far, r: 3 });
+        st.glow(q.x, y, 46, light, { ...far, alpha: 0.42 });
+      }
+    }
+    st.sprite(this.wall, 0, 0, { depth, blur, haze });
     for (const q of this.lights) {
       const a = (o.lights ?? 1) * Math.max(0, Math.sin(2.3 * t + q.seed)) ** 6;
       if (a > 0.01) st.glow(q.x, q.y, 8, q.warm ? k.led : k.slot, { depth, alpha: a * 0.77 });
     }
+    for (const q of this.folk) {
+      const { along, up, face, lean } = beat(t + q.phase, Math.abs(q.to - q.from), q.stay), x = lerp(q.from, q.to, along), [y, s] = q.at(x), dir = face * Math.sign(q.to - q.from);
+      st.sprite(q.art, x, y - up * s, { depth, blur, haze, sx: dir * 0.9 * s, sy: 0.9 * s, rot: lean * dir, rim: 0 });
+    }
+    if (this.rail) st.sprite(this.rail, 0, 0, { depth, blur, haze });
     st.sprite(this.deck, 0, 0, { depth: 1 + (depth - 1) * 0.46, blur: blur * 0.63 });
     st.glow(904, this.floor - 32, 890, k.holo, { ry: 174, depth, alpha: 0.13 });
   }

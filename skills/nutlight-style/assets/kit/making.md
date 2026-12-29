@@ -16,7 +16,8 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   For faces meeting at a corner, the optional third argument to `pack` paints
   a [shared trim](contacts.md) at setup.
 - **Materials.** Use `N.relief(c,R,path,[x,y,w,h],colour,{edge,gloss,detail})` on a closed
-  Path2D inside its bounding rectangle. It puts the highlight on the side facing the key.
+  Path2D inside its bounding rectangle. It puts the highlight on the side facing the key, in the light's colour or in `lit`.
+  `shade` (.47) is how far the other side goes into shadow. Paper wants about .1, or it turns grey in a blue hall.
   Use `inset:true` for a recess. Paint seams, decoration or wear in `detail(c)` under the
   glaze. For a rimmed panel use `N.enamel`. For a rounded pipe use `N.moulding(c,R,path,width)`.
   `N.paving`, `N.stud`, `N.strip`, `N.pool` and `N.paintRays` work separately.

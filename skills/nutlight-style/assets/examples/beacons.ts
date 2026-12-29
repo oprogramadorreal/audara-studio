@@ -4,64 +4,13 @@ import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
 import * as N from '../../../src/nutlight';
 
-// A setting can use any of the kit's rigs. The torch, parapet and
-// towers are new art, built with the same materials as the landscape.
+// A setting can use any of the kit's rigs. The square, its columns, the
+// bowl and the towers are the kit's stone. Only the torch, the wood and
+// the banners are drawn here.
 const R = N.rig('golden'),
   k = R.c,
   s = 2.23 / 520;
-const top = N.mixs(k.wallLit, k.paper, 0.3),
-  mask = N.mixs(k.brick, k.wallShade, 0.38);
-
-function column(c: N.C2) {
-  c.fillStyle = N.lgrad(c, -76, 0, 76, 0, [
-    [0, k.towerSide],
-    [0.28, k.metal],
-    [0.46, k.brick],
-    [0.69, k.deckLit],
-    [1, k.windowWarm],
-  ]);
-  c.fillRect(-72, -1130, 144, 1080);
-  for (let i = -3; i <= 3; i++) {
-    const x = i * 19,
-      u = (i + 3) / 7;
-    N.relief(c, R, N.rr(x - 7, -1072, 14, 917, 7), [x - 7, -1072, 14, 917], N.mixs(k.towerSide, k.metalLit, u), {
-      inset: true,
-      edge: 2.8,
-      shade: 0.29,
-    });
-  }
-  for (const [w, y, h] of [
-    [178, -137, 28],
-    [156, -110, 42],
-    [192, -75, 34],
-    [219, -47, 47],
-    [184, -1118, 68],
-  ] as const) {
-    N.band(
-      c,
-      0,
-      y,
-      w / 2,
-      12,
-      h,
-      N.lgrad(c, -w / 2, 0, w / 2, 0, [
-        [0, k.tower],
-        [0.27, k.deck],
-        [0.7, k.deckLit],
-        [1, k.lampLight],
-      ]),
-      top,
-      k.metalLit,
-      false,
-      y === -110 ? 89 : y === -75 ? 78 : y === -47 ? 96 : 72
-    );
-    N.band(c, 0, y + h * 0.29, w / 2 + 1, 11, 7, N.metal(c, R, -w / 2, w / 2, true), mask, k.windowWarm, false, w / 2);
-  }
-  for (let i = 0; i < 8; i++) {
-    c.fillStyle = k.metalLit;
-    c.fill(N.ell(-64 + i * 18, -104 + Math.sin(i * 0.46) * 9, 3.1, 3.6));
-  }
-}
+const mask = N.mixs(k.brick, k.wallShade, 0.38);
 
 function lantern(c: N.C2) {
   N.relief(c, R, N.rr(-10, -131, 20, 205, 8), [-10, -131, 20, 205], k.wood, { gloss: 0.4, edge: 4 });
@@ -76,6 +25,8 @@ function lantern(c: N.C2) {
 }
 
 const wick: N.Pt = [-101, -444];
+// Where the hand closes on the torch.
+const anchor: N.Pt = [-7, -179];
 const cord = N.Path.bezier({ x: wick[0], y: wick[1] }, { x: -19, y: -449 }, { x: 42, y: -390 }, { x: -8, y: -335 });
 function kindling(c: N.C2) {
   const rnd = N.mulberry32(91);
@@ -109,127 +60,28 @@ function kindling(c: N.C2) {
   c.fill(N.ell(...wick, 8, 7));
 }
 
-function pedestal(c: N.C2) {
-  for (let j = 0; j < 5; j++) {
-    const y = -48 * (j + 1),
-      r = 82 - (j % 4) * 8;
-    N.band(
-      c,
-      0,
-      y,
-      r,
-      12,
-      54,
-      N.lgrad(c, -r, 0, r, 0, [
-        [0, k.tower],
-        [0.25, k.metal],
-        [0.4, k.brick],
-        [0.86, k.deckLit],
-        [1, k.windowWarm],
-      ]),
-      k.path,
-      top
-    );
-    N.band(c, 0, y + 4, r + 2, 12, 8, N.metal(c, R, -r, r, true), k.woodDark, k.sun, false, r);
-    for (let i = -2; i <= 2; i++) {
-      c.save();
-      c.translate(24 * i, y + 37 - i * i * 0.9);
-      c.rotate(0.785);
-      N.relief(c, R, N.rr(-7, -7, 14, 14, 2), [-7, -7, 14, 14], k.windowWarm, { edge: 3, gloss: 0.71 });
-      c.restore();
-    }
-  }
-  N.relief(c, R, new Path2D('M-148 -316 Q-108 -202 0 -204 Q109 -204 148 -316Z'), [-148, -316, 296, 115], k.tower, {
-    edge: 14,
-    gloss: 0.73,
-  });
-  for (let i = -4; i <= 4; i++) {
-    c.save();
-    c.translate(i * 26, -229 - 2 * i * i);
-    c.rotate(-i * 0.21);
-    N.paintLeaf(c, 0, 0, 51, 18, 0, k.wallLit, { lit: k.lampLight, rib: k.woodDark });
-    c.restore();
-  }
-  N.band(c, 0, -320, 155, 19, 27, N.metal(c, R, -155, 155, true), k.rackGroove, k.windowWarm);
-}
-
 function beacon(c: N.C2, i: number) {
   const rnd = N.mulberry32(299 + i);
-  const r = 94 + i * 8,
-    h = 392;
-  const side = N.lgrad(c, -r, 0, r, 0, [
-    [0, k.leafMid],
-    [0.24, k.tower],
-    [0.57, k.deck],
-    [0.85, k.leafMoon],
-    [1, k.metalLit],
-  ]);
-  const drum = new Path2D();
-  drum.moveTo(-r, 0);
-  drum.lineTo(-r + 24, -h);
-  drum.lineTo(r - 24, -h);
-  drum.lineTo(r, 0);
-  drum.closePath();
-  c.save();
-  c.fillStyle = side;
-  c.fill(drum);
-  c.clip(drum);
-  for (let row = 0; row < 14; row++)
-    for (let j = -3; j <= 3; j++) {
-      const x = (j + (row % 2) * 0.5) * 40,
-        y = -28 * (row + 1) - 4 * j * j;
-      c.fillStyle = N.css(rnd() < 0.52 ? k.rackGroove : k.metalLit, rnd() * 0.162);
-      c.fill(N.rr(x - 19, y + 1, 38, 26, 2));
-      c.fillStyle = N.css(k.leafNear, 0.13);
-      c.fillRect(x - 20, y, 40, 2);
-    }
-  c.restore();
-  const courses = i === 0 ? [40, 160, 283] : i === 1 ? [49, 256] : [39, 142, 253, 348];
-  for (const a of courses) {
-    const w = r - (24 * a) / h;
-    N.band(c, 0, -a, w + 6, 7, 17, side, k.towerSide, k.kerbTop, false, w);
-    for (const j of [-1, 0, 1]) {
-      const x = j * w * 0.52,
-        y = -a - 51 + j * j * 3;
-      N.relief(c, R, N.rr(x - 10, y, 21, 49, 10), [x - 10, y, 21, 49], k.rackGroove, { inset: true, edge: 4 });
-      if (rnd() < 0.44) N.strip(c, x - 4, y + 8, 7, 37, k.windowWarm, k.sun, 0.72);
-    }
-  }
-  if (i !== 1)
-    for (let j = -2; j <= 2; j++) {
-      c.fillStyle = N.mixs(k.tower, k.metalLit, (j + 2) * 0.2);
-      c.fill(N.rr(j * 39 - 11, -423, 23, 47, 4));
-    }
-  for (const [rad, y] of [
-    [r + 14, -386],
-    [r - 1, -406],
-    [r - 4, -482],
-  ] as const) {
-    N.band(c, 0, y, rad, 10, 22, N.metal(c, R, -rad, rad, true), k.tower, k.windowWarm);
-  }
-  for (let j = -2; j <= 2; j++) {
-    c.fillStyle = N.mixs(k.tower, k.metalLit, (j + 2) * 0.21);
-    c.fillRect(j * 32 - 8, -468, 16, 66);
-    c.fillStyle = N.css(k.lampLight, 0.8);
-    c.fillRect(j * 32 + 5, -468, 3, 66);
-  }
-  N.band(c, 0, -506, r - 28, 9, 27, side, k.towerSide, k.metalLit);
-  N.band(c, 0, -531, r - 10, 13, 22, N.metal(c, R, -r, r, true), k.towerSide, k.metalLit);
+  // They stand against the sun.
+  N.paintStoneTower(c, R, 96 + i * 7, 531, { color: N.mixs(k.brick, k.tower, 0.46), tiers: i === 1 ? 2 : 3, seed: 5 + i, ivy: i !== 1, far: i === 1 ? 0.2 : 0.06, lit: 0.62 });
   if (i !== 0) {
     c.save();
-    c.translate(-4, -370);
-    c.rotate(0.19 * i);
-    const flag = new Path2D('M0 0H42V121L21 105L0 121Z');
-    N.relief(c, R, flag, [0, 0, 42, 121], i === 2 ? k.skyMid : k.wood, { edge: 4 });
+    c.translate(-21 + 5 * i, -372);
+    c.rotate(0.03 * i);
+    const flag = new Path2D('M0 0H42C39 41 46 79 42 124L21 107L0 124C4 80 -3 42 0 0Z');
+    const cloth = i === 2 ? k.skyMid : k.brick;
+    N.relief(c, R, flag, [0, 0, 42, 124], cloth, { edge: 3, lit: N.mixs(cloth, k.windowWarm, 0.5) });
     c.fillStyle = k.lampLight;
     c.fill(N.ell(21, 51, 11, 12));
+    c.fillRect(-5, -4, 52, 6);
     c.restore();
   }
   for (let j = -3; j <= 3; j++) {
     c.save();
     c.translate(j * 48, 16 - rnd() * 17);
-    N.paintBoulder(c, R, 81 + rnd() * 52, 48 + 65 * rnd(), { seed: 71 + i * 7 + j, base: k.towerSide, lit: k.hill });
-    if (j % 2) N.paintSpray(c, R, 108, 68, { seed: 43 + j, base: k.towerSide, lit: k.leafMoon, density: 12 });
+    const wide = 94 + rnd() * 62;
+    N.paintBoulder(c, R, wide, wide * (0.44 + 0.2 * rnd()), { seed: 71 + i * 7 + j, base: N.mixs(k.towerSide, k.leafNear, 0.4), lit: N.mixs(k.towerSide, k.hillLit, 0.6) });
+    if (j % 2) N.paintSpray(c, R, 108, 68, { seed: 43 + j, base: N.mixs(k.leafTeal, k.plant, 0.4), lit: k.plantLit, density: 12 });
     c.restore();
   }
 }
@@ -248,6 +100,7 @@ export default class Signal extends Scene {
     res: 0.89,
     order: 2,
   });
+  birds = new N.Flock(this.st, R, { seed: 9 });
   keeper = this.watch.actor(N.CAST.coral);
   amber = this.messenger.actor(N.CAST.amber);
   lamp = N.bakeAt(120, 259, 60, 166, lantern);
@@ -267,61 +120,35 @@ export default class Signal extends Scene {
     const st = this.st;
     // Paint the far shore once, then arrange the paving, colonnade
     // and vegetation at their real distances in front of it.
-    const distant = N.bake(
-      3584,
-      1536,
-      (c) =>
-        N.paintValley(c, 3584, 1536, R, {
-          horizon: 826 / 1536,
-          sun: 2276 / 3584,
-          radius: 91,
-          islands: 10,
-          relief: 448,
-          seed: 49,
-        }),
-      { anchor: [0.5, 826 / 1536], res: 0.634 }
-    );
-    const sky = st.place(distant, 74, [0, 1.33, -32], { facing: 'fixed', backdrop: true });
+    const distant = N.valley(3584, 1536, R, {
+      horizon: 826 / 1536,
+      sun: 2276 / 3584,
+      radius: 91,
+      islands: 10,
+      relief: 448,
+      seed: 49,
+      res: 0.634,
+    });
+    // Its horizon is 58 units below the centre. Bring that to the eye.
+    const sky = st.place(distant, 74, [0, 1.33 + (58 * 74) / 3584, -32], { facing: 'fixed', backdrop: true });
     const floor = N.bake(
       1820,
       1200,
       (c) => {
-        N.paving(c, R, [0, 0, 1820, 1200], N.mixs(k.metal, k.kerbTop, 0.32), {
-          cols: 12,
-          rows: 13,
-          seed: 16,
-          variation: 0.32,
-          gloss: 0.22,
-        });
-        N.pool(c, 1151, 0, 941, 1038, k.sun, 0.62);
-        c.strokeStyle = N.css(k.rackGroove, 0.72);
-        c.lineWidth = 36;
-        c.stroke(N.ell(910, 600, 287, 287));
-        for (const r of [208, 256, 271, 302, 321]) {
-          c.strokeStyle = k.kerbTop;
-          c.lineWidth = 4;
-          c.stroke(N.ell(910, 600, r, r));
-        }
-        for (let i = 0; i < 96; i++) {
-          c.save();
-          c.translate(910, 600);
-          c.rotate((i * N.TAU) / 96);
-          c.translate(0, -287);
-          c.rotate(0.785);
-          c.fillStyle = i % 2 ? k.metal : k.windowWarm;
-          c.fillRect(-7, -7, 14, 14);
-          c.restore();
-        }
+        N.paintFlags(c, R, [0, 0, 1820, 1200], { size: 88, seed: 16, sun: [0.42, -0.9] });
+        N.pool(c, 1151, 0, 941, 1038, k.sun, 0.34);
+        c.translate(910, 600);
+        N.paintInlay(c, R, 332);
       },
       { res: 0.81 }
     );
     const paving = st.place(floor, 18.2, [0, 0, 0], { facing: 'ground', soft: true });
-    st.shadows([0, 0, -1], 10, { direction: [4, 4, -2.7], opacity: 0.38 });
-    const col = N.bakeAt(240, 1160, 120, 1146, column);
+    st.shadows([0, 0, -1], 10, { direction: [4, 4, -2.7], opacity: 0.5 });
+    const cols = [0, 0.62].map((ivy) => N.bakeAt(240, 1160, 120, 1146, (c) => N.paintColumn(c, R, 1140, { r: 70, eye: 380, ivy })));
     for (const side of [-1, 1])
       for (const z of [-5.3, -2.66, 0.18, 2.84]) {
         const x = side < 0 ? -4.21 : 5.94;
-        const post = st.place(col, 1.18, [x, 0, z]);
+        const post = st.place(cols[z === -2.66 || z === 2.84 ? 1 : 0]!, 1.18, [x, 0, z]);
         post.scale.y *= 1.28;
         st.footprint(post, 1.43);
         if (new N.Solid([x - 0.48, 0, z - 0.48], [x + 0.48, 8, z + 0.48]).blocks(this.road, 0.68))
@@ -333,8 +160,8 @@ export default class Signal extends Scene {
       407,
       429,
       (c) =>
-        N.paintSpray(c, R, 640, 418, { seed: 136, flowers: 6, base: N.mixs(k.leafTeal, k.leafMid, 0.32), lit: k.plantLit }),
-      { res: 0.86 }
+        N.paintSpray(c, R, 640, 418, { seed: 136, flowers: 6, base: N.mixs(k.leafTeal, k.plant, 0.5), lit: k.plantLit }),
+      { res: 0.86, flex: { root: [0, 0], tip: [0, -400] } }
     );
     const small = N.bakeAt(
       584,
@@ -342,8 +169,8 @@ export default class Signal extends Scene {
       292,
       279,
       (c) =>
-        N.paintSpray(c, R, 453, 255, { seed: 7, base: N.mixs(k.leafMid, k.leafTeal, 0.37), lit: k.fieldLit, flowers: 2 }),
-      { res: 0.81 }
+        N.paintSpray(c, R, 453, 255, { seed: 7, base: N.mixs(k.leafTeal, k.plant, 0.62), lit: k.fieldLit, flowers: 2 }),
+      { res: 0.81, flex: { root: [0, 0], tip: [0, -245] } }
     );
     for (const side of [-1, 1]) {
       for (let i = 0; i < 4; i++) {
@@ -359,49 +186,14 @@ export default class Signal extends Scene {
       st.place(small, 2.01, [2.47 * side, -0.28, 3.12], { castShadow: false });
     }
     const altar = N.bakeAt(362, 519, 181, 502, (c) => {
+      N.paintBrazier(c, R, 338, 155);
       c.translate(0, -18);
-      pedestal(c);
       kindling(c);
     });
     const stone = st.place(altar, 362 * s * 0.78, [0, 0, 0], { facing: 'fixed', castShadow: true, soft: true, order: -2 });
     this.ember = st.socket(stone, [wick[0], wick[1] - 18]);
     st.footprint(stone, 1.24, 0.817);
-    const rail = N.bakeTiles(
-      583,
-      122,
-      7,
-      (c) => {
-        c.translate(291.5, 113);
-        c.fillStyle = N.lgrad(c, 0, -99, 0, 3, [
-          [0, k.path],
-          [0.35, k.metal],
-          [1, k.deck],
-        ]);
-        c.fillRect(-292, -84, 584, 84);
-        for (let i = -2; i <= 2; i++) {
-          const x = i * 106;
-          N.relief(c, R, N.rr(x - 46, -72, 92, 52, 5), [x - 46, -72, 92, 52], k.kerb, { inset: true, edge: 6 });
-          for (let j = -2; j <= 2; j++) {
-            c.save();
-            c.translate(x + 15 * j, -47);
-            c.rotate(Math.PI / 4);
-            c.fillStyle = Math.abs(j) === 2 ? k.brick : k.metalLit;
-            c.fillRect(-4, -4, 8, 8);
-            c.restore();
-          }
-        }
-        c.fillStyle = k.towerSide;
-        c.fillRect(-292, -93, 584, 13);
-        c.fillStyle = k.kerbTop;
-        c.fillRect(-292, -93, 584, 6);
-        c.fillStyle = k.deck;
-        c.fillRect(-292, -13, 584, 11);
-        c.fillStyle = k.wallLit;
-        c.fillRect(-292, -14, 584, 3);
-        N.band(c, -257, -100, 26, 5, 96, N.metal(c, R, -27, 26, true), top, k.warmLight);
-      },
-      { res: 0.8, anchor: [0.5, 113 / 122] }
-    );
+    const rail = N.bakeTiles(583, 166, 7, (c) => { c.translate(291.5, 162); N.paintBalustrade(c, R, 583, 113); }, { res: 0.8, anchor: [0.5, 162 / 166] });
     st.place(rail, 7 * 3.4, [0, 0, -5.95], { facing: 'fixed', order: -6 });
     const towers = [0, 1, 2].map((which) => N.bakeAt(481, 635, 240, 609, (c) => beacon(c, which), { res: 0.7 }));
     const islands = [75, 91, 22].map((seed) =>
@@ -432,18 +224,20 @@ export default class Signal extends Scene {
     }
     if (ctx.params.rehearse) {
       N.rehearse(0, 10, (t, check) => {
-        this.action(t, check);
+        this.check(t, check);
         // Both drawings extend past the join, even in the widest frame.
         const y = 0.75 * ctx.H;
         if (st.coverScale(sky, [0, 0, ctx.W, y]) > 1) throw Error('Edge of panorama');
         if (st.coverScale(paving, [0, y, ctx.W, ctx.H - y]) > 1) throw Error('Edge of terrace');
-      });
+      }, { stage: st });
     }
   }
 
+  // Tails and ears trail behind. The shot is read for t last, so the camera and the cards end where they are at t.
+  acts = N.perform((t: number) => this.action(t));
   // Solve the shot independently of painting it. Seeking to the middle
   // of the ignition gives the same grip as playing from the entrance.
-  action(t: number, check?: N.CheckActor) {
+  action(t: number) {
     const st = this.st,
       open = N.smootherstep(0, 4.25, t),
       take = N.smootherstep(3.72, 4.87, t) * (1 - N.smootherstep(5.32, 6.38, t)),
@@ -457,7 +251,7 @@ export default class Signal extends Scene {
       ],
       [-1.084 + 0.911 * open + 0.87 * wide, 1.053 + 0.055 * open + 0.81 * wide, -4.48 + 4.48 * open - 1.22 * wide],
       31.21 + 2.79 * open + 4.12 * wide
-    );
+    ).hover(t);
     const card = this.messenger;
     // Lock the actor's plane to the torch and the wick for the touch.
     if (open === 1) card.mesh.rotation.y = 0;
@@ -492,7 +286,6 @@ export default class Signal extends Scene {
     const away = N.smootherstep(2.31, 3.32, t);
     const tilt = 0.055 + carry + 0.17 * away * (1 - take) ** 2 + 0.62 * take;
     const lift = new N.Attachment([185 + 12 * away, -156 - 8 * Math.sin(t * 6.28) * (1 - open)], tilt, 0.84);
-    const anchor: N.Pt = [-7, -179];
     // Aim the point in the flame. The torch and the hand follow the
     // same handle, including on the way back to the carrying position.
     // The fingers point across the shaft in its own coordinates.
@@ -513,7 +306,8 @@ export default class Signal extends Scene {
       this.lamp,
       target,
       { view: 'front' },
-      { socket: anchor, angle: tilt, scale: 0.84, toward: [1, 0] }
+      // The brazier's lip leaves little room to lean in.
+      { socket: anchor, angle: tilt, scale: 0.84, toward: [1, 0], sway: 0.2 }
     );
     const [fx, fy] = prop.point([0, -150]);
     const cheer = N.smootherstep(5.24, 5.61, t) * (1 - N.smootherstep(5.74, 6.125, t));
@@ -553,54 +347,55 @@ export default class Signal extends Scene {
     const source = this.watch.project(st.eye, card.point([fx, fy]));
     q = this.keeper.watch(0, 0, ...source, { view: 'front', face: -1 }, q, 0.73 * (1 - rise));
     q = this.keeper.indicate(0, 0, -680, -827, { view: 'front', face: -1 }, q, indicate);
-    // Check named collisions, leaving the shaft between the fingers.
-    // This runs in rehearsal only. Watch the rendered motion too.
-    if (check) {
-      const { parts } = check(this.amber, hit, {
-        card,
-        draw: o,
-        against: { base: this.base, lip: this.lip },
-        lock: { grip: prop.pivot },
-        extra: [
-          prop.part('wood', 14, [0, -80], [0, 63]),
-          prop.part('cup', 32, [0, -110], [0, -111]),
-          prop.part('rim', 47, [0, -140]),
-        ],
-      });
-      const { parts: partner } = check(this.keeper, q, {
-        card: this.watch,
-        draw: { view: 'front', face: -1 },
-        against: { lip: this.lip },
-      });
-      if (N.overlaps(parts, partner, card, this.watch).length) throw Error('Keeper too close');
-      const self = N.overlaps(
-        parts.filter((p) => ['wood', 'cup', 'rim'].includes(p.name)),
-        parts.filter((p) => ['head', 'muzzle', 'earN', 'earF', 'armN'].includes(p.name))
-      );
-      if (self.length) throw Error('Lamp meets ' + self.join(','));
-      const end = prop.part('pommel', 14, [0, 63]);
-      if (
-        N.overlaps(
-          [end],
-          parts.filter((p) => p.name === 'forearmN')
-        ).length
-      )
-        throw Error('Handle crosses sleeve');
-      if (take === 1 && card.point(prop.point(anchor)).distanceTo(this.ember) > 1e-6) throw Error('Off wick');
-      if (take > 0.9) {
-        const q = card.local(this.ember),
-          hx = q[0] - prop.pivot[0],
-          hy = q[1] - prop.pivot[1];
-        if (-hx * Math.sin(tilt) + hy * Math.cos(tilt) > -154 * 0.84) throw Error('Touching metal');
-      }
+    return { q, o, hit, card, prop, tilt, fx, fy, take, rise };
+  }
+  // Check named collisions, leaving the shaft between the fingers.
+  // This runs in rehearsal only. Watch the rendered motion too.
+  check(t: number, check: N.CheckActor) {
+    const { q, o, hit, card, prop, tilt, take } = this.acts(t);
+    const { parts } = check(this.amber, hit, {
+      card,
+      draw: o,
+      against: { base: this.base, lip: this.lip },
+      lock: { grip: prop.pivot },
+      extra: [
+        prop.part('wood', 14, [0, -80], [0, 63]),
+        prop.part('cup', 32, [0, -110], [0, -111]),
+        prop.part('rim', 47, [0, -140]),
+      ],
+    });
+    const { parts: partner } = check(this.keeper, q, {
+      card: this.watch,
+      draw: { view: 'front', face: -1 },
+      against: { lip: this.lip },
+    });
+    if (N.overlaps(parts, partner, card, this.watch).length) throw Error('Keeper too close');
+    const self = N.overlaps(
+      parts.filter((p) => ['wood', 'cup', 'rim'].includes(p.name)),
+      parts.filter((p) => ['head', 'muzzle', 'earN', 'earF', 'armN'].includes(p.name))
+    );
+    if (self.length) throw Error('Lamp meets ' + self.join(','));
+    const end = prop.part('pommel', 14, [0, 63]);
+    if (
+      N.overlaps(
+        [end],
+        parts.filter((p) => p.name === 'forearmN')
+      ).length
+    )
+      throw Error('Handle crosses sleeve');
+    if (take === 1 && card.point(prop.point(anchor)).distanceTo(this.ember) > 1e-6) throw Error('Off wick');
+    if (take > 0.9) {
+      const q = card.local(this.ember),
+        hx = q[0] - prop.pivot[0],
+        hy = q[1] - prop.pivot[1];
+      if (-hx * Math.sin(tilt) + hy * Math.cos(tilt) > -154 * 0.84) throw Error('Touching metal');
     }
-    return { q, o, hit, card, fx, fy, take, rise };
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const st = this.st,
       t = f.lt;
-    st.begin(out);
-    const { q, card, fx, fy, o, hit, take, rise } = this.action(t);
+    st.begin(out).stir(t);
+    const { q, card, fx, fy, o, hit, take, rise } = this.acts(t);
     st.clear(k.skyMid);
     card.paint(st, (x, y) => {
       this.amber.draw(st, x, y, hit, {
@@ -636,6 +431,7 @@ export default class Signal extends Scene {
       obj.mesh.visible = a > 0;
       if (a > 0) obj.paint(st, (x, y) => this.flame.draw(st, x, y, 139 * a, t, { seed: i + 11, wind: 0.29 }));
     }
+    this.birds.draw(t, [-3 + 0.75 * t, 6.9 + 0.05 * t, -31]);
     st.show();
     return st.end();
   }

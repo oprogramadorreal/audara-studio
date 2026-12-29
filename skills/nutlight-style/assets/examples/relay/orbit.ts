@@ -7,6 +7,7 @@ import { mark, onMap, globe, earth, moon, cross, crossing, arrive, close, receiv
 const R = N.rig('space');
 const start = 2.09,
   arrival = 4.42;
+const sun = [-0.45, -0.49, 0.51] as const;
 const source = (t: number) => onMap(earth, t + crossing);
 export default class Orbit extends Scene {
   override handlesTransition = true;
@@ -21,19 +22,13 @@ export default class Orbit extends Scene {
     bright: 18,
     band: { a: { x: -240, y: 1368 }, b: { x: 2132, y: -278 }, width: 396 },
   });
-  dust = N.bakeAt(
-    3840,
-    1960,
-    1920,
-    980,
-    (c) => {
-      const river = N.Path.bezier({ x: -1560, y: -82 }, { x: -541, y: -688 }, { x: 315, y: 836 }, { x: 1557, y: 227 });
-      N.paintMist(c, R, river, 383, { ...space.river, dust: 3900, seed: 116 });
-      const lane = N.Path.bezier({ x: -1860, y: 672 }, { x: -874, y: -252 }, { x: 308, y: 270 }, { x: 1757, y: -634 });
-      N.paintMist(c, R, lane, 191, { ...space.lane, dust: 2160, seed: 4 });
-    },
-    { res: 0.63 }
-  );
+  // Two banks of gas at depths of their own: they slide past each other as the camera travels.
+  river = this.st.nebula(3840, 1960, [
+    { ...space.river, path: N.Path.bezier({ x: -1560, y: -82 }, { x: -541, y: -688 }, { x: 315, y: 836 }, { x: 1557, y: 227 }), width: 383, seed: 116 },
+  ], { light: sun });
+  lane = this.st.nebula(3840, 1960, [
+    { ...space.lane, path: N.Path.bezier({ x: -1860, y: 672 }, { x: -874, y: -252 }, { x: 308, y: 270 }, { x: 1757, y: -634 }), width: 191, seed: 4 },
+  ], { light: sun });
   dots = new N.StarField({ seed: 46, n: 356, x: -1350, y: -569, w: 4190, h: 2150, depth: 3.8, size: [1.1, 3.1] });
   track = new N.Flight(
     N.Path.bezier(source(start), { x: 717, y: 248 }, { x: 545, y: 785 }, receiver(moon)),
@@ -69,7 +64,8 @@ export default class Orbit extends Scene {
             });
     st.begin(out);
     st.sky(space.sky);
-    st.sprite(this.dust, 964, 526, { depth: 3.511, alpha: 0.714, add: 0.742, haze: 0, rim: 0 });
+    st.sprite(this.river, 964, 526, { depth: 4.4, haze: 0 });
+    st.sprite(this.lane, 964, 526, { depth: 3.2, haze: 0 });
     this.sky.drawBand(st, { color: space.band, gain: 0.035 });
     this.sky.draw(st, time);
     this.dots.draw(st, time);
@@ -81,26 +77,26 @@ export default class Orbit extends Scene {
       glowFloor: 0.16,
       rimFloor: 0.3,
       rimK: 0.75,
-      light: [-0.45, -0.49, 0.51],
+      light: sun,
       soft: 0.139,
       surface: {
+        map: 'earth',
         ...space.surface,
         glint: 0.126,
         clouds: 0.78,
         cities: 1.93,
         hot: mark,
         spin: time * 0.32,
+        drift: time * 0.06,
         tilt: 0.15,
         roll: 0.13,
-        scale: 0.92,
-        level: 0.022,
       },
     });
     st.planet(moon.x, moon.y, moon.r, {
       seed: 58,
       ...space.moon,
       craters: 1.27,
-      light: [-0.45, -0.49, 0.51],
+      light: sun,
       bands: 0.132,
       atm: 0.054,
       glowK: 0.371,

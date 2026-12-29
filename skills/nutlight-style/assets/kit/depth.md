@@ -29,7 +29,7 @@ export default class Library extends Scene {
   // Include the outer leaves and leave room for the tail.
   leaves = new N.Solid([-1.89, 0, .34], [.27, 1.91, .74])
   path = N.Solid.route([-2.37, -1.7], [2.42, .94], [this.leaves], { radius: 1.16, bend: 1.11 })
-  lake = N.bake(1320, 720, c => N.paintValley(c, 1320, 720, N.rig('golden'), { sun: .55, radius: 48 }))
+  lake = N.valley(1320, 720, N.rig('golden'), { sun: .55, radius: 48 })
   window = this.st.place(this.lake, 17, [0, 1.9, -10], { facing: 'fixed', backdrop: true })
   sun = this.st.socket(this.window, [this.lake.data.x - 660, this.lake.data.y - 360])
 
@@ -37,31 +37,45 @@ export default class Library extends Scene {
     const st = this.st
     const tile = N.bake(1024, 1024, c => {
       N.paving(c, R, [0, 0, 1024, 1024], R.c.rack, { cols: 16, rows: 21 })
-      N.pool(c, 529, 354, 124, 475, R.c.lampLight, .59)
+      N.paintWindowLight(c, R, [413, 258, 200, 440], { drift: -96 })
     })
     const floor = st.place(tile, 20, [0, 0, 0], { facing: 'ground' })
     const arch = N.bake(1440, 600, c => N.paintArchWall(c, R, {
-      x: 0, y: 0, w: 1440, h: 600, ox0: 562, ox1: 878, spring: 354, obottom: 567
+      x: 0, y: 0, w: 1440, h: 600, ox0: 562, ox1: 878, spring: 354, obottom: 567,
+      panes: [3, 2], sun: R.c.warmLight, slots: 0
     }), { anchor: [.5, 1] })
     st.place(arch, 18, [0, 0, -5], { facing: 'fixed' })
-    const shelf = N.bake(1080, 700, c => N.paintCabinet(c, R, [0, 0, 1080, 700], {
-      rows: 5, cols: 4, fill(g, { w, h, row, col, random }) {
-        if (random() < .21) return N.paintBooks(g, R, w * .59)
-        g.translate(-w / 2, 0)
-        N.paintBookRow(g, R, w, .93 * h, 10 * row + col)
-      }
-    }), { anchor: [.5, 1], res: .82 })
-    st.batch([-5.65, 5.65].map(x => {
-      const bookcase = st.place(shelf, 6.6, [x, 0, -4.3], { facing: 'fixed' })
-      if (x > 0) bookcase.rotation.y = Math.PI
-      return bookcase
-    }))
+    for (const x of [-5.65, 5.65]) {
+      const shelf = N.bake(1080, 700, c => N.paintCabinet(c, R, [0, 0, 1080, 700], {
+        rows: 5, cols: 4, lamp: R.c.lampLight, fill(g, { w, h, row, col }) {
+          g.translate(-w / 2, 0)
+          N.paintBookRow(g, R, w, .93 * h, 10 * row + col + (x > 0 ? 55 : 0))
+        }
+      }), { anchor: [.5, 1], res: .82 })
+      st.place(shelf, 6.6, [x, 0, -4.3], { facing: 'fixed' })
+    }
     const rays = N.bake(820, 534, c =>
-      N.paintRays(c, R, [521, 47], [216, 518], 256, { endWidth: 523, dust: 99, alpha: .44 }))
-    st.place(rays, 7.1, [-.27, 2.08, -3.1], { soft: true, facing: 'fixed' })
+      N.paintRays(c, R, [521, 47], [216, 518], 256, { endWidth: 523, dust: 99, alpha: .4, color: R.c.warmLight }))
+    st.place(rays, 7.1, [-.27, 2.4, -3.1], { soft: true, facing: 'fixed' })
     const plant = N.bakeAt(320, 286, 160, 279, c => N.paintPottedPlant(c, R))
-    for (const at of [[-3.1, 0, -2.9], [4.92, 0, -2.9], this.leaves.at(.5, 0, .5)] as const)
+    for (const at of [[-3.1, 0, -2.9], this.leaves.at(.5, 0, .5)] as const)
       st.footprint(st.place(plant, 2.16, at, { facing: 'fixed' }), 1.14)
+    // The reading corner.
+    const rug = N.bake(640, 640, c => {
+      c.translate(320, 320)
+      N.paintRug(c, R, 270, { colors: [R.c.book2, R.c.rack, R.c.warmLight] })
+    })
+    st.place(rug, 4.4, [4.3, .001, -2.2], { facing: 'ground', order: -18, soft: true })
+    const chair = N.bakeAt(320, 240, 160, 224, c => N.paintReadingChair(c, R))
+    st.footprint(st.place(chair, 2.5, [4.5, 0, -2.5], { facing: 'fixed' }), 2.3)
+    const ladder = N.bakeAt(220, 720, 110, 710, c => N.paintLadder(c, R, 690))
+    st.place(ladder, 1.32, [2.72, 0, -3.95], { facing: 'fixed' }).rotation.z = -.05
+    const lamp = N.bakeAt(420, 560, 210, 330, c => {
+      c.fillStyle = R.c.lampShade
+      c.fillRect(-2, -330, 4, 334)
+      N.paintKeepsake(c, R, 'lamp', 130)
+    })
+    for (const at of [[-4.4, 2.75, -2.6], [4.9, 2.62, -2.1]] as const) st.place(lamp, 2.1, at, { soft: true })
     st.shadows([0, 0, 0], 12, { direction: [.34, .86, -.74] })
     st.mirror(this.card, floor, { opacity: .21, fade: .91 })
   }
@@ -69,11 +83,11 @@ export default class Library extends Scene {
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
     const { st, card, reader } = this, t = f.lt
     const k = N.smootherstep(0, 5.8, t)
-    st.begin(out)
+    st.begin(out).stir(t)
     st.arc(
       { from: [-.5, 1.74, 5.52], at: [-1.59, 1.04, -1] },
-      { from: [2.35, 1.14, 5.89], at: [2.11, 1.04, 0], fov: 33 }, k)
-    st.air(7, 15)
+      { from: [2.35, 1.14, 5.89], at: [2.11, 1.04, 0], fov: 33 }, k).hover(t)
+    st.air(10, 26)
     const pose = card.walk(reader, this.path, st.eye, t, .29, 5.31, { gait: 'walk' })
     const [x, y] = card.project(st.eye, this.sun)
     const turn = N.smootherstep(3.21, 5.12, t)
@@ -82,6 +96,8 @@ export default class Library extends Scene {
     }, t, 31, 1, [1.28, 4.83])
     card.draw(st, reader, p, { sources: [{ x, y, r: 1230, color: R.c.lampLight, backlight: true, rim: 2.4 }] })
     st.show()
+    const { x: u, y: v } = st.focusAt([-.4, 1.7, -2.6])
+    N.drawMotes(st, R, u, v, 760, 620, t, { screen: true, n: 24 })
     return st.end()
   }
 
@@ -97,6 +113,7 @@ export default class Library extends Scene {
   the world position you give. Use `anchor: [.5, 1]` for the bottom centre, or `bakeAt` with a pivot.
 - `st.place(art, width, at, options)` maps the content width to world units, excluding padding.
   The result is a mesh. Set its position and rotation from time. Its initial scale is the width.
+  A picture in layers (`valley`, `layered`) goes in like one painting and comes back as one mesh to move or hide.
   Place copies of the same Art to share texture, geometry and material. Change a transform on the
   mesh. A change on a shared material affects every copy. For a single light in a row, set
   `ownPaint: true` on that one at setup. Animate its `material.color` and `material.opacity`
@@ -112,9 +129,9 @@ export default class Library extends Scene {
   The centre faces a camera at this `yaw` in radians. The horizon stays level through a turn.
   Camera position has no effect on this far distance. Use ordinary placed art for everything
   near enough to show parallax. Keep the sky on the stage root. For a full 360° make the ends
-  match and bake on its own with `pad:0`. A packed strip uses a slight inset at the join.
-  Check `st.coverScale(sky)` on the camera move. A value over 1 calls for a wider span or
-  a taller painting. Looking straight up or down leaves a cylinder's open ends visible.
+  match and bake on its own with `pad:0` (a picture in layers wraps less than all the way round). A packed strip
+  uses a slight inset at the join. Check `st.coverScale(sky)` on the camera move. A value over 1 calls for a
+  wider span or a taller painting. Looking straight up or down leaves a cylinder's open ends visible.
 - To check a **flat** sky or window for exposed edges, call `st.coverScale(back)` after each camera pose in
   rehearsal. Pass the mesh from `place` or the card from `drawing`. A value over 1 means the frame
   reaches past the painting. Multiply its width at setup by the highest value in the shot plus a
@@ -134,6 +151,14 @@ export default class Library extends Scene {
   unrelated assemblies under separate groups. Each sample, including after a seek, set the group's transform,
   call `st.view(from, target, verticalDegrees)`, then set any aiming poses. `st.eye` is a perspective
   camera with depth range .03–300. Animate the camera in XYZ for parallax.
+- `st.begin(out).stir(t)` moves the setting as it does on a Stage: placed art baked with `flex` bends to the wind,
+  the clouds of a `valley` drift and the water glitters. See [the wind](README.md#wind-water-and-clouds-stirts).
+  A gust crosses the ground at a slant, so a flag or a mill at (x, y, z) reads your `breeze()` at `x - z/2`.
+  Give the breeze the span of ground in the shot (12 by default).
+- `st.hover(t)` after `view`, `arc` or `frameOn` floats a camera that rests. The eye circles what it looks at by
+  one degree, slowly, so the subject stays put and the world in front of it and behind it slides. For a shot that
+  looks past its subject pass `{ about: subject }` third. The second argument fades it, 0 where a join needs the
+  exact frame. The setting has to reach a little past the frame, so check `coverScale` with it on.
 - To move from one view to another around a subject, use `st.arc(a, b, u)` in place of `view`.
   Each view has `{ from, at, fov }` in world coordinates, e.g.
   `st.arc({ from: [-3,2,6], at: courier }, { from: [4,2,2], at: lid, fov: 24 }, N.smootherstep(3,5,t))`.
@@ -166,8 +191,12 @@ export default class Library extends Scene {
   and `card.draw(st,actor,pose,o)`. To wave back to our right, use
   `N.wavePaw({...pose, turn:N.smootherstep(1,1.8,t)},t,1.55)` as the drawing pose.
   Mirror with `face:-1`. A backlight on the bare arm follows the bend and fades out
-  before reaching the wrist. The view describes the drawing. For a change of view, cut or let an
-  obstacle cover the change. A reversed clock alone makes the character walk backwards.
+  before reaching the wrist. The view describes the drawing. To turn him to us at the
+  end of a walk in profile, or to set off from facing us, walk with `view: 'side'` and draw in front view
+  ([`fromSide` and `turnTo`](README.md#the-squirrels-squirrelts)):
+  `card.draw(st, actor, N.turnTo(N.fromSide(pose), t, end, 0), {view:'front', face})`. His feet, their depth on the
+  floor and their shadows follow. For any other change of view, cut or let an obstacle cover it. A reversed clock
+  alone makes the character walk backwards.
   For a new heading set `across` to a unit XZ vector for picture-right on the floor. Use
   `ground: (x,z) => ...` for a ramp matching the painted ground. For a solid deck, pass
   `ground: deck` where `deck` comes from [st.support](contacts.md). The support stands on
@@ -177,7 +206,7 @@ export default class Library extends Scene {
   A box from `N.Solid.of(mesh)` works too. Call `box.follow(mesh)` after moving the mesh.
   Use `gait: 'walk'` to keep a foot down at faster speeds. `steps: true` adds a soft patch at
   each plant. The soles stay on their marks through a dolly. Inspect `card.soles` for each
-  world mark (`ground`), foot (`at`) and lift in art units.
+  world mark (`ground`), foot (`at`) and lift in art units. Once he turns they are right after `card.draw`.
 - For [steps at different heights](contacts.md#stairs-on-either-stage) use a fixed card with
   `climb`. Keep the illustrated profile and put each sole on its own surface.
 - `st.socket(mesh, [dx,dy])` converts an offset in drawing units from the anchor to a world point.
@@ -188,7 +217,9 @@ export default class Library extends Scene {
 - For a new moving character, instrument or effect use `st.drawing(width, at, { size: [w,h] })`
   and `drawing.paint(st, (x,y) => { ... })` every sample. Draw with Stage in those local pixels,
   using the supplied pivot (centre by default). A live backdrop takes `backdrop: true`.
-  Reserve the live surface for the parts that move. Bake the rest once.
+  Reserve the live surface for the parts that move. Bake the rest once. Paint it before `st.show()` and what
+  stands in front covers it. Screen art drawn after `show` lies over everything. Birds that pass behind a mast
+  are done this way, in [`Flock`](README.md#what-is-aloft-alofts).
 
 ## Light and overlaps
 
@@ -231,6 +262,8 @@ export default class Library extends Scene {
   same lake and wavelength (crest spacing in world units). Shift grows from zero at the
   waterline to a fraction of the image height. Leave at least that much clear space beside
   the ink in the original drawing. For a support, use a still reflection.
+- Paint that lies on the ground, such as a rug, a pool of light or a chalk mark, goes in just over the floor and under
+  the shadows: `{ facing: 'ground', order: -18, soft: true }` with its y at .001.
 - Let depth handle crossings. The solid ink of a live character hides what is behind it, leaving
   holes, fine edges and glows. Use `occlude: false` for a live veil. Give different `order` values
   only for neighbours whose order stays fixed. Include both sides of a window, as in
@@ -243,8 +276,12 @@ export default class Library extends Scene {
   `order`. Create the one you want on top last. With separate panes keep a real gap so
   the nearer wash comes last. For opaque drawings, combine the paint or leave space.
   Two solid surfaces that coincide can flicker where they compete for the same depth.
-  For a hand that wraps a prop, draw the layers in
+  Drawings placed one by one at different angles, like a ladder leaning on shelves, are compared
+  where they overlap in the picture. For a hand that wraps a prop, draw the layers in
   one card. Depth order alone can't check an elbow against a table.
+- The edges of a `support` come out smooth, and so does the line where a painted floor or the top of
+  a support cuts off what stands on it. A mesh of your own in `st.world` keeps hard edges. They show
+  as stairs in the preview and in a still, and a final render averages more pictures to smooth them.
 - Batch many solid copies once with `st.batch(pieces, [visitor])`. Use one texture (`N.pack` for
   several designs), matching shadow settings and order. Keep moving the individual meshes.
   List each separate card or mesh that crosses the group so the edges blend in the right order.
@@ -295,7 +332,7 @@ const line = st.cord(lead, .08, [-1, 1, 0], [1, 1, -3], { sag: .3 })
 ## Size the live surface
 
 Start with the default 1080 × 768 drawing and the foot at [540,703]. To measure a whole
-action in [rehearsal](contacts.md#check-between-keys), make `const measure = new N.DrawingBounds()`
+action in [rehearsal](contacts.md#check-between-keys), here without a `stage`, make `const measure = new N.DrawingBounds()`
 for each card before the loop. Pass it to `check(actor, pose, { card, draw: opts, measure })`
 after the camera and action. Include held art and gear in `extra`. For custom drawings call
 `measure.add(parts)` on the same guides you'd give to `card.clipped`.

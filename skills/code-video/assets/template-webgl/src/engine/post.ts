@@ -199,6 +199,9 @@ ${SCALE === 1 ? `        float g1 = hash12(gl_FragCoord.xy + fract(time * 13.37)
     });
   }
 
+  /** What every frame goes through. */
+  get passes() { return [this.prefilter, this.down, this.up, this.final]; }
+
   /** Apply the chain: src (HDR linear) -> out (sRGB 8-bit target or screen). */
   render(renderer: THREE.WebGLRenderer, src: THREE.Texture, hud: THREE.Texture, out: THREE.WebGLRenderTarget | null, p: PostParams, time: number) {
     const glow = !(this.lean && p.bloom === 0 && p.halation === 0);

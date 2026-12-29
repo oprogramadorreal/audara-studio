@@ -923,6 +923,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   scales. Their depth keys differed by rounding alone. A small preference for creation
   order in the sorting calculation breaks the tie without moving the ink or changing
   the player's sorter.
+  A sheet at an angle has no one depth to sort by. A ladder leaning on shelves was drawn before
+  them, and a strip of bare wall showed under each rung. Where two such sheets share a patch of
+  the picture, a point that lies on both now says which stands in front. The middle of the patch their
+  boxes share was not enough: a strip at a slant need not pass through it.
   Where the pieces meet edge to edge, even a fraction of a clear texel can flash between
   them. A repeating wall or floor can use a single surface with the texture wrapping across
   each join. The painting fills a whole number of texels even at a fractional scale.
@@ -1022,7 +1026,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   two attributes, the shader being at WebGL2's sixteen), and the kit's own motion uses it: the squirrel's tail
   trails its root in `alive`, `walk`, `hop` and `poseKeys` (a pose's `tailBend`), by little enough that it still
   moves as one rounded form. `alive` glances now and then where a pose doesn't direct the eyes, which motion.md
-  already said it did. For settings the kit gains what the references show and scenes had to improvise: a cloud
+  already said it did. A look that comes in fades the glance, and a turn says beforehand when it will blink, so neither
+  is cut short (0.31.0). For settings the kit gains what the references show and scenes had to improvise: a cloud
   afloat, a strip of meadow, steam, glints on water. The tail's bands are painted crisper, nearer references 02
   and 07. No skill text changed: motion.md already asks for shifts of gaze, stirring leaves and shimmering water,
   and the kit's README names the new parts. Turned down: cutting a sprite into turned strips on the CPU (seams,
@@ -1091,7 +1096,14 @@ the user's own library. They wanted it repeatable without a session reading the 
   shadows under the elbow. In 0.28.0 the wrist turns into the hand along the same contour.
   Shading follows that contour through the bend. Pressing a key from above used to leave a
   notch where the wrist met the hand. The back of the palm now follows the forearm's angle
-  and width while the finger stays on the surface. The cast shadow follows common tangents
+  and width while the finger stays on the surface. That join is for fur. On a suit it read as
+  a stain, so the sleeve ends in one clean edge with the paw inside it, as in 04. The edge
+  faces a third of the way from the hand to the forearm: square to the forearm, it cut a
+  hanging paw down to its fingers. Drawn over a prop, a suit's hand brings the last of its sleeve
+  along. Without it the prop showed through at the wrist, and with the paw's own heel laid over
+  the sleeve it looked like a mitten. The outline of a limb is all straight lines, none more than a fortieth of a unit
+  off its curve. With arcs in it, Chrome on an integrated GPU filled a folded sleeve wrong about once in a thousand, and
+  a corner shot out of the arm for one frame. The cast shadow follows common tangents
   along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
   projection and lighting of each receiving surface are computed once along this path.
   A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw
@@ -1113,9 +1125,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
   fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while
   bends and lights that can extend beyond the corners keep a wider margin.
-  The far eye thins and fades as the head turns. Changing the opacity of a clipped radial
-  gradient on that first turn stalled the upload of the changing drawings in several shots.
-  Putting the opacity in each colour stop keeps the reflection through the turn.
+  The far eye thins and fades as the head turns. Changing the opacity of a gradient on that
+  first turn stalled the upload of the changing drawings in several shots. Every gradient on the
+  cast puts its opacity in its colour stops, which keeps the reflection through the turn.
   Static paint stays on the CPU until uploaded. Changing contours share reusable surfaces. A held
   gradient on an accelerated 8-bit canvas could differ slightly from the same pose after a seek.
   The kit paints these small pieces at half precision and rounds once on upload. It falls back to
@@ -1151,6 +1163,207 @@ the user's own library. They wanted it repeatable without a session reading the 
   Even a small cabin can float above a jagged cliff when the scene uses the original
   guide points. A footing follows the final outline and bears on the highest spot under
   the full width. A narrow overlap of the two fills closes the seam from antialiasing.
+- **The body leads and the loose parts follow.** Every pose could match its reference and the acting still
+  looked like a puppet's: the arm lifted off a body that took no notice, the eyes moved in a still head and a
+  lean tipped the torso like a board. In 0.31.0 the hips take part of a lean and the spine bends for the rest,
+  so the rump stays over the feet. A look starts in the eyes and the head comes after them. A gesture starts in
+  the hips, the hand opens at an even pace, and a long reach takes the weight along. The contact still decides:
+  a hand that already holds something keeps the body where it was, and a head or a nod the scene set stays set.
+  It takes the body over as gradually as it closes. A rule that only asked whether the other hand had begun to reach
+  moved the head 30 units in one frame. One hand goes from mark to mark in the same way. A pose used to have room for
+  one mark a hand, so the second wiped out the first, and a finger that had pointed at a button fell to the chest
+  before it pressed it. The arm now knows both, and goes across (`hands.ts`).
+  A hand on its way may not change at once either. A grip beside a surface was solved again from where it had been
+  lifted to, and the elbow could come out on the other side, so now it is lifted as it is drawn. In profile, where
+  neither half of an arm can come toward us, the arm bends to it with its own lengths. A surface keeps a hand out from
+  before the hand leaves for it, or a paw would come up through the table. Whatever took that hand next, another pose,
+  another mark or something to point at, forgot the table from one frame to the next. Now the table lets go bit by bit.
+  An arm that turns (`swivel`) turned about a point in line with the forearm. On the way the paw still hangs from its
+  wrist, so that isn't where the hand is, and the turn took it off its way and once into the wall it had been lifted
+  from. Now it leaves the hand where it is drawn. In profile the way over the lip of a table could lead the hand behind
+  its own shoulder, and the elbow went right round. It stays ahead of the shoulder. The far paw became its mirror image
+  on the first frame of a press or a two-handed hold. How far a palm has turned over is a number now, and half way the
+  paw is drawn the same on both sides.
+  What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
+  asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
+  the same tail. The scenes rehearse the pose they draw, with the follow-through in it. The looks back are five
+  frames of sixty apart, so all but the newest were made for an earlier frame. `perform` is made once for a scene
+  and keeps them, and a frame asks for the act about once instead of seventeen times. Keeping them has a price: an act
+  that reads what another act moves, as one squirrel looking at another through a camera the first one's act had set,
+  drew one frame when played and another after a seek. Those belong in one act. Now and then `perform` asks again for a
+  look it kept, and the console says so if the answer has changed.
+  Turned down: a wind-up before every gesture (mannered, as in 0.21.0), a simulation carried from frame to
+  frame, and body movement added after the hands are solved (it pulls them off the thing they hold).
+- **Acts overlap.** A scene rarely has one thing going on. He looks at someone while he turns, breathes with a hand on
+  its way, points as his mood changes. Each act had been checked by itself, on a pose at rest. Laid over one that was
+  still changing it could move something from one frame to the next: the eyes as a turn began, an elbow as the pose
+  under a hand on its mark gave way, a blink the next pose knew nothing of. The rule is now that whatever starts, ends
+  or gives way amounts to nothing at that moment, whatever it is laid on. An arm goes from pose to pose in one way,
+  with a mark or without. A hand between two marks is drawn from two arms, and what changes one changes both
+  (`eachArm`). A pose passes on the times of its own blinks, so `alive` leaves out one of its schedule's beside them.
+  What a scene sets on a pose itself stays as set, and it may start from nothing too: a nod keyed up from 0, a foot
+  lifted off the floor.
+  Such a moment lasts one frame, so nobody finds it by watching. It took a search: random acts on top of each other by
+  the thousand, each step that looks too long halved until it is a fast move or a jump. The unit tests keep one of
+  every kind that turned up.
+- **A setting moves without being asked.** The references are stills, and a scene built to match one was a
+  still with actors in it. One wind, a function of time and place, now reaches the grass, the crowns, a flag
+  and a mill one after another. A painting says how it gives when it is baked: where its roots are, where its
+  tips are and how far they travel. The shader moves the paint inside its own card, since painting the grass
+  again on every frame would cost far more than the shot. It never reads past the drawing's own edges, where an atlas
+  has another one. The sprite shader was already at WebGL2's sixteen
+  attributes, so on the Stage a drawing that moves is a batch of its own with the wind in its uniforms. A far
+  view is painted in layers that measure like the one picture they replace, so its clouds can cross the sun
+  behind ridges that stay. The sun's path slides on the water. `hover` lets a camera at rest float by a few
+  pixels. It is an option because a held frame is sometimes the point and a join needs the exact one. Turned
+  down: a camera that never stops as a rule.
+- **A richer picture still opens quickly.** The preview is reloaded all day, so a scene can't pay for its look there.
+  Halfway through 0.31.0 every example opened later than before, for things nobody would have missed, and the director
+  noticed. Four things were waited for, and each had its own answer.
+  The graphics card compiled one shader after another, each when something first drew with it. The first stage of a
+  page now asks for all of the kit's and the engine's at once, and the driver works on them side by side while the
+  scene paints. A project with an older engine still gets the kit's share.
+  A shader was longer than its job. The planet's wrote out two dozen noises one after another, which kept the compiler
+  busy for seconds. A rock, a living world and a chart are shaders of their own now, and each asks for its noises in a
+  loop whose length the compiler can't see.
+  The rehearsal draws nothing anyone sees, and the picture waited for it. In the preview it now runs after the first
+  frame, in slices between the others, and still stops the scene with the same message. A render waits for it as before,
+  since a file with a broken contact in it is worth nothing.
+  The rest is paint. A far hillside wore tens of thousands of trees, each painted lobe by lobe. A tree, a flower or a
+  tuft of grass is painted a few times and stamped, thousands of marks in one tone go down as one path, and a nebula is
+  worked out on the graphics card. The examples hold more than they did in 0.30.0, and most open in half to two thirds
+  of the time.
+- **A hard edge is paid for many times over.** A final frame is the average of pictures taken while the shutter is
+  open: 12 to start with, then 36, 108 or 324, until two halves of them agree. The edge of a block, or the line where a
+  floor cuts off the paper that stands on it, falls on whole pixels. As the camera moves it keeps the halves apart, and
+  one frame of the post office took nine times the pictures of another. Once the world is drawn those lines are gone
+  over again, one pixel wide, and each pixel takes in its neighbour from across the edge by the share of it that lies
+  there (`edges.ts`). It costs less than a tenth of a millisecond and works from what the frame already holds, so a
+  frame drawn twice is still the same frame, and a held one has clean edges too. The other half of the cost was
+  painting a character again for a move nobody can see. His pose is put on a fine grid before he is painted, so
+  pictures that fall on one point of it share the drawing, and what is drawn still depends on the pose alone. Turned
+  down: multisampling. It saved as many pictures, but where see-through drawings overlap a frame drawn twice came out a
+  rounding step apart, and in full floats each picture cost up to twice as much. Turned down too: a coarser grid for the
+  whole body in a turn. It took a third off, and slow breathing would have ticked.
+- **Painted in the order the references are painted.** Enlarged, they put down a lit silhouette first and then
+  the same lobes in the body tone, moved off the light. Light is left only on the sunny side, in two or three
+  tones. The kit had painted the body first and lit each lobe on its own. Lobes of one size at even steps read
+  as a comb, a saw or fish scales, so crowns, clouds, rocks and the firs on a ridge are uneven by construction.
+  Lamplight mixed straight into navy goes grey half way, and sent round the colour wheel it turned every lit floor and
+  sky pink. With `litBy` a surface keeps its own colour at first and then goes over quickly, so a navy panel under a
+  lamp turns bronze and then gold. A far tower or a rack is a quiet dark shape with a few warm windows, and one or two
+  rooms with someone in them carry the scale. Turning the light never moves an outline, so a setting can be relit
+  without its trees changing place, and one seed is the same city after dark. A camera that comes in magnifies the
+  paint, and reading it in straight lines between texels showed as stairs along a slope. Paint drawn well above its
+  size is read with a cubic now, since a sheet baked larger for the closest frame would fill the scene's budget.
+  A prop's box is measured, not guessed. The boxes worked out by hand had cut the lid of the laptop in two shipped
+  scenes, one of them the starter that sessions copy, and nobody had seen it. `bakeFit` paints the prop small once to
+  find how far it reaches. A wall or a sky keeps the box its author gives, since there the cut is meant.
+- **As much colour as before.** Shown both kits side by side, the director preferred 0.30.0's colours in every scene.
+  The average amount of colour had gone up, so the average was the wrong thing to watch. What had gone down was where
+  the eye goes: the darks were paler, the lit accents fewer, and hues that stood apart had been drawn together toward
+  pink. Each place now starts from the older one's values and hues, compared at the same size, and what is new comes
+  on top of them. `vivid` gives a colour more of itself without making it lighter. A blue mixed with an orange loses
+  its colour, so a lamp's reach has a clear edge there and doesn't fade across the whole wall. The light a lamp leaves
+  along warm fur was cream laid half over deep orange, which is pink. It goes through gold now.
+- **A place is made of what someone keeps in it.** A wall of equal books and a row of equal windows read as a pattern,
+  however well each is painted. The references fill a room with its owner's things and a view with other people's
+  lives. The kit paints those too: shelves with uneven rows, a globe, an hourglass, a jar of nuts, a ladder and the
+  window's light across the floor (`room.ts`), columns, an inlaid floor and a watchtower of stone (`stone.ts`), birds
+  and petals on the wind (`aloft.ts`), and a bay with lived-in terraces, ferries and searchlights (`vista.ts`). A
+  gallery's wall can be books from floor to ceiling, and it says where each shelf is, for the one that has to light up.
+  What people read is there too, a page and an open book. All of them take the setting's light, so a new room is a
+  choice of pieces. A copy beside its original gives the trick away: four clocks one above another, or the same print
+  at both sides of a window. A shelf goes through eight things and a frame through five prints before one comes again,
+  and neighbours start at different ones. Warm light and movement draw the eye wherever they are. An office with its
+  lamp on had stood right behind the gold contacts of the starter's processor, and they were lost in it. A gallery is
+  told which stretches of its wall have something before them that has to read (`clear`), and keeps those blue and
+  empty. The six gestures had acted on an empty backdrop and now each has a room. The rover went back to the compact
+  shape it had in 0.30.0, which the director preferred to a larger one with more machinery, and is drawn with more care
+  instead. Turned down: butterflies, whose outlined wings read as clip art at every size tried.
+- **A load is one thing to ask for.** Holding something in both arms took two marks, a clearance under the chin, a
+  lean and the sway of the walk, each solved by the scene. A session new to the kit found four helpers and none that
+  did all of it, and its load hung from one paw. `carry` takes the picture of the load and the pose, and finds a hold
+  that both paws reach with their elbows bent. It gives way to the chin and to an arm about to straighten along one
+  smooth curve. A first version corrected each frame after the fact, and the load twitched at a run. The next began to
+  correct the moment the load left its table, which showed as a jump, and took the wrist to be freer than a closed grip
+  is, so a paw could miss. The correction now grows from nothing as the load leaves, and is measured with the fingers
+  as they will hold and the shoulder as far forward as it will come. Measured without that, the arms seemed too short
+  for a tipped load and pulled it up into the chin. In profile the load is painted between the far arm and the body.
+  Over the near sleeve the paws floated on it, and under that sleeve the shoulder showed as a stump. From the front the
+  open paws had lain on a box like two loose hands. Arms laid right over it held it well and hid what was drawn on it,
+  and a page nobody can read is no use in an explainer. The label of a mail tube and the corner of a tablet had gone
+  the same way. So the arms stay behind what he holds and only the paws come round its edges. Where a paw belongs well
+  inside the edge its arm lies over the load after all, or the hand is a loose one again. A pick-up starts with the
+  open paws behind it as well. They swing out until they are clear of its sides and close round it from outside. Any
+  sooner, and they seemed to come up through a slit in the page. Faded in, they looked like paws seen through it. So
+  the load is drawn in two parts, what the paws have passed behind them and a slice still in front, which narrows to a
+  line between them. That takes a drawing in one piece. Of a picture in layers each would show the one under it along
+  the cut, so the stage refuses it. The arms had been the part that was cut, drawn once behind the load and once in
+  front. They doubled in a fade, and the fingers of a paw on the middle of the load came all at once.
+  A load at rest stays exactly where the scene stands it, so nothing takes it out of the face when it stands too high.
+  The guide's own example did, and it took a look at every frame to see it. A low load placed by the height that fixed
+  this stood above where it is carried, and sank through its table on the way to the arms. The guide now gives one height
+  for the top and one for what the load stands on, which together work for any size. The console names a load that
+  reaches the face or would sink, and by how much.
+- **A face reads from any side.** The expressions had been drawn from the front and thinned out in the turn, so a
+  frown in three quarters was a face at rest. A pressed brow now lies flat on its lid in every view and a firm mouth
+  runs level to its corner. `tired` and `strained` joined the list, since most of what these squirrels act out is
+  work. The view from behind got the care the front had: the shoulders round toward the light, the pack sits on the
+  back and the tail stands in front of both. The light along a head's edge stops at the far eye, whose white it had
+  turned pink.
+- **One squirrel, all the way round.** In the turn the director saw a different animal, in 0.30.0 already and more so
+  after the first redraw. The front and the side had been two designs (references 01 and 02 differ in the same ways) and
+  the turn went from one to the other. A low wide head grew tall and narrow, a heavy brow came in, the orange cheek
+  went under cream and the inner ear from pink to brown. There is one face now. Each marking has a place on the head,
+  so far round and so high, and every view is that head turned. The lock on the crown is combed one way. Three even
+  spikes had read as a crown. The body in profile went back to the sweep from the neck to the rump it had in 0.30.0,
+  which the director preferred to the redrawn one.
+  To go on from three quarters to profile a scene had to cut, since those are two drawings. The front view's `turn`
+  now goes on to 2 and ends exactly in the side view. An outline is read as distances from its middle and goes over
+  from one drawing to the other (`morph.ts`). Nothing dissolves: two bodies faded across each other had four arms for
+  a moment and the room behind showed through. What goes out of sight is passed over by the edge of the body, what
+  lies on the chest narrows with the side it lies on, and what he wears travels round. A line that both drawings have,
+  the edge of the cream or a jacket's zip, is one line in both on its way across, or it showed twice. A vest is one
+  garment from every side: its back comes round behind the arm while its zip goes on to the edge. At three quarters it
+  had been a bib on a bare back, and the rest of it faded in on the way to profile. The far arm keeps its full
+  thickness, comes in to lie along the edge of the chest, and is covered there from the inside. The last sliver of it
+  fades, or it was gone from one frame to the next. Squeezed sideways it had shown a seam, and then a pointed sliver of
+  a paw. A grip, a press or a hand on a wall holds all the way round, and a palm resting flat on a desk has to come off
+  first. What he carries in both arms goes round with him, from before his chest to between the chest and the far arm,
+  where the side view has it. The near arm comes over it first and then the chest, each from the side it is on. On the
+  way he is drawn between two arms, each bent in its own way. A pin says which point of the hand goes to the mark, and
+  each of the two brings it there from the shoulder he has at that moment. So they stay close together, and a finger
+  comes to a button or a table top from outside it. A mark too near for that, one the shoulder passes over, they reach
+  each from its own. An arm can go round its shoulder either way, and somewhere it has to change over. That lies behind
+  his back, on the side the arm is on, and a mark that comes past it takes the arm over bit by bit. Turned down: one
+  reach worked out for both, which lost loads held at a tilt and now and then a mark that either arm could touch, and
+  each from its own shoulder all the way, which swung the finger round when a button was as high as that shoulder.
+  `turnTo` makes it a step, with the eyes first and the tail last. `fromSide` turns a pose of the side view round, so a
+  walk can end in a turn. The feet keep to the slope, the stair or the floor they stand on, also where it curves, with
+  their depth, their footprints and what a wet floor shows of them. A walker still walks in one view: a turn in the
+  middle of a step would slide the foot that carries him.
+- **What the kit can see, it says.** The same session's scene was in the style, and most of its weak spots came from
+  what the kit had kept to itself. The camera had bared a strip along the bottom where the frame before showed through,
+  so a second came out differently after a seek and nothing told the author why. A frame now starts from the rig's sky
+  colour, and the first time an edge is left without paint the console names the scene, the side and the camera. A
+  painter that drew outside its box is named too. A lake view had its air painted in and the stage laid a second haze
+  over it, which took the golden hour to one flat peach. The picture now carries that fact with it. The session had
+  also painted a meadow and hills of its own in a few lobes, while a finished hillside stood far down the guide. The
+  guide now opens with what is ready to use and what most often goes wrong. A rehearsal had stopped at the first fault,
+  so five faults took five renders to find. It runs to the end and names each kind once for every actor, also when
+  several go wrong at once, with when it begins and ends. Only an error that is thrown ends its sample, and the report
+  says so. A pin out of reach is one: a function that catches it to try another hold has to find in a rehearsal what it
+  will find in a frame. It stands him where the picture will: on the marks of the pose he is drawn in, not on those the
+  walk left behind before he turned. A missed mark names the two calls that answer where to stand. Turned down: an
+  error in place of the notice (a scene may mean its bare edge), and a look at every frame of the preview (it takes one
+  in eight, a render looks once at each frame, and neither waits for the GPU).
+- **A name doesn't say how a thing looks.** A session new to the kit meets it as a list of painters. One gave its
+  librarian `vest` and got someone from a road crew. It built a second project just to look round in, and asked for
+  pictures before anything else. The guide now opens with seven pages of them: all that the kit draws, each thing under
+  the name it is called by, and a still from every example. A page holds many, since choosing is comparing. The kit
+  draws them itself (`kit-sheet.ts`), so after a change to the look they are one render away, and a test fails when a
+  painter is on none of them.
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. One smooth ramp spread the movement
@@ -1934,7 +2147,7 @@ audara-studio/
     ├── shorts/                      # SKILL.md, references (cut, captions), scripts/shorts.ts
     ├── social-package/              # SKILL.md, references/platforms.md, scripts/social.ts
     └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), scripts/setup.ts,
-                                     # assets (reference images, code kit, cast sheet and examples)
+                                     # assets (reference images, code kit, the scenes that picture it, examples)
 ```
 
 `soundtrack` always ends with the same output, whichever path it takes: audio files plus `data/*.json` in

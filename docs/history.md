@@ -3089,3 +3089,103 @@ thirds of the size saved the same share. A second of its final render at `--crf 
 **Not run or left out:** the task evals (`dl-explorer-video` now asks for this), a build in an external engine, a
 draft of a heavy scene, and any paid generation. An engine scale under 1 (it saved no more, and the engine and
 the scenes assume whole scales).
+
+## Nutlight acts with the whole body, in settings that live (0.31.0, 2026-12-25)
+
+The director found that videos in the style still had "some of that 'AI slop' feel". They asked for everything the kit
+draws to come as close as it can to the eight references, for movement as smooth as the Kurzgesagt videos, and for
+improvements any later session gets from the kit. Beside the references at the same size, the parts drawn one by
+one held up better than what joined them. An arm lifted off a body that took no notice of it. In a setting nothing
+moved unless an actor touched it. Trees, clouds and hedges were built from lobes of one size, each with its own light.
+
+On the 26th they compared the two kits side by side and asked for more. The squirrel turned into a different animal on
+his way round, more so than before. From the side he had looked better in 0.30.0, and so had the Moon rover and the
+colours of every scene. The scenes took longer to open while showing about as much.
+
+**What changed.** All of it is in `skills/nutlight-style/assets/kit`, apart from the few lines that let the engine start
+its shaders early. design.md has the reasons ("The body leads and the loose parts follow", "Acts overlap", "A setting
+moves without being asked", "A richer picture still opens quickly", "A hard edge is paid for many times over", "Painted
+in the order the references are painted", "As much colour as before", "A place is made of what someone keeps in it", "A
+load is one thing to ask for", "A face reads from any side", "One squirrel, all the way round", "What the kit can see,
+it says", "A name doesn't say how a thing looks").
+- The squirrels (`squirrel.ts`). One face holds at every angle, and the front view turns on into profile with the whole
+  body, what it wears and what it carries, without a cut (`turnTo`, `fromSide`, `morph.ts`). The body in profile has
+  the sweep it had in 0.30.0. The spine bends in a lean, the head follows the eyes, and a gesture, a wave, a long reach
+  and a walk seen head-on take the weight with them. The tail's curl bends on its own. `perform` gives a whole act its
+  follow-through, and `drag` does it for a lamp or a ribbon. The view from behind is redrawn. Every expression reads in
+  three quarters and in profile, and `tired` and `strained` are new. `carry` puts a load in both arms, in any view,
+  still or walking, and from the front only the paws come round its edges, so what is drawn on it can be read. A hand
+  goes straight from one mark to the next (`hands.ts`). Acts can be laid over one another, and whatever starts, ends
+  or gives way does it without a jump.
+- The settings, redrawn from 03–08: open country (`nature.ts`, `peaks.ts`, `shrubs.ts`), city towers (`towers.ts`) and
+  a waterfront with lived-in terraces, ferries and searchlights (`vista.ts`), the computing hall (`hall.ts`) with a
+  wall of books for an archive, rooms with what people keep and read in them (`room.ts`), a square of stone
+  (`stone.ts`), the Moon base with a rover that has its old shape and a driver (`rover.ts`), planets with weather, the
+  Earth's coastlines (`earth.ts`) and nebulas (`nebula.ts`).
+- What moves by itself. `stir.ts` is one wind for both stages, and `valley` a lake view whose clouds and sun path
+  move. `aloft.ts` has birds and petals. `hover` floats a camera at rest, for a scene that asks for it.
+- What it costs. A page's shaders compile side by side while the scene paints, the preview shows the picture before it
+  rehearses, and what repeats is painted once and stamped (`stamps.ts`). A final frame settles after fewer pictures:
+  `edges.ts` smooths the edges of blocks and of what stands on a floor, and pictures too close in time to tell a pose
+  apart share the drawing of it.
+- Drawings at an angle to each other in the depth stage are sorted by where they overlap in the picture, so a ladder no
+  longer blanks out part of the shelves it leans on.
+- Paint drawn far above its baked size is read smoothly (`stage-gl.ts`). `bakeFit` finds the box of a prop by itself.
+- What a first scene trips over. `Stage.begin` empties the frame to the sky colour, and the console names an edge no
+  layer covers or a bake that came out empty. A view with its own air takes no second haze. Meadows, hills and lakes
+  have colours of their own under `morning`, `dusk` and `ember`. A rehearsal names every kind of fault it finds in
+  every actor, and not only the first. The guide opens with "Ready-made" and seven pages of pictures, everything the
+  kit draws under its name (`kit-sheet.ts`).
+- The examples and the two starter scenes in the guides use all of this, so a session that copies one has it from
+  the start.
+
+**Evidence.** Each painter was put beside its reference at the same scale and redrawn until the difference was one of
+subject. After the second look each was also put beside its older self, since 0.30.0 had been the better of the two
+where the director said so. The same scenes rendered with both kits are in the pull request, one of them a new set built
+after 05. A session with the skills and no sight of this work was asked in one sentence for a scene that shows what a
+cache is. In about twelve minutes it had eight seconds in the style, one squirrel acting the idea out, and `verify`
+passed. The frames held up where they used the kit's painters and looked thin where it had painted its own meadow, path
+and tree. Of the eight things it said had cost it time, six were changed in the kit and two in the guide.
+
+A second session came after those changes, on how a search engine finds a page so fast. It took about 22 minutes, with
+a set of its own in a gallery, two squirrels acting and `verify` passed. What had helped most were the ready-made walls
+and the functions for acting. It named eighteen things that had held it up. The first was working out where to stand
+for a hand to reach. Seeing what the painters paint had taken a project of its own. The page in its last seconds showed
+the paws jump from behind it to before it, which led to the way a load is held now. Twelve of the eighteen are answered
+in the kit and its guide, and three in part.
+
+What the eye takes for a glitch was searched for, down to a millionth of a move. Of 480 grips and touches drawn in
+every view, 94 had something that changed at once in 0.30.0. One is left, a faint edge in a fade. No pickup, lift or
+turn into profile has one, in any outfit. `verify` caught the frame before leaving a trace twice: the wind was laid out
+round the camera of the last frame, and the sky layer of a lake view ended in a half clear row at the horizon. It can't
+see into what `perform` remembers, as one page keeps its first answer, so the console says when an act reads what
+another has moved. A render of every example with the cut sides of its paintings marked in magenta found two laptops
+without the top of their lids, both from before this change.
+
+`alive` gives a squirrel glances and blinks of his own. In 0.30.0 a look that the scene directed stopped one from one
+frame to the next in 139 of 400 tries. They fade now, and a turn says beforehand when it will blink.
+
+That was one case of a wider fault. A scene lays acts over one another, a hand that sets off in a turn or a cheer over
+a press, and several such pairs could jump, each in its own way. So acts were stacked at random, two to six deep, and
+searched for a joint that is somewhere else an instant later. Of 11,620 stacks six still have one. Most of those take
+what no scene sets out to do: a slope laid over a slope, a mark inside his own shoulder, a turn changed after the hand
+was placed. Of 1,877 hands that set off for a mark in reach while he turns, one has a jump, two units at an elbow, and
+none goes through the surface it comes to. None of 1,344 turns with a load loses it.
+
+On an RTX 5070 Laptop, nine scenes took 1.5 to 3.4 seconds to open in a new browser with 0.30.0 and take 1.2 to 1.9. A
+reload took 0.4 to 2.1 seconds and takes 0.4 to 1.2, the same for the starter and the library and shorter for the
+other seven. Playback keeps up with the display in both, at about 170 frames a second.
+
+The final render was timed last, and it had grown without anyone noticing. A frame of the library averaged three times
+the pictures it had in 0.30.0, since what had been added to it stood on the floor with hard edges. With those smoothed,
+two seconds of each of twelve scenes average 23% fewer pictures than in 0.30.0, and all twelve render in 150 seconds,
+where it was 164. None takes longer. One clip made for the comparison does, 20 seconds in place of 14. Two squirrels
+fill its frame and turn without a pause, and every step into profile is painted, where 0.30.0 cut to another drawing.
+
+**Not run or left out.** The task evals, and the taste gate, since no text about taste changed. Systems other than
+Windows, and GPUs other than the two of one laptop. From the second session's list: a silent video in the engine's
+guide, smaller Look and Cast steps for one short scene, plainer words in one of `verify`'s notices, and a drawer that
+opens.
+
+Turned down: a wind-up before each gesture, a simulation carried from frame to frame, and a camera that never rests as
+a rule. A project's kit is its own copy, so finished videos stay as they were.

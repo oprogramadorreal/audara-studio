@@ -298,9 +298,20 @@ export function paintTelemetry(
     white = mixs(k.paper, col, 0.31),
     warm = k.windowWarm;
   const seed = o.seed ?? 37;
+  // Marks of one tone go down together: a screen has over a hundred of them.
+  const marks = new Map<string, Path2D>();
   const ink = (x: number, y: number, w: number, h: number, color: string, opacity = 1) => {
-    c.fillStyle = css(color, opacity);
-    c.fill(rr(x, y, w, h, Math.min(w, h, 7) * 0.32));
+    const tone = css(color, Math.round(opacity * 12) / 12);
+    let p = marks.get(tone);
+    if (!p) marks.set(tone, (p = new Path2D()));
+    p.roundRect(x, y, w, h, Math.min(w, h, 7) * 0.32);
+  };
+  const print = () => {
+    for (const [tone, p] of marks) {
+      c.fillStyle = tone;
+      c.fill(p);
+    }
+    marks.clear();
   };
   c.save();
   c.clip(rr(0, 0, w, h, 0));
@@ -317,6 +328,7 @@ export function paintTelemetry(
   };
   pane(19, 48, 72, 176);
   pane(390, 46, 84, 178);
+  print();
   for (let i = 0; i < 7; i++) {
     ink(30, 62 + i * 12, 20 + 32 * hash(i, seed), 3.6, i % 5 ? col : white, 0.5 + 0.5 * hash(seed + 2, i));
     ink(405, 137 + i * 11, 21 + 33 * hash(i, seed + 1), 4, i === 4 ? warm : col, 0.79);
@@ -339,6 +351,7 @@ export function paintTelemetry(
     ink(83 + 9.7 * i, 243, 5.6, 9.6, i % 7 === 1 ? warm : i % 4 === 0 ? white : col, 0.29 + 0.71 * hash(i + 66, seed));
   }
   ink(389, 243, 88, 5, warm);
+  print();
   c.strokeStyle = col;
   c.lineWidth = 2.2;
   c.stroke(ell(432, 88, 27, 27));
@@ -658,6 +671,7 @@ export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: numbe
       warm: k.paper,
       atmosphere: color,
       surface: {
+        map: 'earth',
         ocean: mixs(k.moduleTop, color, 0.27),
         land: mixs(k.paper, color, 0.66),
         grid: k.paper,
@@ -665,8 +679,6 @@ export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: numbe
         tilt: 0.15,
         roll: 0.13,
         meridians: 18,
-        scale: 0.92,
-        level: 0.022,
       },
       light: [-0.45, -0.49, 0.51],
       seed: o.seed ?? 3,

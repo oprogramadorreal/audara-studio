@@ -40,7 +40,7 @@ try {
     ['pixel16', 4, 1],
     ['beacons', 10, 1],
     ['gestures', 6, 1],
-    ['chimes', 6, 1],
+    ['chimes', 8, 1],
     ['tram', 8, 1],
     ['relay', 19.6, 3],
     ['post', 12, 1],

@@ -7,10 +7,12 @@ import { band, pool, relief, strip, type C2 } from './finish';
 import { paintPlatform } from './instruments';
 import type { Rig } from './light';
 import { Path } from './motion';
-import { bakeAt, ell, lgrad, paintCrown, paintLake } from './props';
-import { paintSpire } from './structures';
+import { bakeAt, ell, lgrad } from './props';
+import { Garden, paintLake, planting } from './nature';
 import type { Stage, SpriteOpts, DrawOpts } from './stage';
-import { paintHighrise, paintTerrace } from './vista';
+import { densityOf } from './stamps';
+import { paintHighrise, paintTower } from './towers';
+import { paintTerrace } from './vista';
 
 /** A path supplied in picture coordinates, at road level. The top is
  * foreshortened across curves and straights alike. The path stays usable
@@ -178,49 +180,39 @@ export function paintPromenade(
   R: Rig,
   path: Path,
   size: number,
-  o: { seed?: number; count?: number; lamps?: number; lit?: string } = {}
+  o: { seed?: number; count?: number; lamps?: number; lit?: string; garden?: Garden } = {}
 ) {
   if (!(size > 0 && path.len > 0)) return;
   const k = R.c,
     rnd = mulberry32(o.seed ?? 11);
   const count = Math.max(0, Math.round(o.count ?? path.len / (size * 0.69)));
-  const lamps = o.lamps ?? 6;
-  for (let i = 0; i < count; i++) {
-    const p = path.atU((i + 0.17 + 0.66 * rnd()) / count);
-    const h = size * (0.64 + 0.62 * rnd());
-    const lamp = lamps > 0 && i % lamps === Math.floor(lamps * 0.5);
-    pool(c, p.x, p.y, h * 0.67, h * 0.166, R.hex.shadow, 0.67);
-    c.save();
-    c.translate(p.x, p.y);
-    c.scale(h, h);
-    c.fillStyle = lamp ? k.struct : k.leafNear;
-    c.fillRect(-0.031, -0.81, 0.062, 0.81);
-    if (lamp) {
-      pool(c, 0, -0.85, 0.56, 0.56, k.lampLight, 0.83);
-      c.fillStyle = k.lampLight;
-      c.fill(ell(0, -0.85, 0.076, 0.093));
-      c.fillStyle = k.paper;
-      c.fill(ell(0, -0.87, 0.05, 0.062));
-    } else {
-      c.translate(0, -0.21);
-      c.scale(0.81, 1.23);
-      paintCrown(c, R, 0.42, {
-        seed: Math.floor(rnd() * 941),
-        base: i % 3 ? k.leafMid : k.leafTeal,
-        lit: o.lit ?? (i % 4 ? k.plantLit : k.leafWarm),
-      });
-      c.strokeStyle = css(k.leafNear, 0.85);
-      c.lineWidth = 0.035;
-      c.beginPath();
-      c.moveTo(-0.14, -0.29);
-      c.lineTo(0, -0.124);
-      c.lineTo(0.11, -0.36);
-      c.moveTo(0, -0.47);
-      c.lineTo(0, 0.035);
-      c.stroke();
+  const lamps = o.lamps ?? 6,
+    garden = o.garden ?? new Garden(densityOf(c), R);
+  const at = Array.from({ length: count }, (_, i) => ({
+    ...path.atU((i + 0.17 + 0.66 * rnd()) / count),
+    h: size * (0.64 + 0.62 * rnd()),
+    lamp: lamps > 0 && i % lamps === Math.floor(lamps * 0.5),
+    kind: Math.floor(28 * rnd()),
+  }));
+  for (const { x, y, h } of at) pool(c, x, y, h * 0.67, h * 0.166, R.hex.shadow, 0.67);
+  for (const { x, y, h, lamp, kind } of at) {
+    if (!lamp) {
+      const tone = planting(R, (kind % 4) / 3);
+      garden.tree(x, y, h * 0.35, kind, { base: tone.base, lit: o.lit ?? tone.lit });
+      continue;
     }
-    c.restore();
+    // What stands behind the lamp first.
+    garden.set(c);
+    c.fillStyle = k.struct;
+    c.fillRect(x - 0.031 * h, y - 0.81 * h, 0.062 * h, 0.81 * h);
+    pool(c, x, y - 0.85 * h, 0.56 * h, 0.56 * h, k.lampLight, 0.83);
+    c.fillStyle = k.lampLight;
+    c.fill(ell(x, y - 0.85 * h, 0.076 * h, 0.093 * h));
+    c.fillStyle = k.paper;
+    c.fill(ell(x, y - 0.87 * h, 0.05 * h, 0.062 * h));
   }
+  garden.set(c);
+  if (!o.garden) garden.done();
 }
 
 /** One planted city block, centred at the foot. Useful on a distant
@@ -236,9 +228,11 @@ export function paintDistrict(
     centre?: number;
     pitch?: number;
     far?: number;
+    garden?: Garden;
   } = {}
 ): Pt {
   if (!(w > 0 && h > 0)) return [0, 0];
+  const garden = o.garden ?? new Garden(densityOf(c), R);
   const k = R.c,
     seed = o.seed ?? 27,
     rnd = mulberry32(seed),
@@ -253,15 +247,16 @@ export function paintDistrict(
   pool(c, 0, base + 0.75 * d, 1.25 * r, d * 2.46, k.lampLight, 0.55);
   band(c, 0, base, r, d, slab, k.deckLit, k.plant, k.lampLight);
   pool(c, centre, base, r * 0.85, d, k.lampLight, 0.54);
+  // In a lit model most of the towers are glass, bright from the street up. The dark ones between them set those off.
   const glass = {
     ...R,
     c: {
       ...k,
-      tower: mixs(k.tower, k.slot, 0.39),
-      towerEdge: mixs(k.slot, k.paper, 0.78),
+      tower: mixs(k.tower, k.slot, 0.42),
+      towerEdge: mixs(k.slot, k.paper, 0.72),
       towerHaze: mixs(k.metalLit, k.paper, 0.31),
-      towerSide: mixs(k.towerSide, k.deckLit, 0.22),
-      slot: mixs(k.slot, k.paper, 0.28),
+      towerSide: mixs(k.towerSide, k.deckLit, 0.3),
+      slot: mixs(k.slot, k.paper, 0.24),
     },
   };
   pool(c, centre, base - 0.37 * h, r * 0.67, 0.79 * h, k.slot, 0.35);
@@ -275,26 +270,17 @@ export function paintDistrict(
     if ((j + seed) % 8 === 1) {
       c.save();
       c.translate(x, base);
-      paintTerrace(c, R, bw1 * 0.44, height * 0.71, { floors: 3, seed: j + seed, pitch: 0.19 });
+      paintTerrace(c, R, bw1 * 0.44, height * 0.71, { floors: 3, seed: j + seed, pitch: 0.19, garden });
       c.restore();
-    } else if ((j + 2 * seed) % 4 === 1) {
-      paintSpire(c, R, x, base, bw1, height, far, { roof: 'needle' });
-    } else
-      paintHighrise(c, j % 3 === 0 ? R : glass, x, base, bw1, height, {
-        seed: seed + j * 5,
-        far,
-        uplight: j % 2 ? k.lampLight : k.slot,
-      });
+    } else if (j % 3 === 1)
+      paintTower(c, R, x, base, bw1, height, { seed: seed + j * 5, far, sun: x < centre ? 1 : -1, model: 0.3, bay: 'cool', glow: 1 });
+    else paintHighrise(c, glass, x, base, bw1, height, { seed: seed + j * 5, far, uplight: j % 2 ? k.lampLight : k.slot });
   }
+  // One landmark, told from the rest by its height and the light up its side.
   const tower = Math.min(w * 0.32, bw * 1.26, h * 0.33);
-  const panelled = seed % 3 === 0;
-  paintHighrise(c, panelled ? R : glass, centre, base, tower, h, {
-    far: far * 0.35,
-    crown: true,
-    seed: 6 * seed + (panelled ? 4 : 2),
-    lantern: seed % 4 !== 0,
-    uplight: seed % 3 === 1 ? k.lampLight : k.slot,
-  });
+  if (seed % 3)
+    paintHighrise(c, glass, centre, base, tower, h, { far: far * 0.35, crown: true, seed: 6 * seed + 2, lantern: seed % 4 !== 0, uplight: seed % 3 === 1 ? k.lampLight : k.slot });
+  else paintTower(c, R, centre, base, tower, h, { kind: 'peak', seed: 6 * seed, far: far * 0.35, model: 0.5, bay: 'cool', glow: 1 });
   for (let i = 0; i < 1.84 * n; i++) {
     const x = (1.79 * rnd() - 0.89) * r;
     const hue = i % 4 ? k.lampLight : k.paper;
@@ -304,27 +290,20 @@ export function paintDistrict(
     c.fill(ell(x, base, 0.066 * bw, 0.11 * d));
   }
   pool(c, centre, base, tower * 1.39, 0.16 * h, k.lampLight, 0.85);
-  pool(c, centre - 0.1 * tower, base - h, 6, 6, k.paper, 0.72);
+  const mast = seed % 3 ? centre - 0.1 * tower : centre;
+  pool(c, mast, base - h, 6, 6, k.paper, 0.72);
   for (let i = 0; i < 1.42 * n + 5; i++) {
     const q = rnd() * Math.PI,
       x = r * 0.91 * Math.cos(q),
       y = base + Math.sin(q) * d * 0.73;
     const height = d * (0.43 + 0.52 * rnd());
-    c.save();
-    c.translate(x, y);
-    c.scale(1, 0.9 + rnd());
-    c.fillStyle = k.leafNear;
-    c.fillRect(-1, -height * 0.68, 2, height * 0.68);
-    c.translate(0, -height * 0.23);
-    paintCrown(c, R, height * 0.57, {
-      seed: i + seed,
-      base: mixs(k.leafTeal, k.plant, 0.45),
-      lit: i % 3 ? k.plantLit : k.leafWarm,
-    });
-    c.restore();
+    const kind = Math.floor(28 * rnd());
+    garden.tree(x, y, height * (0.42 + 0.26 * rnd()), kind, planting(R, (kind % 4) / 3));
   }
+  garden.set(c);
+  if (!o.garden) garden.done();
   c.restore();
-  return [centre - 0.1 * tower, base - h];
+  return [mast, base - h];
 }
 
 /** Coordinates on the disc in radii, from -1 to 1. Right, toward
@@ -484,17 +463,22 @@ export class Diorama {
           paintLake(c, 2 * a, 2 * b, R, { seed, sun: null, base: mixs(k.tower, k.waterLit, 0.68), lit: k.slot });
           const random = mulberry32(seed);
           pool(c, a * 1.23, b * 0.93, a * 1.32, b * 1.74, k.slot, 0.56);
+          const bars = [k.slot, k.paper, k.sun].map((col) => ({ col, at: [0, 1, 2, 3].map(() => new Path2D()) }));
           for (let i = 0; i < 134; i++) {
             const x = random() * 2 * a,
               y = random() * b * 0.8;
-            const col = i % 5 === 0 ? k.slot : i % 3 ? k.paper : k.sun;
+            const { col, at } = bars[i % 5 === 0 ? 0 : i % 3 ? 1 : 2]!;
             pool(c, x, y + 0.84 * b, 3 + random() * 7, b * 1.11, col, 0.48);
             for (let j = 0; j < 24; j++) {
               const u = random();
-              c.fillStyle = css(col, (1 - u) * 0.82);
-              c.fillRect(x + 7 * random(), y + 2 * b * u, 2 + 11 * random(), 0.5 + 2 * u);
+              at[Math.floor(4 * u)]!.rect(x + 7 * random(), y + 2 * b * u, 2 + 11 * random(), 0.5 + 2 * u);
             }
           }
+          for (const { col, at } of bars)
+            at.forEach((p, j) => {
+              c.fillStyle = css(col, 0.72 - 0.2 * j);
+              c.fill(p);
+            });
         }
         c.restore();
         c.restore();
@@ -538,37 +522,43 @@ export class Diorama {
   private city(c: C2, R: Rig, seed: number) {
     const k = R.c,
       s = this.rx / 580;
+    c.save();
+    c.scale(s, s);
+    const garden = new Garden(densityOf(c), R);
+    const local = ([u, v, h = 0]: Site): Pt => {
+      const [x, y] = this.local([u, v, h * s]);
+      return [x / s, y / s];
+    };
     const block = (name: string, x: number, y: number, w: number, h: number, n: number, q: number) => {
       c.save();
-      const [u, v] = this.local([x, y]);
+      const [u, v] = local([x, y]);
       c.translate(u, v);
-      c.scale(s, s);
-      const mast = paintDistrict(c, R, w, h, { count: n, seed: seed + q });
-      this.marks.set(name, [u + mast[0] * s, v + mast[1] * s]);
+      const mast = paintDistrict(c, R, w, h, { count: n, seed: seed + q, garden });
+      this.marks.set(name, [(u + mast[0]) * s, (v + mast[1]) * s]);
       c.restore();
     };
     const row = (pts: Pt[], height = 0) =>
       Path.through(
         pts.map(([u, v]) => {
-          const [x, y] = this.local([u, v, height * s]);
+          const [x, y] = local([u, v, height]);
           return { x, y };
         })
       );
     const road = (pts: Pt[], width: number, height: number) => {
-      paintViaduct(c, R, row(pts, height), width * s, {
+      paintViaduct(c, R, row(pts, height), width, {
         pitch: 0.39,
-        height: height * s,
+        height,
         pavement: mixs(k.deck, k.deckLit, 0.32),
       });
     };
     const line = (pts: Pt[], size: number, q: number) => {
-      paintPromenade(c, R, row(pts), size * s, { seed: seed + q, lamps: (q % 7) + 4 });
+      paintPromenade(c, R, row(pts), size, { seed: seed + q, lamps: (q % 7) + 4, garden });
     };
     // Link the blocks with a foreshortened garden. Follow the same
     // map coordinates as the road and the tops of the walls.
     const park = (contour: Pt[]) => {
       const footprint = smooth(
-        contour.map(([u, v]) => this.local([u, v])),
+        contour.map(([u, v]) => local([u, v])),
         true,
         0.54
       );
@@ -580,22 +570,22 @@ export class Diorama {
         [9, k.lampLight],
         [6, k.paper],
       ] as const) {
-        c.lineWidth = w * s;
+        c.lineWidth = w;
         c.strokeStyle = col;
         c.stroke(footprint);
       }
-      relief(c, R, footprint, [-this.rx, -this.ry, 2 * this.rx, 2 * this.ry], mixs(k.leafTealLit, k.plantLit, 0.72), {
-        edge: 4 * s,
+      relief(c, R, footprint, [-580, -this.ry / s, 1160, (2 * this.ry) / s], mixs(k.leafTealLit, k.plantLit, 0.72), {
+        edge: 4,
         lit: k.fieldLit,
         detail: () => {
           const rnd = mulberry32(seed);
           for (let i = 0; i < 103; i++)
             pool(
               c,
-              (rnd() * 2 - 1) * this.rx,
-              (rnd() * 2 - 1) * this.ry,
-              (12 + 58 * rnd()) * s,
-              16 * s,
+              (rnd() * 2 - 1) * 580,
+              ((rnd() * 2 - 1) * this.ry) / s,
+              12 + 58 * rnd(),
+              16,
               i % 3 ? k.lampLight : k.leafMid,
               0.78
             );
@@ -604,7 +594,7 @@ export class Diorama {
       c.restore();
     };
     c.save();
-    c.clip(ell(0, this.ry * drop, this.rx * wellX, this.ry * wellY));
+    c.clip(ell(0, (this.ry * drop) / s, 580 * wellX, (this.ry * wellY) / s));
     park([
       [-1.2, -1.3],
       [0.1, -0.9],
@@ -753,10 +743,9 @@ export class Diorama {
     );
     block('park', 0.527, 0.31, 145, 123, 3, 24);
     c.save();
-    const dome = this.local([0.752, 0.335]);
-    this.marks.set('dome', [dome[0], dome[1] - 68 * s]);
+    const dome = local([0.752, 0.335]);
+    this.marks.set('dome', [dome[0] * s, (dome[1] - 68) * s]);
     c.translate(...dome);
-    c.scale(s, s);
     pool(c, 0, -12, 66, 23, k.lampLight, 0.92);
     paintCupola(c, R, 36, 68, { pitch: 0.23 });
     c.restore();
@@ -804,16 +793,11 @@ export class Diorama {
     for (let j = 0; j < 32; j++) {
       const u = -0.913 + (1.092 * j) / 32;
       if (u < -0.138 && u > -0.63) continue;
-      c.save();
-      const [x, y] = this.local([u, Math.sqrt(1 - u * u) * 1.109 + 0.082 * Math.sin(j * 11.08)]);
-      c.translate(x, y);
-      c.scale(s, s * 1.61);
-      paintCrown(c, R, 15 + 8 * Math.sin(4.157 * j), {
-        seed: j + seed,
-        base: k.leafMid,
-        lit: j % 3 ? k.plantLit : k.metalLit,
-      });
-      c.restore();
+      const [x, y] = local([u, Math.sqrt(1 - u * u) * 1.109 + 0.082 * Math.sin(j * 11.08)]);
+      garden.crown(x, y, 15 + 8 * Math.sin(4.157 * j), seed + j, planting(R, Math.round(1.5 + 1.5 * Math.sin(2.7 * j)) / 3), 1.5);
     }
+    garden.set(c);
+    garden.done();
+    c.restore();
   }
 }

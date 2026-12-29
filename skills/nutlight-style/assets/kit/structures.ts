@@ -4,7 +4,7 @@
 // (pilasters, slab edges, rails), and its lights as the detail: cyan bars and amber LEDs, each inside a small halo.
 // With `far`, a structure's darks lift toward the air it stands in, its lights dim a little toward the far-tower blue
 // and thin (on a tower some cabinets of every tier go quiet and the rest lose a little: farDens, and fewer of its
-// lights are the bright ones: QUIET); with `mist` as well (the tower, the spire, the viaduct, the walls), its foot
+// lights are the bright ones: QUIET); with `mist` as well (the tower, the viaduct, the walls), its foot
 // fades into the rig's pale mist. `far` is the painter's own distance, for a thing drawn without the Stage's (a far
 // tower on a page, a skyline in one bake); a scene that also gives the sprite a `depth` gets both, as a far tower
 // there should: the painter thins the detail, the Stage's air (color.ts, "air") lifts the darks further and takes
@@ -16,7 +16,6 @@
 //   paintBalcony(c, R, o)      a curved balcony ring seen from below or above: its lip, face, underside, a lamp row
 //   paintArches(c, R, o)       a viaduct: a deck carried on arches over piers (the references' bridges), lamps on the deck
 //   paintArchWall(c, R, o)     a massive wall with an arch opening (the opening is cut out: what is behind shows)
-//   paintSpire(c, R, x, base, w, h, far, o)   a slim far tower on a stepped base: tall slots of light, a light at its tip
 //   hazeOf(R, col, k)          a colour sunk k into the rig's mist
 //   farTone(R, col, far, light)   a structure's colour at a distance: darks lift toward the air, lights dim a little
 //
@@ -40,8 +39,8 @@
 //   paintHangModule(c, R, w, h, o)   a module hung by rods, its glow under it
 //   paintHallRing(c, R, o)     a ring overhead seen from below, a strip of light round its inner lip, a smaller one
 //                              hung under it
-import { polyPath, rr, type Pt } from './art';
-import { css, hex, lin, mixs } from './color';
+import { rr, type Pt } from './art';
+import { css, hex, lin, mixs, vivid } from './color';
 import { woodGrain } from './timber';
 import { reflectedBars, type Reflections } from './finish';
 import type { Stage, DrawOpts } from './stage';
@@ -163,7 +162,7 @@ function litMark(c: C2, x: number, y: number, w: number, h: number, col: string,
  * light's colour sunk QUIET.dim of the way to its dim tone (QUIET.dimFar more of it at `far` 1) inside a third of the
  * halo. A face of racks at work so reads as a few lights and many small ones behind them, and a tower beside a
  * character does not outshine it; with distance the bright ones thin, so a far tower is the quieter of two. */
-const QUIET = { bright: 0.3, brightFar: 0.12, dim: 0.62, dimFar: 0.2, thinBright: 0.5, thinDim: 0.3 } as const;
+const QUIET = { bright: 0.42, brightFar: 0.16, dim: 0.48, dimFar: 0.24, thinBright: 0.5, thinDim: 0.3 } as const;
 /** One of a tower's lights (litMark), bright or quiet by its draw `u` (0..1). `thin`: the strokes of a drum of many
  * narrow columns (a far skyline's thin tower), a px or two each with no halo: half of them are bright at any `far`
  * (QUIET.thinBright) and the rest sink QUIET.thinDim of the way, or so small a light would not carry at all. */
@@ -304,7 +303,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
           else marks.push([at(lead), sy, w0 * len, sh2, col(len)]);
           continue;
         }
-        const ph2 = up - 1.5, mh = clamp(ph2 * .38, 1.8, 3.8), my = yU + (ph2 - mh) / 2, dw = Math.max(1.4, mh * k);
+        const ph2 = up - 1.5, mh = clamp(ph2 * .46, 2, 4.6), my = yU + (ph2 - mh) / 2, dw = Math.max(1.4, mh * k);
         c.fillStyle = plate; c.fillRect(x0, yU, w0, ph2);
         if (w0 >= 22) {
           c.fillStyle = css(T.steel, .31);
@@ -326,7 +325,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
           const n = 2 + Math.floor(q() * 3); for (let d = 0; d < n; d++) dots.push([at(0.08 + d * 0.15), my, dw, mh, col()]);
           if (q() < 0.4) marks.push([at(0.08 + n * 0.15 + 0.03), my, w0 * 0.16, mh, col()]);
         } else if (kind < 0.86) { // a block and a dot or two
-          const bc = col(0.2), bh2 = Math.min(ph2 - 1.5, mh * 1.7); marks.push([at(0.07), yU + (ph2 - bh2) / 2, w0 * 0.2, bh2, bc]);
+          const bc = col(0.2), bh2 = Math.min(ph2 - 1.2, mh * 1.7); marks.push([at(0.07), yU + (ph2 - bh2) / 2, w0 * 0.24, bh2, bc]);
           for (let d = 0; d < 1 + Math.floor(q() * 2); d++) dots.push([at(0.36 + d * 0.15), my, dw, mh, col()]);
         } else { // two short bars
           marks.push([at(0.07), my, w0 * 0.24, mh, col(0.24)]); marks.push([at(0.4), my, w0 * (0.16 + 0.2 * q()), mh, col(0.24)]);
@@ -341,6 +340,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
 // Architecture
 // ------------------------------------------------------------------------------------------------------------
 export interface CylOpts {
+  /** The left edge, the roof, the width and the foot. */
   x: number; top: number; w: number; bottom: number;
   /** 0 crisp … 1 the farthest: the darks lift toward the air, the lights dim a little toward the far-tower blue and
    * thin (some cabinets of every tier go quiet, the rest lose a little), the detail thins */
@@ -395,7 +395,7 @@ export interface CylData {
  */
 export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
   const far = clamp(o.far ?? 0), seed = o.seed ?? 7, right = (o.lit ?? 'right') === 'right', sg = right ? 1 : -1;
-  const T = tonesOf(R, far), rim = mixs(T.moon, T.amber, .27);
+  const T = tonesOf(R, far), rim = mixs(T.moon, T.amber, .44);
   const cols = Math.max(0, Math.round(o.slits ?? 0)), warm = o.warm ?? 0.7, dens = o.density ?? 0.5;
   const fanStep = Math.max(0, Math.round(o.fanStep ?? 2));
   const ys = [o.top, ...(o.tiers ?? []), o.bottom].sort((a, b) => a - b), nT = ys.length - 1, step = o.step ?? o.w * 0.08;
@@ -526,6 +526,8 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
         noteLights(data, T, marks, dots, (x) => sh * (x - xc), off, la);
         if (marks.length || dots.length) lights.push(() => {
           c.save(); shear();
+          // What is lit in a cabinet fills its recess with a little of its light.
+          if (lod > 0) { const gold = marks.filter((m) => m[4] === T.amber).length * 2 > marks.length; c.fillStyle = css(gold ? T.quiet.warm : T.quiet.cool, 0.1 * la * (1 - 0.5 * far)); c.fillRect(xa + 1, yT + 1, bw - 2, cabH - 2); }
           // (most of a cabinet's lights are quiet ones and a share of them the bright ones: quietMark)
           const lv = mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 17);
           for (const [mx, my, mw, mh, col] of marks) quietMark(c, T, lv(), far, mx, my, mw, mh, col, la, lod === 0 ? 0 : 1, lod === 0);
@@ -550,8 +552,9 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     // A sliver of the key down the exposed turn and the edges of bright panels.
     if (far < .48 && lod > 0 && y1 > y0 + f) {
       const dy = (y1 - y0 - f) * .34;
-      c.fillStyle = lgrad(c, 0, y0 + f, 0, y1, [[0, css(rim, .56)], [.37, css(rim, .17)], [1, css(rim, 0)]]);
-      c.fillRect(right ? x + w - 2 : x, y0 + f, 2, y1 - y0 - f);
+      const lip = clamp(w * .008, 2, 3.6);
+      c.fillStyle = lgrad(c, 0, y0 + f, 0, y1, [[0, css(rim, .86)], [.37, css(rim, .46)], [1, css(rim, .08)]]);
+      c.fillRect(right ? x + w - lip : x, y0 + f, lip, y1 - y0 - f);
       const u = right ? pier(cols) - unit : pier(1);
       c.fillStyle = css(rim, .64);
       c.fillRect(xOf(u), y0 + f + ry * Math.cos(u), -sg * 1.27, Math.min(42, dy));
@@ -938,6 +941,10 @@ export interface ArchWallOpts {
   reveal?: number;
   /** lit slots in the wall (default 0.5: about half its bays carry one; 0 none) */
   slots?: number;
+  /** thin bars across the opening: [columns, rows] of panes, and a fan in the arch over them */
+  panes?: readonly [number, number];
+  /** the colour of a low light outside: it fills the wall's thickness, lies along the sill and catches the bars */
+  sun?: string;
   /** a far wall's foot fades into the rig's pale mist, by `far` (default false) */
   mist?: boolean;
   seed?: number;
@@ -1016,90 +1023,38 @@ export function paintArchWall(c: C2, R: Rig, o: ArchWallOpts) {
   c.restore();
   c.strokeStyle = css(T.steelLit, 0.6); c.lineWidth = 1.8; c.stroke(hole);
   c.restore();
-  for (const fn of lights) fn();
-  c.restore();
-}
-/** A slim far tower on a stepped base (far skylines): a front and a lighter side toward the light, tall slots of
- * light in dark frames (one long strip on the upper step, a few of unequal lengths on the lower) with a small lamp
- * under some, a lit edge on every step, a light at its tip. `o.mist`: its foot fades into the rig's pale mist, by
- * `far` (default false). */
-export function paintSpire(c: C2, R: Rig, x: number, base: number, w: number, h: number, far = 0.5,
-    o: { mist?: boolean; roof?: 'needle' | 'lantern' | 'terrace' } = {}) {
-  if (!(w > 0 && h > 0)) return;
-  far = clamp(far);
-  const T = tonesOf(R, far), rnd = mulberry32(Math.round(x * 13 + w * 7 + h)), sil = new Path2D(), lights: (() => void)[] = [];
-  const mist = o.mist ? far : 0, la = (y: number) => 1 - 0.5 * mist * clamp((y - (base - h * 0.2)) / (h * 0.2));
-  const shoulder = o.roof === 'lantern' ? .78 : o.roof === 'terrace' ? .84 : .64;
-  const steps: [number, number, number][] = [[w, 0, .45], [w * shoulder, .45, .7]];
-  c.save();
-  steps.forEach(([bw, f0, f1], si) => {
-    const x0 = x - bw / 2, y1 = base - h * f0, y0 = base - h * f1, sw = bw * 0.3, fw = bw - sw, hB = y1 - y0;
-    sil.rect(x0, y0, bw, hB);
-    // the front, its far side sinking; the side toward the light a step up
-    c.fillStyle = lgrad(c, x0, 0, x0 + fw, 0, [[0, T.shade], [0.4, T.body], [1, T.body]]); c.fillRect(x0, y0, fw, hB);
-    c.fillStyle = lgrad(c, x0 + fw, y0, x0 + bw, y0,
-      [[0, mixs(T.lit, T.steelLit, .38)], [.52, T.lit], [1, mixs(T.steel, T.body, .3)]]);
-    c.fillRect(x0 + fw, y0, sw, hB);
-    if (sw >= 6) {
-      const step = clamp(sw * .56, 5, 16);
-      for (let y = y0 + step; y < y0 + hB - step; y += step) {
-        c.fillStyle = css(T.deep, .47); c.fillRect(x0 + fw, y, sw, 1.3);
-        c.fillStyle = css(T.moon, .31 * Math.sin(y * .02) ** 2);
-        c.fillRect(x0 + fw + sw * .17, y + 1.5, sw * .53, .41 * step);
-      }
-    }
-    c.fillStyle = css(T.steelLit, 0.35); c.fillRect(x0 + bw - 1.4, y0, 1.4, hB);
-    // the step's lit edge and the shadow under it
-    c.fillStyle = css(T.steelLit, 0.85); c.fillRect(x0, y0, bw, 1.6);
-    c.fillStyle = css(T.deep, 0.3); c.fillRect(x0, y0 + 1.6, bw, 2.4);
-    // its lights: tall slots in dark frames (the upper step one long strip, the lower a few of unequal lengths, most
-    // of them cyan), a small lamp under some
-    const n = si === 0 ? Math.round(clamp(fw / 13, 3, 5)) : 1, lw = clamp(w * 0.045, 1.6, 5);
-    for (let j = 0; j < n; j++) {
-      const len = si === 0 ? hB * (0.16 + 0.36 * rnd()) : hB * 0.62, sy = y0 + 7 + (si === 0 ? hB * 0.06 * rnd() : 0), sx = x0 + (fw * (j + 0.5)) / n - lw / 2;
-      const col = si === 0 && rnd() < 0.22 ? T.amber : T.cyan, lamp = rnd() < 0.6, ly = sy + len + 4 + hB * 0.08 * rnd();
-      c.fillStyle = css(T.deep, 0.7); c.fillRect(sx - 1, sy - 1, lw + 2, len + 2);
-      lights.push(() => litMark(c, sx, sy, lw, len, col, la(sy + len / 2)));
-      if (lamp && ly < y1 - 6) lights.push(() => litMark(c, sx + lw / 2 - 1.2, ly, 2.4, 2.4, T.amber, la(ly), 0.8));
-    }
-  });
-  // Vary the silhouette and the window rhythm, not just the height.
-  // Keep the beacon inside the same box on all three roofs.
-  const foot = base - h * .7, top = base - h + Math.min(4.5, .055 * h);
-  const cap = foot - top;
-  if (o.roof === 'lantern') {
-    const r = w * .39, y = top + cap * .08, cy = y + Math.min(cap * .6, r);
-    const roof = new Path2D();
-    roof.moveTo(x - r, foot); roof.lineTo(x - r, cy);
-    roof.bezierCurveTo(x - r, (4 * y - cy) / 3, x + r, (4 * y - cy) / 3, x + r, cy);
-    roof.lineTo(x + r, foot); roof.closePath();
-    c.save(); c.clip(roof);
-    c.fillStyle = lgrad(c, x - r, 0, x + r, 0, [[0,T.steel], [.12,T.shade], [.58,T.body], [.79,T.lit], [.87,T.steelLit], [1,T.lit]]);
-    c.fill(roof);
-    c.fillStyle = css(T.cyan, .32); c.fillRect(x - r * .39, y, r * .56, cap);
-    c.strokeStyle = T.steelLit; c.lineWidth = 2; c.stroke(roof);
+  if (o.sun) {
+    const sun = o.sun, warm = mixs(sun, R.c.spark, 0.4);
+    c.save(); c.clip(wall);
+    // round the opening the face takes a little of it
+    c.save(); c.clip(solid, 'evenodd');
+    c.strokeStyle = css(warm, 0.16);
+    for (const by of [34, 20, 9]) { c.lineWidth = 2 * by; c.stroke(hole); }
     c.restore();
-    lights.push(() => litMark(c, x - r * .3, cy, r * .32, (foot - cy) * .86, T.cyan, .94));
-  } else if (o.roof === 'terrace') {
-    const a = top + cap * .55;
-    c.fillStyle = T.shade; c.fillRect(x - 1, top, 2, a - top);
-    c.fillStyle = T.body; c.fillRect(x - .3 * w, a, .6 * w, foot - a);
-    c.fillStyle = T.lit; c.fillRect(x + .09 * w, a, .21 * w, foot - a);
-    for (let j = 0; j < 2; j++) {
-      const y = a + j * .27 * cap, r = w * (.39 + .07 * j);
-      c.fillStyle = T.deep; c.fillRect(x - r, y, 2 * r, cap * .14);
-      c.fillStyle = T.steel; c.fillRect(x - r, y, 2 * r, cap * .046);
-      lights.push(() => litMark(c, x - r * .87, y + cap * .059, r * 1.74, Math.max(.7, cap * .043), T.amber, .9));
-    }
-  } else {
-    const r = w * .16, shoulder = foot - .35 * cap;
-    const left = polyPath([[x - r, foot], [x - r * .71, shoulder], [x, top], [x + .21 * r, foot]]);
-    const right = polyPath([[x + .13 * r, foot], [x, top], [x + r, shoulder], [x + r, foot]]);
-    c.fillStyle = T.body; c.fill(left); c.fillStyle = T.steel; c.fill(right);
-    c.fillStyle = css(T.steelLit, .7); c.fillRect(x + .72 * r, shoulder, .27 * r, foot - shoulder);
+    c.save(); c.clip(hole);
+    c.fillStyle = lgrad(c, 0, o.spring - r, 0, o.obottom, [[0, mixs(T.body, warm, 0.62)], [0.45, mixs(T.body, sun, 0.82)], [1, mixs(T.body, warm, 0.7)]]); c.fill(both, 'evenodd');
+    c.fillStyle = mixs(T.body, warm, 0.4); c.fillRect(o.ox0, o.obottom - rv * 0.62, w, rv);
+    c.fillStyle = mixs(warm, sun, 0.7); c.fillRect(o.ox0, o.obottom - rv * 0.62, w, rv * 0.2);
+    c.restore();
+    c.strokeStyle = mixs(sun, R.c.paper, 0.3); c.lineWidth = 3; c.stroke(hole);
+    c.restore();
   }
-  lights.push(() => litMark(c, x - 1.3, top - 1.3, 2.6, 2.6, T.amber, 1, 1.2));
-  if (mist > 0.04) { c.save(); c.clip(sil); c.fillStyle = lgrad(c, 0, base - h * 0.22, 0, base, [[0, css(T.mist, 0)], [1, css(T.mist, 0.78 * mist)]]); c.fillRect(x - w / 2, base - h * 0.22, w, h * 0.22 + 1); c.restore(); }
+  if (o.panes) {
+    // They stand at the far side of the wall, so its thickness covers their ends.
+    const [cols, rows] = o.panes, t = Math.max(3, w * 0.017), bars = new Path2D(), foot = o.obottom - (o.sun ? rv * 0.62 : 0), ring = r * 0.42, left = o.ox0 - rv, mid = cx - rv;
+    for (let i = 1; i < cols; i++) bars.rect(left + (i * w) / cols - t / 2, o.spring, t, foot - o.spring);
+    for (let i = 0; i < rows; i++) bars.rect(left, o.spring + (i * (foot - o.spring)) / rows - t / 2, w, t);
+    c.save(); c.clip(hole); c.clip(holeAt(-rv));
+    const dark = mixs(T.deep, face, 0.42), lit = o.sun ?? T.steelLit;
+    for (const [tone, dx, dy, k] of [[lit, 0, -t * 0.3, 1.5], [dark, 0, 0, 1]] as const) {
+      c.save(); c.translate(dx, dy); c.fillStyle = c.strokeStyle = tone; c.fill(bars); c.lineWidth = t * k * 0.9;
+      // the fan: a half ring on the spring line, and spokes from it to the arch
+      c.beginPath(); c.arc(mid, o.spring, ring, Math.PI, TAU);
+      for (let i = 1; i < 5; i++) { const a = Math.PI * (1 + i / 5); c.moveTo(mid + ring * Math.cos(a), o.spring + ring * Math.sin(a)); c.lineTo(mid + r * Math.cos(a), o.spring + r * Math.sin(a)); }
+      c.stroke(); c.restore();
+    }
+    c.restore();
+  }
   for (const fn of lights) fn();
   c.restore();
 }
@@ -1116,8 +1071,11 @@ export interface InteriorSpec {
    * floorBack moves the foot of the wall. floorRows lays that many
    * courses of staggered planks across the floor. */
   floorRight?: number; floorBack?: number; floorRows?: number;
-  /** the lamp: where its light comes from (the pool on the back wall centres here), its reach */
-  lamp: { x: number; y: number; r: number };
+  /** the lamp: where its light comes from (the pool on the back wall centres here), its reach. `hood`: its shade is
+   * solid, as a pendant's is, so the wall above its rim stands in shadow. */
+  lamp: { x: number; y: number; r: number; hood?: boolean };
+  /** the posts in the back corners and the beam along the top of the wall (default true) */
+  timber?: boolean;
   /** the wall's lit, mid and shadow colours (default the rig's warm wall); the corners sink to `deep` */
   lit?: string; mid?: string; shade?: string; deep?: string;
   /** the floor's colour and the ceiling's */
@@ -1180,9 +1138,28 @@ export function paintInterior(c: C2, R: Rig, o: InteriorSpec) {
   c.fill(quad([[o.x0, o.ceiling], [o.x1, o.ceiling], [o.x1, rightY], [o.x0, o.floor]]));
   // the back wall: the lamp's pool (its core within a quarter of the lamp's reach, the wall's mid colour at six
   // tenths of it), sinking to the far corners
-  c.fillStyle = rgrad(c, o.lamp.x, o.lamp.y, o.lamp.r, [[0, mixs(lit, k.lampLight, 0.3)], [0.1, mixs(lit, k.lampLight, 0.16)], [0.25, lit], [0.42, mixs(lit, mid, 0.5)], [0.6, mid], [0.76, mixs(mid, shade, 0.82)], [0.9, mixs(shade, deep, 0.2)], [1, mixs(shade, deep, 0.4)]]);
+  c.fillStyle = rgrad(c, o.lamp.x, o.lamp.y, o.lamp.r, [[0, mixs(lit, k.lampLight, 0.46)], [0.1, mixs(lit, k.lampLight, 0.24)], [0.24, lit], [0.4, vivid(mixs(lit, mid, 0.52), 1.1)], [0.56, vivid(mid, 1.1)], [0.72, vivid(mixs(mid, shade, 0.7), 1.12)], [0.86, mixs(shade, deep, 0.16)], [1, mixs(shade, deep, 0.5)]]);
   c.fillRect(bx0, by0, bw, bh);
   c.save(); c.beginPath(); c.rect(bx0, by0, bw, bh); c.clip();
+  {
+    // Plaster laid on with a wide brush: long flat strokes a breath lighter and darker than the wall.
+    const brush = mulberry32((o.seed ?? 3) + 57);
+    for (const [tone, alpha] of [[k.lampLight, 0.045], [shade, 0.06]] as const) {
+      const p = new Path2D();
+      for (let i = 0; i < 34; i++) {
+        const l = bw * (0.06 + 0.2 * brush()), x = bx0 + (bw + l) * brush() - l, y = by0 + bh * brush(), t = bh * (0.006 + 0.022 * brush()), tilt = l * 0.12 * (brush() - 0.5);
+        p.moveTo(x, y); p.quadraticCurveTo(x + l * 0.3, y - t + tilt * 0.3, x + l, y + tilt); p.quadraticCurveTo(x + l * 0.7, y + t + tilt * 0.7, x + l * 0.06, y + t * 0.8); p.closePath();
+      }
+      c.fillStyle = css(tone, alpha); c.fill(p);
+    }
+  }
+  // Over a lamp with a solid shade the wall is out of its light. The edge of it falls away to both sides, soft.
+  if (o.lamp.hood) for (let i = 0; i < 4; i++) {
+    const top = o.lamp.y - o.lamp.r * (0.02 + 0.018 * i), p = new Path2D(), a = o.lamp.r * 0.2;
+    p.moveTo(bx0, by0); p.lineTo(bx1, by0);
+    for (let j = 24; j >= 0; j--) { const x = lerp(bx0, bx1, j / 24); p.lineTo(x, top + 0.3 * (Math.hypot(a, x - o.lamp.x) - a)); }
+    p.closePath(); c.fillStyle = css(shade, 0.13); c.fill(p);
+  }
   // boards: each a touch off its neighbours, a dark seam with the light on the next board's edge
   if (o.boards && o.boards > 0) {
     let xp = bx0;
@@ -1199,6 +1176,22 @@ export function paintInterior(c: C2, R: Rig, o: InteriorSpec) {
     }
   }
   if (o.courses && o.courses > 0) for (let y = by0 + o.courses; y < by1; y += o.courses) { c.fillStyle = css(deep, 0.24); c.fillRect(bx0, y - 1, bw, 2); c.fillStyle = css(k.lampLight, 0.1); c.fillRect(bx0, y + 1, bw, 1.2); }
+  // the timber the house stands on: a post in each corner and the beam across them, warmest where they face the lamp
+  if (o.timber !== false) {
+    const pw = clamp(bw * 0.024, 7, 24), bt = clamp(bh * 0.05, 9, 28), glow = (x: number, y: number) => clamp(1.1 - Math.hypot(x - o.lamp.x, y - o.lamp.y) / o.lamp.r) ** 1.3;
+    const tone = (k0: number) => mixs(mixs(k.beam, deep, 0.36), k.beamLit, 0.86 * k0);
+    const shadow = (x: number, y: number, w: number, hh: number, across: boolean, from: number) => { c.fillStyle = across ? lgrad(c, from > 0 ? x : x + w, 0, from > 0 ? x + w : x, 0, [[0, css(deep, 0.4)], [1, css(deep, 0)]]) : lgrad(c, 0, y, 0, y + hh, [[0, css(deep, 0.42)], [1, css(deep, 0)]]); c.fillRect(x, y, w, hh); };
+    for (const left of [true, false]) {
+      const x = left ? bx0 : bx1 - pw, s = left ? 1 : -1, face = left ? x + pw : x;
+      shadow(left ? face : face - pw, by0, pw, bh, true, s);
+      c.fillStyle = lgrad(c, 0, by0, 0, by1, [0, 0.25, 0.5, 0.75, 1].map((v): [number, string] => [v, tone(glow(face, lerp(by0, by1, v)))])); c.fillRect(x, by0, pw, bh);
+      c.save(); c.translate(x, by0); woodGrain(c, pw, bh, deep, k.beamLit, (o.seed ?? 3) + (left ? 11 : 12)); c.restore();
+      c.fillStyle = lgrad(c, 0, by0, 0, by1, [0, 0.25, 0.5, 0.75, 1].map((v): [number, string] => [v, css(mixs(k.beamLit, k.lampLight, 0.4), 0.9 * glow(face, lerp(by0, by1, v)))])); c.fillRect(left ? face - 2 : face, by0, 2, bh);
+    }
+    shadow(bx0, by0 + bt, bw, bt * 1.1, false, 1);
+    c.fillStyle = lgrad(c, bx0, 0, bx1, 0, [0, 0.2, 0.4, 0.6, 0.8, 1].map((v): [number, string] => [v, tone(glow(lerp(bx0, bx1, v), by0 + bt))])); c.fillRect(bx0, by0, bw, bt);
+    c.fillStyle = lgrad(c, bx0, 0, bx1, 0, [0, 0.2, 0.4, 0.6, 0.8, 1].map((v): [number, string] => [v, css(mixs(k.beamLit, k.lampLight, 0.5), glow(lerp(bx0, bx1, v), by0 + bt))])); c.fillRect(bx0, by0 + bt - 2.4, bw, 2.4);
+  }
   // where the lamp reaches least: the ceiling's shadow along the top of the wall (one band, its lower edge soft),
   // the corners (each a ramp across its width, the one away from the lamp wider), the wall low by the floor
   const sb = clamp(bh * 0.05, 6, 20), soft = clamp(bh * 0.09, 14, 30), sd = mixs(shade, deep, 0.4);
@@ -1326,14 +1319,14 @@ export function paintSlabEdge(c: C2, R: Rig, x0: number, x1: number, y: number, 
 // ------------------------------------------------------------------------------------------------------------
 /** A wooden crate seen three-quarter, origin its bottom-left front corner: three values (the top the lightest; of the
  * front and the side, the one toward the rig's light the lighter), boards on every face, an edge of light where two
- * lit faces meet, a contact shadow leaning away from the light. */
-export function paintCrate(c: C2, R: Rig, w: number, h: number, o: { d?: number; col?: string } = {}) {
+ * lit faces meet, a contact shadow leaning away from the light (`shadow: 0` for one that gets carried off). */
+export function paintCrate(c: C2, R: Rig, w: number, h: number, o: { d?: number; col?: string; shadow?: number } = {}) {
   const k = R.c, d = o.d ?? w * 0.3, col = o.col ?? k.wood, dark = mixs(col, k.woodDark, 0.6), lit = mixs(col, k.beamLit, 0.5);
   const dx = d * 0.6, dy = d * 0.45, sideLit = R.L[0] > 0.2, lw = Math.max(1, w * 0.012);
   // the contact shadow, leaning away from the light (under a light from the right it stops 6 px left of the front
   // corner, the room a default bake leaves there: the crate's origin is that corner, and nothing else is left of it)
   const sx1 = w * 1.17 + dx * 0.3 - (sideLit ? w * 0.07 : -w * 0.03), sx0 = Math.max(-6, sx1 - w * 1.24);
-  c.fillStyle = css(k.rackGroove, 0.34); c.fill(ell((sx0 + sx1) / 2, 1, (sx1 - sx0) / 2, Math.max(3, h * 0.05)));
+  c.fillStyle = css(k.rackGroove, 0.34 * (o.shadow ?? 1)); c.fill(ell((sx0 + sx1) / 2, 1, (sx1 - sx0) / 2, Math.max(3, h * 0.05)));
   // the front: soft light across the boards, lighter toward the light
   c.fillStyle = sideLit ? lgrad(c, 0, 0, w, 0, [[0, mixs(col, dark, 0.4)], [0.5, mixs(col, dark, 0.18)], [1, col]]) : lgrad(c, 0, 0, w, 0, [[0, mixs(col, lit, 0.35)], [0.6, col], [1, mixs(col, dark, 0.25)]]); c.fillRect(0, -h, w, h);
   c.fillStyle = lgrad(c, 0, -h * 0.22, 0, 0, [[0, css(k.woodDark, 0)], [1, css(k.woodDark, 0.3)]]); c.fillRect(0, -h * 0.22, w, h * 0.22);

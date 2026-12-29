@@ -20,7 +20,7 @@ export default class Plans extends Scene {
     { height: 557 }
   );
   planner = new N.Squirrel({ ...N.CAST.tan, darkTip: true, head: 0.972, plume: 0.895 }, { height: 558 });
-  coast = new N.Vista(R, { horizon: 301, res: 0.853, seed: 63, waterHeight: 447, centre: 967 });
+  coast = new N.Vista(R, { horizon: 301, res: 0.83, seed: 63, waterHeight: 447, centre: 967 });
   terrain = N.bakeAt(
     2140,
     820,
@@ -89,17 +89,18 @@ export default class Plans extends Scene {
     },
     { res: 0.756 }
   );
+  // It stands beside the camera, so its floors turn about our own eye level. One half shows at each edge of the view.
   balcony = N.bakeAt(
-    730,
+    540,
     990,
-    366,
+    160,
     951,
     (c) => {
-      N.paintTerrace(c, R, 296, 719, { pitch: 0.162, floors: 3, seed: 113 });
+      N.paintTerrace(c, R, 316, 760, { pitch: 0.2, floors: 3, seed: 113, eye: 287 });
       c.translate(0, 19);
       N.paintQuay(c, R, 711, 94, 381);
     },
-    { res: 0.682 }
+    { res: 0.8 }
   );
   blade = N.bakeAt(
     884,
@@ -115,7 +116,7 @@ export default class Plans extends Scene {
         light: [0.46, -0.5],
         density: 10,
       }),
-    { res: 0.457, defocus: 3.4 }
+    { res: 0.457, defocus: 3.4, flex: { root: [0, 0], tip: [0, -380] } }
   );
   tablet = N.bakeAt(
     239,
@@ -178,7 +179,7 @@ export default class Plans extends Scene {
   override init() {
     if (!this.ctx.params.rehearse) return;
     N.rehearse(0, 7, (t, check) => {
-      const { o, near, oj, small, held } = this.action(t);
+      const { o, near, oj, small, held } = this.acts(t);
       check(this.fore, near, { at: A, draw: o });
       check(this.child, small, {
         at: B,
@@ -192,8 +193,10 @@ export default class Plans extends Scene {
       });
       const edgeUp = held.prop.edge(top.point, top.normal);
       if (this.planner.faceGap(...C, held.pose, edgeUp, held.opts) < 4) throw Error('tablet too high');
-    });
+    }, { stage: this.st });
   }
+  // Tails and ears trail behind the acting. Rehearsal and render both draw this.
+  acts = N.perform((t: number) => this.action(t));
   // Pose and contact are pure functions of scene time. Rehearsal runs the same code.
   action(t: number) {
     const point = N.sweep((t - 0.75) / 0.98, 0.398) * (1 - N.sweep((t - 3.27) / 0.886, 0.425));
@@ -323,14 +326,14 @@ export default class Plans extends Scene {
     const st = this.st,
       t = f.lt;
     st.cam = f.tout ? N.matchCam(globe, cross(t, f.tout)) : balcony(t);
-    st.begin(out);
+    st.begin(out).stir(t);
     this.coast.draw(st, t, { blur: 0.029 });
     st.sprite(this.balcony, -84, 588, { depth: 1.61, haze: 0.01 });
-    st.sprite(this.balcony, 2048, 625, { depth: 1.6, scale: 0.89, haze: 0.05 });
+    st.sprite(this.balcony, 2028, 600, { depth: 1.6, sx: -0.89, sy: 0.89, haze: 0.05 });
     st.sprite(this.terrain, 0, 692);
     st.glow(287, 832, 318, k.windowWarm, { ry: 200, alpha: 0.34 });
     st.glow(1516, 476, 551, k.metalLit, { ry: 435, alpha: 0.14 });
-    const { o, near, oj, small, held, rise } = this.action(t);
+    const { o, near, oj, small, held, rise } = this.acts(t);
     const now = this.fore.drawBehind(st, ...A, near, o, 'elbow', 'F');
     this.planner.draw(st, ...C, held.pose, held.opts);
     const hands = this.child.drawBehind(st, ...B, small, oj, 'wrist');
