@@ -110,7 +110,7 @@ while what builds it stays the same. `make`, the preview's reload, `check`, a 4K
   denoising) stays whatever the settings. OptiX was about 7 times CUDA on fur; on the CPU a final takes many
   times longer, and the make says it renders there.
 - **When to make the final:** once the director has approved the shot's draft (`make --final` refuses inputs
-  whose draft nobody has seen), before the final render, `verify` and the critic's review of it
+  whose draft nobody has seen), before the final render, `verify` and any critic's review of it
   (`references/critique.md`, Delivery), at the render's `--scale` for a bigger master (2 for a 1080p video in 4K, 3
   for 720p). `frame <shot> --t <seconds> --final`, at that scale, renders one frame at full quality in seconds to
   judge first; its time times the shot's frames estimates the final, more where the shot shows more. A final

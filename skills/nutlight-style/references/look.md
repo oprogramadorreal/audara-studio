@@ -92,7 +92,7 @@ Use `coat` to make a fur for this video without changing the cast of another.
 
 Before scene authors start, render the cast sheet (`assets/cast-sheet.ts`, with this video's cast) at the
 references' size and at a wide shot's. The kit already draws the qualities below. They are the checks for
-anything added to it (a fur, gear, a pose, a view) and for every critic round. Judge first as a solid
+anything added to it (a fur, gear, a pose, a view) and for the finished cut, yours to run and a critic's. Judge first as a solid
 silhouette beside 01 and 02, then with light and detail. What went wrong without each:
 
 - **Proportions,** as 01 and 02 show them: a big round head about as wide as the body, sitting low into the
@@ -158,7 +158,7 @@ Write it with code-video's `references/style-template.md`, filled from this styl
 
 ## Checks
 
-On stills beside the reference that guides each scene, before scenes go out and again in critic rounds:
+On stills beside the reference that guides each scene, before scenes go out and again on the finished cut (a critic's too):
 - each character's silhouette against 01 and 02; the same character on model in every view and scene;
 - dark frames keep their reference's near-black share; the peak light is on the action;
 - three planes, three-quarter forms, gaps and overlaps; no flat ground under a subject;

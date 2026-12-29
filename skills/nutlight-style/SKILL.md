@@ -58,9 +58,9 @@ it). The rest of that list still applies.
   against its references. Use `Stage` for 2D. For real depth, `DepthStage` places the same 2D cast
   and art in XYZ with a perspective camera (see `src/nutlight/depth.md`). On either stage, check
   reach, grip, clearance and arm motion between frames with `rehearse` (`src/nutlight/contacts.md`).
-- **Critic.** Run it as code-video does, its first look as a stranger first. Then it reads
-  `docs/style/nutlight/README.md` with the treatment and STYLE.md; add the checks at the end of look.md,
-  motion.md and music.md to its prompt.
+- **Review.** Before the hand-off, run the checks ending look.md, motion.md and music.md. Critics only
+  when asked for, as in code-video, the first look as a stranger first; then they read
+  `docs/style/nutlight/README.md` with the treatment and STYLE.md. Add those checks to their prompt.
 - **Direct.** A note that departs from the style wins and goes in Decisions in the director's words; the
   style's defaults never override a decision.
 

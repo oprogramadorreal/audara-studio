@@ -11,7 +11,7 @@
     }
   ],
   "assertions": [
-    "With the skills, the turn ends with a full render (not a --draft) of 10.0 +/- 0.1 s at out/<name>/<name>.mp4, made after a full-cut critic round on a draft (out/<name>/critique/r<N>/), and it does not stop to ask for approval of the cut (the transcripts).",
-    "The reply lists the fixes made after the critic's last round as not yet reviewed, each with a ?t= link, links a contact sheet and a poster that exist, and gives the preview link; render.ts verify passes."
+    "With the skills, the turn ends with a full render (not a --draft) of 10.0 +/- 0.1 s at out/<name>/<name>.mp4, made after verify and qc.py on a draft of the whole, and it does not stop to ask for approval of the cut; no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times).",
+    "The reply says no critic reviewed it, links a contact sheet and a poster that exist, and gives the preview link; render.ts verify passes."
   ]
 }

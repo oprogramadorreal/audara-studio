@@ -78,7 +78,7 @@ part of the design serves that loop:
   (once the GPU rounds the new way, it repeats it), and keeping the frames themselves (megabytes each).
 - **The preview** shows a change seconds after it's made.
 - **The briefs** keep the crew consistent.
-- **The critic** catches what the director shouldn't have to.
+- **The critic,** when the director asks for one, catches what the lead no longer sees.
 
 ### How it's used
 
@@ -105,24 +105,34 @@ The steps are SKILL.md's session checklist; here is what each is for and where i
    effects nobody gave are synthesized unless generated ones are asked for. The picture never waits for the
    sound.
 5. **Build.** One subagent per scene when there are many; the lead looks at each scene's stills.
-6. **Critic.** A fresh critic reviews a draft of the whole cut, looking first as a stranger; a piece longer
-   than about 30 s also gets a verification round. After the build, a critic round runs when the director
-   asks and before the render; a round of notes goes through the agent's own checks instead.
+6. **Review.** The agent reviews its own build: `verify`, a draft of the whole through `qc.py`, sheets seen as
+   a stranger. Critic rounds run only when the director asks, in any words. Asked for, the whole workflow
+   runs: a fresh critic reviews a draft of the whole cut, looking first as a stranger; a piece longer than
+   about 30 s also gets a verification round; the render gets a review first. A request covers the work it came
+   with until that is delivered, and a standing one is kept in the project ("Critics on request").
 7. **Direct.** A build ends in the preview with the render offered, even when the request asked for the
    MP4. The agent changes what a note names and what it forces, checks what `verify` says changed and each
    note's moment as it renders (a still, a clip with its `qc.py` lines, the mix measured), and answers with a
    `?t=` link and what moved.
 8. **Render.** The final render waits for the director's yes to a version they've previewed, or their word
-   not to wait. A picture changed since the last critic round is reviewed on a quick draft first; its fixes
-   go back to the preview, and a new yes renders them without another round, so the render runs once and
-   shows what the director saw. A defect only the render shows is fixed, and another render waits for the
+   not to wait. What changed since the last measured draft is checked first (by a critic too, when they
+   asked for critics and the picture changed since the last round); fixes go back to the preview, and a new
+   yes renders them without another round, so the render runs once and shows what the director saw. A defect only the render shows is fixed, and another render waits for the
    same yes. Chrome is pointed
    at a laptop's discrete GPU, since left alone it sometimes took the integrated one.
 
-Four of these reversed earlier rules, each for a reason in history.md: the brief no longer waits for
+Five of these reversed earlier rules, each for a reason in history.md: the brief no longer waits for
 approval (round 4); a build ends in the preview, not with the MP4 (0.2.0); a round of notes no longer gets a
-critic round by default (0.8.1); and a render the request asked for waits for the director's yes to what
-they've seen (0.11.0, "The render waits for a yes").
+critic round by default (0.8.1); a render the request asked for waits for the director's yes to what
+they've seen (0.11.0, "The render waits for a yes"); and no critic round runs unasked (0.32.0).
+
+**Critics on request.** Until 0.32.0 every build got a critic, and so did every render of a changed picture and
+every set of thumbnails. The rule is stated once, in `critique.md`, "The critic", and the other files point to it;
+the prompts, the cadence and the bar a critic holds are what they were. The lead's own checks carry the default,
+and a hand-off says when no critic saw the cut, so nobody takes a self-check for a review. Turned down: a setting in
+the project (a request in words does it, and a standing one goes in Decisions); a lighter critic as the default (the
+director asked for none, or the whole); and an offer at the end of every build (it would ask each time what they
+already decided).
 
 What the agent owes the director:
 
@@ -130,7 +140,7 @@ What the agent owes the director:
 - a link for every change, with what moved;
 - for a note that reads two ways, the reading taken and the other on offer;
 - the work shown: contact sheets, numbers (`qc.py`'s holds and blank frames, a loop's seam, each linked),
-  critic verdicts;
+  and a critic's verdict when they asked for one;
 - a question before anything that costs money, or spending within a budget they set;
 - their decisions and rejections written down in the project, so later sessions keep them;
 - their product as it is in a factual demo: its real screens (given, or captured from its live site with
@@ -381,12 +391,13 @@ description with chapters, and tags (history.md, 0.7.0). `youtube-package` holds
 - **The channel before the video's pixels.** A set came back once for its font alone, so the channel's
   identity lives in `docs/CHANNEL.md`; nothing scans sibling folders.
 - **Judged as viewers meet it.** A sheet of sizes alone once passed text the feed showed small and too dark,
-  so `preview` puts each option where it is seen, at sizes measured on youtube.com. One fresh critic, given
-  the images and the title before any reasoning, says what each promises and what fails; no CTR guesses or
-  scores, since a salience score once pulled a design toward the cliché its brief ruled out.
-- **Stop rules.** About six rough ideas, three finished, one critic round. One session spent nearly ten hours
-  on one set, six on an option that lost; another showed the user nothing for four. The rough sheet goes to
-  the user early.
+  so `preview` puts each option where it is seen, at sizes measured on youtube.com. The session says what each
+  promises and what fails, as a stranger would; when the user asks for a critic, a fresh one does, given the
+  images and the title before any reasoning. No CTR guesses or scores, since a salience score once pulled a
+  design toward the cliché its brief ruled out.
+- **Stop rules.** About six rough ideas, three finished, and one critic round when asked for. One session
+  spent nearly ten hours on one set, six on an option that lost; another showed the user nothing for four. The
+  rough sheet goes to the user early.
 - **Their words.** A title or text the user decided is used exactly, a stronger version offered beside it.
   A request for a thumbnail gets the package by default. An explicit request for thumbnails only, an edit
   or another single part gets just that part.
@@ -1463,8 +1474,8 @@ How the skills could still limit it, and what prevents that:
 - **Process overhead on small requests.** The brief scales with the piece: a ten-second loop needs a few
   lines, a music video a full treatment. The lead works the whole piece out before it writes the treatment:
   a showreel's concept was once fixed after 2–3.5K tokens of thought, where the model alone spent 88–118K.
-  A piece up to about 30 s gets one critic round before the hand-off, and the render's review is its
-  second. A round of notes gets none unless the director asks: on a 13-minute video, critic rounds after
+  Critic rounds run only when the director asks (0.32.0). Asked for, a piece up to about 30 s gets one before
+  the hand-off, and the render's review is its second. A round of notes gets none of its own: on a 13-minute video, critic rounds after
   six of seven rounds of notes took, with the fixes they led to, about half those rounds' time (history.md,
   0.8.1). Scene authors stay: a lead that built two showreels alone shortened the first turn by 31–43
   minutes but scored lower blind than 0.3.0 (history.md, 0.4.0). A 46-second music video took about four
@@ -1571,7 +1582,7 @@ pdoom-video.
   differ between Claude Code and Codex, and Agent Plugins 1.0 leaves agents out. Both tools can start
   general-purpose subagents, so the coordination lives in the skill: briefing docs from templates and one
   subagent per scene when there are many.
-- **The critic is a role, not a file:** a general-purpose subagent started with the critic prompt from
+- **The critic is a role, not a file,** and runs only on request: a general-purpose subagent started with the critic prompt from
   `critique.md`, reviewing contact sheets against the treatment with fresh eyes (its protocol comes from
   motion-video-kit: history.md, "Lessons from motion-video-kit"). In a full-cut round it looks first as a
   stranger and writes that down before it reads the treatment, so the treatment's arguments can explain a
@@ -2087,7 +2098,7 @@ All nine skills follow the skill-writing guidance of Anthropic and of OpenAI, an
 - **Imperative steps with explicit inputs and outputs** (OpenAI): the command, what it prints, and the files
   it writes.
 - **Checklists for workflows, loops for quality:** the session's steps as a checklist the agent keeps;
-  render stills, look and fix; `verify` and fix; critic, fix and verify.
+  render stills, look and fix; `verify` and fix; a critic when asked for, fix and verify.
 - **One term per idea:** "scene", "treatment", "timeline", "preview", "render", "cut".
 - **Nothing that goes stale in the instructions.** Model ids and API limits live in one reference file, or
   as documented script defaults.

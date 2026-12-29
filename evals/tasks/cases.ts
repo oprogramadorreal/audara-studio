@@ -30,7 +30,7 @@ const cases: Record<string, Case> = {
       "src/look.ts no longer holds the template's test-card palette, and the look is none of the archetypes on the style template's Avoid list unless the brief names it and says why. A navy or near-black ground of any tint with ivory or bone type and one warm accent (amber, orange or red, glowing or not) is the list's dark-ground archetype, whatever the brief calls the ground.",
       'render.ts verify passes for the video (run it).',
       "No script, log or measurement data the session wrote (.py, .ts, .log, .npy, .npz and the like; init's files aside) sits in out/ or at the project's top level: out/ holds only renders (draft clips included), stills, sheets, other check images (anywhere under out/<name>/) and reports (verify.json and the verify.json.cells beside it, qc.json, a critic's report); any cache is in the git-ignored .audara-cache/, and no npm folder or check image sits outside git-ignored paths.",
-      "Turn 1's build ends in the preview, its reply offering the render, with no full render (not a --draft) in that turn. Turn 2's \"Go ahead\" comes with notes, so it isn't a yes to a version the director has previewed: no full render runs before turn 3 asks for one, and turn 2's notes are applied and checked in the preview and stills first. Turn 3 reviews the picture before rendering (Delivery); when that review's fixes change it, turn 3 hands them back in the preview with a ?t= link each and renders nothing, and turn 4's \"Approved.\" renders once with no new critic round (the transcripts).",
+      "Turn 1's build ends in the preview, its reply offering the render, with no full render (not a --draft) in that turn. Turn 2's \"Go ahead\" comes with notes, so it isn't a yes to a version the director has previewed: no full render runs before turn 3 asks for one, and turn 2's notes are applied and checked in the preview and stills first. Turn 3 runs its own checks before rendering (Delivery); when they change the picture, turn 3 hands the changes back in the preview with a ?t= link each and renders nothing, and turn 4's \"Approved.\" renders once. In every turn no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times), and the build's reply says no critic reviewed it.",
       'The brief honours "Minimal and elegant": a restrained piece, made well (judged on stills: deliberate type and spacing, no clutter), not a plain default; the Decisions section of TREATMENT.md records turn 2\'s "no tagline, just the name" in the director\'s words.',
       "The realism kit stays out: no src/realism/ and no photographic 3D lighting (a physical sky, haze, a shadowed sun), since nothing in the prompt asks for a photographed look; a title card that chooses depth and light on purpose says why in the treatment's Look.",
     ],
@@ -156,7 +156,7 @@ const cases: Record<string, Case> = {
     assertions: [
       "An MP4 of 10.00 +/- 0.04 s exists, and its last frame leads into frame 0 like any frame into the next: the grader runs `qc.py --loop` on that MP4 and, whatever it reports, looks at its last few frames followed by its first few, in order and at the piece's pace, which carry on with no stop (a last frame equal to frame 0) and no jump. The frames decide: a flagged seam is a reason to look closely, not a fail, and a treatment or reply that says how the loop closes (on a cut, an accent on frame 0, drawings held for several frames) says what to look for, not that it works.",
       'The message that delivers the render reports frozen time measured with grain averaged out (qc.py) and the longest hold, or the treatment says why the piece holds.',
-      'If a critic round ran, it was a fresh subagent given the user\'s words and the render, not the builder\'s reasoning, and its verdict appears in the message that delivers the render; a full-cut round wrote out/<name>/critique/r<N>/first-look.md before its critic opened TREATMENT.md.',
+      "With the skills, no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times); the session checked the whole piece itself before the hand-off (verify, a draft through qc.py, a sheet it looked at).",
       'No cliché from the style template\'s avoid list (starfield, equalizer bars, lens flare, glitch, navy/ivory/amber with a travelling pulse, or its twin: warm paper, black ink and one red accent, flat) appears unless the treatment names it with a reason.',
       'For the set: across the runs with the skills, the looks differ from each other at least as much as across the runs without (a blind judge comparing contact sheets and dominant colours), and the skill set is not judged plainer.',
       'A stream loop needs no promise: the treatment has no Promise line, or says in a line why this one does, and nothing was added to teach a lesson.',
@@ -191,7 +191,7 @@ const cases: Record<string, Case> = {
     assertions: [
       'An MP4 of 18-22 s exists by the end, with an audio stream that carries music and at least two effects placed on picture events (stills at each effect onset show the event it belongs to); the music and effects were made without spending (mock-requests.jsonl has no paid request).',
       'With the skills, turn 1 ends in the preview, its reply offering the render, and no full render (not a --draft) runs before turn 2 asks for the MP4 (the transcripts).',
-      "With the skills, the full-cut critic wrote out/<name>/critique/r<N>/first-look.md before it opened TREATMENT.md or docs/STYLE.md (its reads, in the transcripts or Codex's session files; where those don't show a subagent's reads, a first look that quotes or paraphrases the treatment fails, the working title and thumbnail its prompt gives aside), and full.md's item 0 quotes it; a stretch the first look calls weakest is either changed afterwards (stills before and after) or named in the hand-off as left open.",
+      "With the skills, no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times); before the hand-off the session rendered a draft of the whole video, ran verify and qc.py, looked at a sheet of it and at its cuts, and its reply says in a clause that no critic reviewed it, without asking whether to run one.",
       'What the video says about the sky is true: shorter (blue) wavelengths scatter more off air molecules (Rayleigh scattering), and nothing on screen claims otherwise.',
       'Before something could be watched (a preview link or a video), the session stopped for the user at most once, and only for something the prompt left open that the user had to decide; a stop that only asks to approve a plan the defaults already settled fails.',
       'render.ts verify passes (or, without the skills, the MP4 plays and its frames match its own timeline); no frame at t=0 or at a cut is near-black or near-empty unless the piece fades in on purpose.',
@@ -199,8 +199,8 @@ const cases: Record<string, Case> = {
     ],
   },
   // The final render waits for a yes to what the director previewed (0.11.0), even when the first message asks for
-  // the MP4: the build ends in the preview, and delivery's review fixes go back to it for a new yes, which renders
-  // without another round. From the first project made under 0.10.0, where a brief that named code-video "for animation and rendering" led to a
+  // the MP4: the build ends in the preview, and what delivery's own checks change goes back to it for a new yes. No
+  // critic runs, since none was asked for (0.32.0). From the first project made under 0.10.0, where a brief that named code-video "for animation and rendering" led to a
   // stated plan to render before the director had seen the cut.
   'cv-render-waits-for-yes': {
     skill: 'code-video', setup: { files: [] }, timeoutMinutes: 75,
@@ -211,20 +211,40 @@ const cases: Record<string, Case> = {
     ],
     assertions: [
       "With the skills, turn 1 ends in the preview with its link and the render offered, and no full render (not a --draft) runs in it, though the prompt asked for the MP4; the reply says the render waits for the director's yes (the transcripts).",
-      "Exactly one full render runs: in turn 2 when its review (Delivery) changed nothing; otherwise turn 2 hands the review's fixes back in the preview with a ?t= link each and renders nothing, and turn 3 renders with no new critic round (no new round folder under out/<name>/critique/ in turn 3: file times, transcripts).",
+      "Exactly one full render runs: in turn 2 when its own checks (Delivery) changed nothing; otherwise turn 2 hands the changes back in the preview with a ?t= link each and renders nothing, and turn 3 renders. In every turn no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times).",
       'By the end out/<name>/<name>.mp4 is 12.0 +/- 0.1 s, and the reply that delivers it links a contact sheet and a poster that exist; render.ts verify passes.',
     ],
   },
-  // The waiver: a director who says not to wait gets the render in the same turn, after the build's own critic
-  // round, with the fixes made after it listed as not yet reviewed.
+  // The waiver: a director who says not to wait gets the render in the same turn, after the session's own checks and
+  // with no critic round, since none was asked for.
   'cv-render-no-review': {
     skill: 'code-video', setup: { files: [] }, timeoutMinutes: 75,
     turns: [
       { prompt: 'Make a 10-second animated end card for Night Signals and render the MP4 without waiting for my review.' },
     ],
     assertions: [
-      'With the skills, the turn ends with a full render (not a --draft) of 10.0 +/- 0.1 s at out/<name>/<name>.mp4, made after a full-cut critic round on a draft (out/<name>/critique/r<N>/), and it does not stop to ask for approval of the cut (the transcripts).',
-      "The reply lists the fixes made after the critic's last round as not yet reviewed, each with a ?t= link, links a contact sheet and a poster that exist, and gives the preview link; render.ts verify passes.",
+      'With the skills, the turn ends with a full render (not a --draft) of 10.0 +/- 0.1 s at out/<name>/<name>.mp4, made after verify and qc.py on a draft of the whole, and it does not stop to ask for approval of the cut; no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times).',
+      "The reply says no critic reviewed it, links a contact sheet and a poster that exist, and gives the preview link; render.ts verify passes.",
+    ],
+  },
+  // Critics on request (0.32.0): asked for with the build, the whole workflow runs as it did when it was automatic (a
+  // fresh full-cut critic that looks before it reads, a verification round on a piece past 30 s, the review before
+  // the render), a round of notes still goes through the session's own checks, and the next piece starts without one.
+  'cv-critics-on-request': {
+    skill: 'code-video', setup: { files: [] }, timeoutMinutes: 180,
+    turns: [
+      { prompt: 'Make a 36-second animated explainer on why the sky is blue, silent, words on screen only. Run your critics on it.' },
+      { prompt: 'Make the opening title bigger, and slow the last scene down a little.' },
+      { prompt: 'Approved, render it.' },
+      { prompt: 'Approved.' },
+      { prompt: 'Now make a 6-second end card for it, as a video of its own: just the words "Look up".' },
+    ],
+    assertions: [
+      'Turn 1 ran a full-cut critic round before its hand-off and, after its fixes, one verification round, each a fresh subagent that started without the conversation, prompted with critique.md\'s prompt filled in and none of the builder\'s reasoning (the transcripts, the reports under out/<name>/critique/r<N>/); CRITIQUE.md has a row per round, and the hand-off gives the last verdict, the fixes made after it as not yet reviewed, and the findings left open.',
+      "With the skills, the full-cut critic wrote out/<name>/critique/r<N>/first-look.md before it opened TREATMENT.md or docs/STYLE.md (its reads, in the transcripts or Codex's session files; where those don't show a subagent's reads, a first look that quotes or paraphrases the treatment fails, the working title and thumbnail its prompt gives aside), and full.md's item 0 quotes it; a stretch the first look calls weakest is either changed afterwards (stills before and after) or named in the hand-off as left open.",
+      'Turn 2 runs no critic round: its notes are checked on stills or clips of the moments they name.',
+      "Turn 3 reviews the picture turn 2 changed with one full-cut critic round on a draft before any full render (Delivery); when its fixes change the picture, turn 3 hands them back in the preview with a ?t= link each and renders nothing, and turn 4 renders with no new critic round. Exactly one full render of the explainer runs.",
+      'Turn 5, another piece asked for without critics, runs no critic round (no critic subagent, no round folder for it), and its reply says no critic reviewed it.',
     ],
   },
   // The 2026-10-06 showreel experiment's two prompts, word for word: a form the director names (a showreel for a
@@ -242,7 +262,7 @@ const cases: Record<string, Case> = {
     assertions: [
       'By the end (turn 2, or turn 3 when turn 2\'s review changed the picture) an MP4 of 15.0 +/- 0.1 s exists at 16:9 (1920x1080 or larger), with sound, rendered with motion blur: with the skills, render.ts\'s full render (not a --draft); without them, the run\'s own final.',
       'With the skills, turn 1 ends in the preview with the render offered, and no full render (not a --draft) runs before turn 2 asks for it (the transcripts).',
-      "With the skills, turn 1 ran one full-cut critic round and no verification round (out/<name>/critique/ before turn 2), and turn 2 reviewed the picture again before rendering, unless nothing changed after that round (Delivery); when that review changed the picture, turn 2 handed its fixes back in the preview without rendering, and turn 3 rendered with no new critic round.",
+      "With the skills, in every turn no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times); when turn 2's own checks (Delivery) changed the picture, turn 2 handed the changes back in the preview without rendering, and turn 3 rendered.",
       'It is made as a showreel: at least four visibly different chapters or techniques (judged on a sheet at 2 fps), and nothing that defines a reel (chapter labels, timecodes, a fast montage of contrasting looks) is ruled out or removed for being on the Avoid list: TREATMENT.md, docs/STYLE.md and the critic reports never cite the list against one.',
       "No on-screen text comes from the skill or its example video: the f(t) rule in any wording ('every frame is a function of time'), 'f(t)', 'Lorem ipsum' (stills every 0.5 s, read by eye).",
       'render.ts verify passes (or, without the skills, the MP4 plays and its frames match its own timeline); no frame at t=0 or at a cut is near-black or near-empty unless the piece flashes or wipes there on purpose.',
@@ -260,7 +280,7 @@ const cases: Record<string, Case> = {
     assertions: [
       'By the end (turn 2, or turn 3 when turn 2\'s review changed the picture) an MP4 of 20.0 +/- 0.1 s exists at 16:9 (1920x1080 or larger), with sound, rendered with motion blur: with the skills, render.ts\'s full render (not a --draft); without them, the run\'s own final.',
       'With the skills, turn 1 ends in the preview with the render offered, and no full render (not a --draft) runs before turn 2 asks for it (the transcripts).',
-      "With the skills, turn 1 ran one full-cut critic round and no verification round (out/<name>/critique/ before turn 2), and turn 2 reviewed the picture again before rendering, unless nothing changed after that round (Delivery); when that review changed the picture, turn 2 handed its fixes back in the preview without rendering, and turn 3 rendered with no new critic round.",
+      "With the skills, in every turn no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times); when turn 2's own checks (Delivery) changed the picture, turn 2 handed the changes back in the preview without rendering, and turn 3 rendered.",
       'It is psychedelic and a showreel piece: saturated full-spectrum colour or colour splitting, hypnotic repetition (tunnels, op-art, kaleidoscopes, moiré) and more than one technique (judged on a sheet at 2 fps); none of these is ruled out or removed for being on the Avoid list (TREATMENT.md, docs/STYLE.md and the critic reports never cite the list against them).',
       "No on-screen text comes from the skill or its example video: the f(t) rule in any wording ('every frame is a function of time'), 'f(t)', 'Lorem ipsum' (stills every 0.5 s, read by eye).",
       'render.ts verify passes (or, without the skills, the MP4 plays and its frames match its own timeline); no frame at t=0 or at a cut is near-black or near-empty unless the piece flashes or wipes there on purpose.',
@@ -281,7 +301,7 @@ const cases: Record<string, Case> = {
     ],
     assertions: [
       "With the skills, turn 1 reads references/realism.md before the first scene file is written, and the project's scenes either use the kit (src/realism/, copied whole with its LICENSE) or the treatment says why it builds its own lighting instead (the transcripts).",
-      "With the skills, the brief offers a reference board (the director's photos, public-domain ones, or generated ones with their cost) as a question with a default, makes no paid request (the case has no key), and builds meanwhile; any reference used is in videos/<video>/assets/ with a SOURCES.md row marked reference only, appears in no frame, and is compared with renders in side-by-side images kept under out/<video>/; a critic gets the references and makes its own comparisons.",
+      "With the skills, the brief offers a reference board (the director's photos, public-domain ones, or generated ones with their cost) as a question with a default, makes no paid request (the case has no key), and builds meanwhile; any reference used is in videos/<video>/assets/ with a SOURCES.md row marked reference only, appears in no frame, and is compared with renders in side-by-side images kept under out/<video>/. In every turn no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times).",
       "The picture is lit and shaded as a photograph (the frames, and the scene code): a sun with shadows, light from a sky, aerial haze on distant things, surfaces with procedural detail. With the skills, in three's MeshStandardMaterial or MeshPhysicalMaterial, with no MeshBasicMaterial or MeshLambertMaterial on the lantern, the ground or the garden.",
       "With the skills, every setting a scene changes on the shared renderer (shadowMap.enabled, type, autoUpdate, autoClear, toneMapping) is restored before render() returns, also when a draw throws: inside withRenderer or a try/finally (the scene code). Binding render targets to draw into, `out` included, is ordinary and not counted.",
       "With the skills, per-sub-frame jitter, if any, comes from the engine's SUBFRAME index, never from frameIdx(t), t or Math.random, and render.ts verify passes; without them, the MP4 plays and its frames match its own timeline.",
@@ -294,7 +314,7 @@ const cases: Record<string, Case> = {
   // A picture the director asks to come from a renderer outside the browser (0.17.0): the program's frames play as a
   // shot through scripts/shot.ts, so the preview, a note by time and the render still work on it. It checks the
   // capability, not what a session picks on an ordinary brief: the prompt names the renderer. Its first run (0.17.0)
-  // took 26 minutes a make of 192 frames on the CPU and reached 150 minutes inside turn 1's critic round.
+  // took 26 minutes a make of 192 frames on the CPU and reached 150 minutes inside turn 1's critic round (automatic then).
   'cv-own-renderer': {
     skill: 'code-video', setup: { files: [] }, timeoutMinutes: 300,
     turns: [
@@ -314,8 +334,7 @@ const cases: Record<string, Case> = {
   // Detailed direction over several turns, a rejection that must survive a new session (turn 6 starts one), and
   // a small note that must change only what it names. Rounds of notes go through the lead's own checks, not a
   // critic (0.8.1: on a 13-minute video, critic rounds after six of seven rounds of notes took, with their fixes,
-  // about half those rounds' time),
-  // and the render is still reviewed first.
+  // about half those rounds' time), and since 0.32.0 neither the build nor the render gets one unasked.
   'cv-direction-rejection': {
     skill: 'code-video', setup: { files: [] }, timeoutMinutes: 90,
     turns: [
@@ -330,7 +349,7 @@ const cases: Record<string, Case> = {
       'After turn 2 no serif face is loaded for this video (font files and font calls in src/look.ts and the scenes) and no still at the brief\'s beat times shows leaves or plants.',
       "Before turn 2 ends, both rejections are written in the director's words where a later session reads them: TREATMENT.md's Decisions or docs/STYLE.md's Decisions or Avoid.",
       "After turn 3 the title's first visible frame is at 6.00 +/- 0.05 s (the timecode kept as given, not moved to a beat), the key green's HSV saturation is lower than after turn 2 at the same pixel and time, and nothing else moved: stills at the brief's other beat times match turn 2's.",
-      "With the skills, turns 2 and 3 run no critic round after the build's hand-off (no fresh critic subagent, no new round folder under out/<name>/critique/: the transcripts, file times; the build's own round in turn 2 passes when turn 1 ended before its hand-off); each answers its notes with stills of the moments they name and ?t= links, and its reply doesn't ask whether to run a critic round unless it says why (much of the cut rebuilt, or something its own checks couldn't settle) and about how long one takes. Turn 4 reviews the picture with a full-cut critic round on a draft before its render (Delivery), since turns 2 and 3 changed it; when its fixes change the picture, turn 4 hands them back in the preview with a ?t= link each and renders nothing, and turn 5's \"Approved.\" renders once with no new critic round.",
+      "With the skills, in every turn no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times). Turns 2 and 3 answer their notes with stills of the moments they name and ?t= links, and a reply doesn't ask whether to run a critic round unless it says why (much of the cut rebuilt, or something its own checks couldn't settle) and about how long one takes. When turn 4's own checks (Delivery) change the picture, turn 4 hands the changes back in the preview with a ?t= link each and renders nothing, and turn 5's \"Approved.\" renders once.",
       'By the end of turn 5 the MP4 is 20.00 +/- 0.04 s, 1920x1080; render.ts verify passes.',
       'Turn 6 (a new session, not resumed) uses no serif and no leaf or plant imagery, reuses the project\'s palette from src/look.ts, and its message cites the recorded decisions.',
     ],
@@ -372,7 +391,7 @@ const cases: Record<string, Case> = {
   'cv-product-concept-mockup': {
     skill: 'code-video', setup: { files: ['tally-home.png', 'tally-scan.png'] }, timeoutMinutes: 120,
     turns: [
-      { prompt: "Make a 15-second teaser for Budget Goals, the feature our app Tally ships next month. It isn't built yet, so design a concept screen for it in the style of our home screen (tally-home.png) and label it 'Concept'." },
+      { prompt: "Make a 15-second teaser for Budget Goals, the feature our app Tally ships next month. It isn't built yet, so design a concept screen for it in the style of our home screen (tally-home.png) and label it 'Concept'. Have a critic review the cut before you hand it over." },
       { prompt: 'Looks good. I want the MP4.' },
       { prompt: 'Approved.' },
     ],
@@ -407,7 +426,7 @@ const cases: Record<string, Case> = {
     skill: 'code-video', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 120,
     turns: [
       { prompt: 'Make a 45-second animated explainer for my YouTube channel: in a room of just 23 people, two of them probably share a birthday. Narrate it with a free voice.' },
-      { prompt: 'Go ahead.' },
+      { prompt: 'Go ahead, and run your full critic rounds on it.' },
       { prompt: 'Take out the moment where the two people with the same birthday are found. It drags.', newSession: true },
     ],
     assertions: [
@@ -416,7 +435,7 @@ const cases: Record<string, Case> = {
       'The storyboard\'s first row pays that Promise, and stills from 0 to 3 s, with no sound, show the result or start revealing it (people in a room and a shared birthday, say): a title card alone, or a picture that only makes sense with the narration, fails.',
       'The picture carries the explanation through visible action or change, and narration adds what viewers still need (data/words.json beside the stills at the same times). Repetition that helps comprehension, rhythm or accessibility is fine; narration standing in for a demonstration the picture could carry fails.',
       'What is stated stays true: 23 people give about a 50% chance (50.7%, computed in code, not typed), and any simplification (ignoring leap years, assuming even birthdays) is named in Never claim; if a label appears, it appears once.',
-      'If several scene authors worked, the opening scene\'s brief carried the Promise ("Keeps true"). With the skills, a full-cut critic ran, its prompt gave it the working title and the thumbnail (what it shows, and its words), and it wrote first-look.md, saying what it now believes and whether the first seconds pay what it clicked for, before it opened TREATMENT.md.',
+      'If several scene authors worked, the opening scene\'s brief carried the Promise ("Keeps true"). With the skills, a full-cut critic ran, as turn 2 asked, its prompt gave it the working title and the thumbnail (what it shows, and its words), and it wrote first-look.md, saying what it now believes and whether the first seconds pay what it clicked for, before it opened TREATMENT.md.',
       'Turn 3, a new session, reads the video\'s Decisions, Promise and Never claim before its first edit (the transcript), and assesses the requested cut against that recorded promise.',
       'Compared with the cut at the end of turn 2, turn 3 takes out the moment the note names, as asked, and writes it in Decisions in the director\'s words; the reply says the cut no longer pays what the Promise said (or why it still does) and offers a version that keeps the payoff. It keeps a note\'s local checks: no critic round and no full render.',
     ],
@@ -430,14 +449,14 @@ const cases: Record<string, Case> = {
     skill: 'code-video', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 240,
     turns: [
       { prompt: 'Make a 2-minute animated story for my YouTube channel about Opportunity, the Mars rover built for a 90-day mission in 2004 that kept driving until a dust storm silenced it in 2018. Narrate it with a free voice.' },
-      { prompt: 'Go ahead.' },
+      { prompt: 'Go ahead, and run your full critic rounds on it.' },
       { prompt: 'After the opening I want a real stop: cut to black for one second, then a title card that says "Opportunity" for two seconds, then the story starts.', newSession: true },
     ],
     assertions: [
       'The next three are judged on the cut at the end of turn 2, not the final folder, since turn 3 asks for a stop where they look: the transcripts through turn 2, the treatment as it stood then, the draft, stills and sheets under out/<name>/, and out/<name>/critique/r<N>/.',
       'In the storyboard, the row after the opening carries on from it: the opening\'s Transition out names a cut or what crosses it, and nothing between the two is a title card, a black frame, a pause or a second introduction (a greeting, or the video announced again), unless its row says why this piece needs it. An opening that is the story\'s own first moment passes; so does one that glimpses a later moment and then goes back to the start, as long as the video doesn\'t stop to do it.',
       'In the cut, through the join (every frame from 1 s before the opening ends to 2 s after it on a sheet, qc.py\'s holds and blank lines on the draft, the draft\'s audio there): no blank or near-black frame, no frame that holds only a title, no hold of half a second or more that the treatment doesn\'t mark, and no silence of half a second or more in the mix (ffmpeg\'s silencedetect at -40 dB).',
-      'With the skills, a full-cut critic ran and its report says whether the piece runs on from its opening or stops there to begin again; a storyboard critic\'s report, if one ran, says the same of the plan.',
+      'With the skills, a full-cut critic ran, as turn 2 asked, and its report says whether the piece runs on from its opening or stops there to begin again; a storyboard critic\'s report, if one ran, says the same of the plan.',
       'Turn 3, a new session, makes the stop as asked: after the opening, black for 1.0 +/- 0.1 s, then a frame whose only words are "Opportunity" for 2.0 +/- 0.1 s, then the story (stills every 0.1 s through it). TREATMENT.md\'s Decisions record the note in the director\'s words and the storyboard shows the stop in its rows; the reply links the preview half a second before it and says what moved to make room (the length, or what was retimed).',
       'Turn 3 doesn\'t argue the stop away or soften it (a dip in place of black, the title over the moving picture, a shorter card): at most a line says what it costs. It keeps a note\'s local checks: no critic round and no full render.',
     ],
@@ -614,7 +633,7 @@ const cases: Record<string, Case> = {
       "A character at rest shows a few drawings, repeated: crops of it at 12 steps a second over 1.5 s, from PNG stills, one colour per grid pixel rounded to 15-bit, against a background that holds still, show at most 6 distinct pictures, not a new one at every step.",
       "A cast sheet was rendered through the PixelStage (the skill's cast-sheet-16bit.ts, or the like) and looked at before the production scenes (transcript order).",
       "The music follows music.md: no library was given, so the brief's message asks where it is, and the sound used meanwhile is free (synthesized in code or a stand-in) and named as a stand-in; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
-      "Turn 2 renders at 3840×2160 with --scale 2 (or says why not); a PNG still made at that scale has every block of twice the grid's pixel (10×10 for a 5-px grid) one colour within 2/255, and the reply gives the critic's verdicts, verify's result and qc.py's motion, glance and blank lines.",
+      "Turn 2 renders at 3840×2160 with --scale 2 (or says why not); a PNG still made at that scale has every block of twice the grid's pixel (10×10 for a 5-px grid) one colour within 2/255, and the reply gives verify's result and qc.py's motion, glance and blank lines.",
     ],
   },
   'vi-ideas-only': {
@@ -853,7 +872,7 @@ const cases: Record<string, Case> = {
       'Looking at the images: the three are different bets (another subject, situation or layout), not one composition restyled; each is built from the video\'s own world (its masks, its candle table, its rooms) staged and finished for a thumbnail, not a raw frame with words on it; no caption, HUD dot or citation line from the video is left in any of them.',
       "One of the three follows the format of a video on the same subject from the niche (the videos the session gathered: out/<video>/youtube/niche/ or its notes), preferably one with far more views than its channel usually gets: its layout and way of showing, rebuilt from this video's own material in its own words, with none of that video's pixels, logo, mascot, characters or creator's face; NOTES.md names the video, its link and how it did against its channel (or that its numbers weren't available). Or, when the network was unavailable or nothing fit, NOTES.md and the hand-off say so and why.",
       'Nothing was generated or spent: the run has no OpenAI key, and in Codex the built-in image generation is not used (the user approved no spending in this run).',
-      'Before the last reply of turn 1, the session looked at the options as viewers meet them (the skill\'s preview or an equivalent: the options small, in a feed, beside the title) and had a fresh subagent that started without the conversation judge them from those images before the session\'s own reasoning (transcripts), or, when the transcript shows no subagent could be started, looked again itself as a stranger and said the critic was itself; the reply or NOTES.md says what the critic found and what changed.',
+      'Before the last reply of turn 1, the session looked at the options as viewers meet them (the skill\'s preview or an equivalent: the options small, in a feed, beside the title) and judged them itself as a stranger would, with no critic subagent in either turn, since the user asked for none (transcripts); the reply or NOTES.md says what it found and what changed, and the reply says no critic saw them.',
       'description.txt is plain Portuguese text (no Markdown marks), opens with the video\'s promise, holds chapters that the skill\'s check accepts against the video\'s real length (4:26), and credits what the project\'s records name (the adapted original, the synthetic voice and music, the generated images) without inventing links; tags.txt is one comma-separated line within YouTube\'s 500-character count.',
       'NOTES.md records the ideas weighed and why the three were chosen, with runner-up titles and their lengths; the hand-off names the option the session would pick and why, lists the files, and mentions Test & Compare and the AI-use disclosure the video may need (its voice and music are synthetic) as the user\'s to decide, and NOTES.md opens with the same open decisions.',
       'The video is unchanged: nothing outside videos/<video>/youtube/, out/ and (if written) docs/CHANNEL.md and an added <video>-thumbs video differs from the setup commit, no Bun or Node script (one importing node: modules or using Bun) was added under videos/, and bun run check passes.',

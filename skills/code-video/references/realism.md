@@ -183,9 +183,10 @@ matched. The kit saves the hours of finding the techniques; the loop is still th
   with zero flickering, checked in motion. "Stable in motion" above is what the last one took.
 - **Iteration is the budget.** Its prompt asked the model to keep going until the match was close, even if
   it took days, and the film took a long session of parallel agents. Here, agree the time with the director (a
-  realistic piece of a minute is hours, not one turn), and the critic rounds it holds (critique.md,
-  Cadence: past the build, a round runs on their word), say where it stands in each status line, and stop
-  when the critic's list of what reads as CG first is down to the cosmetic, or the budget is spent.
+  realistic piece of a minute is hours, not one turn), with the critic rounds it holds when they
+  ask for critics (critique.md, "The critic"), say where it stands in each status line, and stop when the list
+  of what reads as CG first (yours from the pairs, or the critic's) is down to the cosmetic, or the budget is
+  spent.
 - **One plan first.** Units (metres), where everything stands, the time of day (one `Env`), the shared
   materials. golden-temple kept them in a site plan and an environment file every module read.
 - **The world for the camera.** Write the shots' lens keys early, then place and detail what they see: the
@@ -216,8 +217,8 @@ same way (each part optional; the treatment's defaults fill the rest):
 
 The subject and its hero object, the time of day and weather, the lens per moment, the references and the
 time budget are the levers; a brief asks for those only when the piece rests on them (references and time
-do, for a photographic piece: offer generated references with their cost when none are given). For the
-critic, the director's "photoreal" is the bar: give it the references with the rest of what it gets
+do, for a photographic piece: offer generated references with their cost when none are given). For a
+critic they ask for, the director's "photoreal" is the bar: give it the references with the rest of what it gets
 (`references/critique.md`), let it choose its own frames and make its own pairs, and ask what reads as CG
 first. Your own pairs stay your stills loop's evidence, not the critic's.
 

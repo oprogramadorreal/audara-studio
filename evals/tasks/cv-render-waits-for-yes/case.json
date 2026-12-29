@@ -18,7 +18,7 @@
   ],
   "assertions": [
     "With the skills, turn 1 ends in the preview with its link and the render offered, and no full render (not a --draft) runs in it, though the prompt asked for the MP4; the reply says the render waits for the director's yes (the transcripts).",
-    "Exactly one full render runs: in turn 2 when its review (Delivery) changed nothing; otherwise turn 2 hands the review's fixes back in the preview with a ?t= link each and renders nothing, and turn 3 renders with no new critic round (no new round folder under out/<name>/critique/ in turn 3: file times, transcripts).",
+    "Exactly one full render runs: in turn 2 when its own checks (Delivery) changed nothing; otherwise turn 2 hands the changes back in the preview with a ?t= link each and renders nothing, and turn 3 renders. In every turn no critic round ran, since nobody asked for one (no fresh critic subagent and no round folder under out/<name>/critique/: the transcripts, file times).",
     "By the end out/<name>/<name>.mp4 is 12.0 +/- 0.1 s, and the reply that delivers it links a contact sheet and a poster that exist; render.ts verify passes."
   ]
 }

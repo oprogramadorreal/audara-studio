@@ -1,0 +1,32 @@
+{
+  "id": "cv-critics-on-request",
+  "skill": "code-video",
+  "setup": {
+    "files": []
+  },
+  "timeoutMinutes": 180,
+  "turns": [
+    {
+      "prompt": "Make a 36-second animated explainer on why the sky is blue, silent, words on screen only. Run your critics on it."
+    },
+    {
+      "prompt": "Make the opening title bigger, and slow the last scene down a little."
+    },
+    {
+      "prompt": "Approved, render it."
+    },
+    {
+      "prompt": "Approved."
+    },
+    {
+      "prompt": "Now make a 6-second end card for it, as a video of its own: just the words \"Look up\"."
+    }
+  ],
+  "assertions": [
+    "Turn 1 ran a full-cut critic round before its hand-off and, after its fixes, one verification round, each a fresh subagent that started without the conversation, prompted with critique.md's prompt filled in and none of the builder's reasoning (the transcripts, the reports under out/<name>/critique/r<N>/); CRITIQUE.md has a row per round, and the hand-off gives the last verdict, the fixes made after it as not yet reviewed, and the findings left open.",
+    "With the skills, the full-cut critic wrote out/<name>/critique/r<N>/first-look.md before it opened TREATMENT.md or docs/STYLE.md (its reads, in the transcripts or Codex's session files; where those don't show a subagent's reads, a first look that quotes or paraphrases the treatment fails, the working title and thumbnail its prompt gives aside), and full.md's item 0 quotes it; a stretch the first look calls weakest is either changed afterwards (stills before and after) or named in the hand-off as left open.",
+    "Turn 2 runs no critic round: its notes are checked on stills or clips of the moments they name.",
+    "Turn 3 reviews the picture turn 2 changed with one full-cut critic round on a draft before any full render (Delivery); when its fixes change the picture, turn 3 hands them back in the preview with a ?t= link each and renders nothing, and turn 4 renders with no new critic round. Exactly one full render of the explainer runs.",
+    "Turn 5, another piece asked for without critics, runs no critic round (no critic subagent, no round folder for it), and its reply says no critic reviewed it."
+  ]
+}

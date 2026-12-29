@@ -64,8 +64,8 @@ Contents: What changes, and why · At each step · Checks
   sees a fifth. A pose acted from the beats is still the kit's (`poseKeys`, `express`, `reach`), stepped at the
   drawing rate. Use `P.idle` for the resting motion. For a gaze during a hop use the mark and
   the height of the same held drawing (`drawTime` and `drawLift` in the kit's example).
-- **Critic.** Run it as SKILL.md says, adding the checks below and two verdicts: still Nutlight? 16-bit at a
-  glance, and on inspection?
+- **Review.** As SKILL.md says, a critic only when asked for; either way add the checks below and two verdicts:
+  still Nutlight? 16-bit at a glance, and on inspection?
 - **Render.** `--scale 2`: each frame drawn again at 3840×2160 on the same grid, each pixel a block of twice its
   logical size (10×10 at `px: 5`). The H.264 file keeps its colour in 2×2 pairs, which odd blocks split: two of
   the test's frames (1.5 and 6.5 s), each encoded alone at the final settings, came back with 1.1 to 1.3% of the
@@ -76,7 +76,7 @@ Contents: What changes, and why · At each step · Checks
 
 ## Checks
 
-On stills and short clips, before scenes go out and in critic rounds, with look.md's and motion.md's. Compare frames
+On stills and short clips, before scenes go out and on the finished cut (a critic's too), with look.md's and motion.md's. Compare frames
 on the grid: the PNG stills, one colour per grid pixel (its block's centre) rounded to 15-bit (0 to 31 a
 channel), since the engine dithers its output by a value either way in every frame.
 - a plane alone (`P.solo = n`) through a pan is the same picture every frame, shifted by whole pixels: after the

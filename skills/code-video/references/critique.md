@@ -1,6 +1,7 @@
 # Critique: the loops, the critic, the measured checks
 
-How the work gets checked: the director's preview, your own stills, a fresh critic and the numbers.
+How the work gets checked: the director's preview, your own stills and the numbers, and a fresh critic when
+the director asks for one.
 Commands run in the project folder; `<skill>` is this skill's folder, so `<skill>/scripts/qc.py` is the
 skill's script and `scripts/render.ts` the project's. The cadence, the bars and the prompts are defaults:
 change them when the piece needs it, and say why.
@@ -8,7 +9,7 @@ change them when the piece needs it, and say why.
 Contents
 - The director's loop
 - Your stills loop
-- The critic (cadence, ledger)
+- The critic (only when asked for; your own review otherwise; cadence, ledger)
 - Critic prompts: the tools block, storyboard, scene, full cut, verification
 - Measured checks: `render.ts verify` and `qc.py`
 - Hand-off
@@ -40,7 +41,7 @@ again. Most of the quality comes from it. Three habits make it catch what usuall
 **Look as a viewer, not as the author.** Before hunting defects, ask of each sheet whether a stranger
 would watch it to the end, and again. Frames that read as slides (type, boxes and icons on an empty ground), a
 picture that illustrates each line literally, or one that changes by the same amount where the music
-turns, are worth fixing before any critic sees them, unless the director's words call for it.
+turns, are worth fixing before anyone else sees them, unless the director's words call for it.
 
 **Look where videos break, not where they've settled.** A frame in the middle of a beat shows the scene
 doing what it was written to do. Defects sit at the edges: a scene that starts a few frames late, a
@@ -115,6 +116,26 @@ new time, and say in the hand-off what stayed unchecked.
 
 ## The critic
 
+**Only when the director asks.** No critic round runs on your own initiative: no storyboard, scene or
+full-cut round, no verification, none before a render. A long piece, a hard one or a doubt of yours isn't a
+request, and neither is "check this carefully" or "make it great": those are your own loops.
+
+- **A request** comes in any words ("run the critics on this", "have fresh eyes review it") and turns on
+  everything below as written: the rounds Cadence gives the work, their verification, the ledger, the review
+  before the render. On a cut no critic has seen, it starts with a full-cut round.
+- **It covers the work it came with** until that is delivered, in however many turns: the build or the
+  change, the notes on it, and the review before its render (Delivery, step 2). Other work asked for later
+  (another scene, a new version, the next video) starts without one. A standing request ("critics on every
+  build") goes in the treatment's Decisions, or `docs/STYLE.md` when it is project-wide, and holds until they
+  take it back; so does "no critics", over any earlier request.
+- **Without one, you review the build yourself** before you call it done: `verify` passing; the whole video
+  on a `--draft --scale 1` render, with `qc.py` on it and its mix; a sheet of the whole and one of the cuts
+  (`--cuts`), seen first as a stranger would, then held against the director's words and the treatment (its
+  Promise, Never claim and marked holds). Fix what you find, look again at what the fixes touched, and say in
+  the hand-off that no critic reviewed it.
+
+The rest of this section is how a critic round runs once it is asked for.
+
 You know what you meant, so that's what you see; a critic that starts empty sees only what's on screen.
 A reviewer that inherits your conversation inherits your blind spots: in testing, one forked from the
 session that built the video passed it after looking at one frame and an eight-frame sheet.
@@ -160,7 +181,7 @@ session that built the video passed it after looking at one frame and an eight-f
   step 2). The director outranks the critic: a finding that goes against their words is reported, not
   acted on. A choice only the treatment argues for (a hold for "reading time", a plain look, a label kept
   because "it teaches the term") still has to work on screen.
-- **Cadence,** scaled to the piece rather than to its number of scenes:
+- **Cadence,** once critics are asked for, scaled to the piece rather than to its number of scenes:
   - a storyboard round before building, for a long piece or one several scene authors build at once,
     when changing the plan is cheapest;
   - a scene round when separate authors make the scenes (or one round per few scenes);
@@ -171,8 +192,8 @@ session that built the video passed it after looking at one frame and an eight-f
     (Delivery);
   - after the build, a round when the director asks for one, and the one before the render (Delivery,
     step 2). Asking for one means asking for a critic or a review of the whole video; "check this part
-    carefully" is a note, answered from your stills loop on that part (or one critic on a clip of it). A
-    round of notes, however many, goes through your stills loop (A round of notes) and back to the
+    carefully" is a note, answered from your stills loop on that part (asked for a critic on that part, one
+    on a clip of it). A round of notes, however many, goes through your stills loop (A round of notes) and back to the
     preview, not to a critic. On one 13-minute video, critic rounds after six of its seven rounds of notes,
     with the fixes they led to, took about half of those rounds' time while the director, who never asked
     for one, wrote the next notes; the critics raised few of those notes before him, each defect they
@@ -368,9 +389,9 @@ most three fixes, ranked).
 
 ## Measured checks
 
-**`bun scripts/render.ts verify --video <video>`**, before each critic round and before the final
-render. It renders every word, cut and half second; reports scene and browser errors, the soundtrack's
-length against the timeline and any gap between scenes; and checks determinism: the same frame reached
+**`bun scripts/render.ts verify --video <video>`**, before a build is handed over, before each critic round
+and before the final render. It renders every word, cut and half second; reports scene and browser errors,
+the soundtrack's length against the timeline and any gap between scenes; and checks determinism: the same frame reached
 by different seeks must come out pixel-identical. That last check guards the rule everything here rests
 on (every frame is a function of `t`). When it fails, the preview and the render disagree, and the
 message names the scene and the time. It writes `out/<video>/verify.json` and exits with 1 on failure;
@@ -406,14 +427,15 @@ the breath before the drop"). The last line of the report, `look at`, lists time
 A build ends in the preview: asking for the video asks for what the preview plays, even when the request
 names a render or the MP4. The final render takes minutes and the director's first notes usually change the
 picture, so it waits for their yes to a version they've previewed ("approved", "render it", "I want the
-MP4"), or their word not to wait ("render it, no review"). Drafts for the critic aren't that render. The
-reply gives the director, every time:
+MP4"), or their word not to wait ("render it, no review"). Drafts you or a critic check aren't that
+render. The reply gives the director, every time:
 
 - the preview link (a click or Space plays it), and a `?t=` link to the moment worth watching first;
-- the critic's verdict (the last round's, SHIP or ONE MORE PASS), the fixes made since it as not yet
-  reviewed, and the findings left open, with the stretch its first look called weakest in its own words (one
+- when no critic was asked for, that none reviewed it, in a clause. When one ran, its verdict (the last
+  round's, SHIP or ONE MORE PASS), the fixes made since it as not yet reviewed, and the findings left open, with the stretch its first look called weakest in its own words (one
   first look called an ending "stock footage any video about technology would have"; only "one more pass"
-  reached the director, who said the same in three notes, and five rounds of footage followed); qc.py's `motion`, `glance` and `blank` lines (and, for a loop, the
+  reached the director, who said the same in three notes, and five rounds of footage followed);
+- qc.py's `motion`, `glance` and `blank` lines (and, for a loop, the
   `seam` line `--loop` gives on the whole loop, not a clip) on the last full-cut draft (by default
   `out/<video>/<video>-draft.mp4`), and after a round of notes on the clips of what it changed, each saying
   what it covers, with a `?t=` link to each hold the treatment doesn't mark;
@@ -427,9 +449,9 @@ reply gives the director, every time:
 - the render on offer: the file it makes (its size and frame rate, from `video.json`, times `--scale` if one
   was asked for, and then the files that play enlarged and what re-making the others takes: contract.md,
   "4K"), its time estimated from the full-size draft's (`docs/ENGINE.md`, "Rules": what a render costs; at a higher
-  scale, from a few seconds rendered at it), the review it gets first when the picture changed since the
-  last critic round (Delivery, step 2) and that review's time, and that its fixes come back to the preview
-  before the render; for footage of something built, filmed small so far, that its shots are filmed again first
+  scale, from a few seconds rendered at it), when critics were asked for, the review it gets first if the
+  picture changed since the last round (Delivery, step 2), that review's time, and that its fixes come back to
+  the preview before the render; for footage of something built, filmed small so far, that its shots are filmed again first
   at the size this render needs (Delivery, step 0), with the time and room that takes, from a few seconds timed at
   that size; for a shot shown at its draft, the final make it needs first and its time, an estimate from one frame:
   `shot.ts frame <shot> --t <s> --final`, at the render's `--scale`, prints that
@@ -447,7 +469,7 @@ the preview restarted.
 
 When the director says yes to a version they've previewed, or says not to wait:
 
-0. For a video that shows review takes (`verify` names them), their finals first, so verify, the review and the
+0. For a video that shows review takes (`verify` names them), their finals first, so verify, any review and the
    render see the final frames; render.ts refuses a final render and a poster from a review take, whatever its
    size. A shot made at its draft (`bun scripts/shot.ts status`): `bun scripts/shot.ts make --final <shot>` for
    each (at the render's `--scale` for a bigger master: contract.md, "4K"). Something built, filmed small: each
@@ -458,11 +480,16 @@ When the director says yes to a version they've previewed, or says not to wait:
    (how far it is) until it ends, polling where the tool gives no notice. An input changed meanwhile ends it:
    that change's draft goes to the director first, then the final starts again.
 1. `bun scripts/render.ts verify --video <video>`, passing.
-2. The review, before the render. A picture changed since the last critic round gets one full-cut round
-   on a `--draft --scale 1` of the whole video (the last one, when nothing changed after it), and its fixes, unless
+2. Your own check of what changed since the draft you last measured, as after a round of notes (clips of it,
+   `qc.py` on them, the mix where the sound changed). A fix it leads to changes what they said yes to, so it
+   goes back to the preview with a `?t=` link and the render waits for a new yes, unless they said not to wait.
+
+   **Only when the director asked for critics on this work** (The critic), the review, before the render. A
+   picture no critic has seen, or changed since the last critic round, gets one full-cut round on a
+   `--draft --scale 1` of the whole video (the last one, when nothing changed after it), and its fixes, unless
    this request already ran its rounds, in however many turns (a full-cut round and its verification, or
-   the full-cut round alone for a short piece or when the director asked for speed). That is delivery's only round: fixes made after it are listed as
-   not yet reviewed, not sent through another round and another render. A render made before its review
+   the full-cut round alone for a short piece or when the director asked for speed). That is delivery's only
+   round: fixes made after it are listed as not yet reviewed, not sent through another round and another render. A render made before its review
    is thrown away when the review finds anything, and each costs minutes. Its fixes change what they said
    yes to, so they go back to the preview with a `?t=` link each, and the render waits for a new yes, which
    renders without another round. When they said not to wait, render with the fixes listed as not yet
@@ -496,8 +523,8 @@ render costs and the preview link at the fixed moment, and pick. One final rende
 repair took 8 hours overnight without asking.
 
 A second format the treatment's Deliver line names (`--size 1080x1920`, say) goes through the same steps
-with `--size` on every command, its own review included: a layout that holds in one shape can collide or
-leave the safe area in the other. Its files land in `out/<video>/<W>x<H>/`, so every path the steps write
+with `--size` on every command, its own review included (a critic's when critics were asked for, else
+yours): a layout that holds in one shape can collide or leave the safe area in the other. Its files land in `out/<video>/<W>x<H>/`, so every path the steps write
 out moves there too: the MP4 `qc.py` reads, its `--cuts` and `--out`, both sheets' `--out`, and the
 critic round's folder. An explicit `--out` wins over `--size`, so a sheet left at `out/<video>/sheet.png`
 replaces the first format's (render.ts warns when an `--out` given with `--size` lands outside its folder).
@@ -505,7 +532,7 @@ replaces the first format's (render.ts warns when an `--out` given with `--size`
 A bigger master ("the final render in 4K": `--scale 2` for a 1080p video, `--scale 3` for 720p;
 contract.md, "4K"), on the Deliver line or asked for now, is the same video drawn again at that scale, so
 everything else stays at 1×. Before step 1, give every file the video shows the most real pixels its
-source has (contract.md, "4K"), so verify and the review see the final files; check stills at the scale
+source has (contract.md, "4K"), so verify and any review see the final files; check stills at the scale
 beside 1×; and estimate the time from a few seconds at the scale. Steps 3 and 6 then take `--scale`; the
 sheets stay at 1×, and qc.py reads the MP4 as it is. When a 1× MP4 stays a delivery too, the bigger one
 gets its own names in the same folder (`out/<video>/`, or the format's with `--size`): `--out
@@ -514,9 +541,10 @@ and why.
 
 The reply gives the director, every time (also when the MP4 already existed or another size was made),
 the MP4, the sheets and the poster (their paths); the QC report's numbers in two or three lines, with a
-`?t=` link to anything flagged; the critic's verdict (the last round's), the fixes made since it as not
-yet reviewed (each a change the director hasn't seen: its `?t=` link and what moved), and the findings
-left open; and what wasn't checked ("measured, not listened to"; "sampled frames, not every frame").
+`?t=` link to anything flagged; when a critic ran, its verdict (the last round's), the fixes made since it as
+not yet reviewed (each a change the director hasn't seen: its `?t=` link and what moved), and the findings
+left open, or, when none did, that no critic reviewed it; and what wasn't checked ("measured, not listened
+to"; "sampled frames, not every frame").
 Every claim in it comes from a check that ran: "lands on the beat" means someone looked at the frame on
 the beat. For a video headed to YouTube, one line offers its package from youtube-package. It includes
 three thumbnails with a publishing title, the description and tags. Long videos get chapters. A finished
