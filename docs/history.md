@@ -3244,14 +3244,16 @@ compared, and an optional take or rewrite is refused, with nothing stopped, when
 track. `verify` says when the subtitles aren't the placed voice's. A project with none of these files is placed as
 before: four languages of that explainer came out the same to the sample.
 
-**Evidence.** The same prompt ran with the old skill and the new one, on the mock's voice, and fresh judges who saw
-both dubs against the picture, unlabeled and in both orders, said which they would publish. On a made scene (a host in
-view, a pause, a reveal, a cut inside a line; Spanish and German) and on a minute of the explainer (nobody in view;
-English and German) the new text took 32 votes of 44, and nearly every vote the judges called clear. With the voice as
-fast as the real one had been, a line of the old text left up to 3.8 s of the picture talking to nobody; the new text's
-longest gap there was 1.4 s. The old text's votes were about wording: a phrase padded to fill a third of a second, a
-build carried over from the original. Two sentences of "The performance" answer those (read the script without the
-original beside it; a small gap costs less than a line nobody would say).
+**Evidence.** The same prompt ran with the old skill and the new one, on the mock's voice, in Claude Code (two models)
+and once in Codex. Fresh judges, one model, saw both dubs against the picture, unlabeled and in both orders, and said
+which they would publish. On a made scene (a host in view, a pause, a reveal, a cut inside a line; Spanish and German)
+and on a minute of the explainer (nobody in view; English and German) the new text took 35 votes of 48, and 14 of the
+16 the judges called clear. With the voice as fast as the real one had been, a line of the old text left up to 3.8 s of
+the picture talking to nobody; the new text's longest gap there was 1.4 s. The old text's votes were about wording: a
+phrase padded to fill a third of a second, a build carried over from the original, a count turned into nouns to fit.
+Two sentences of "The performance" answer those (read the script without the original beside it; a small gap costs less
+than a line nobody would say). Better takes cost more, inside the approved cap: 17 to 29% more credits on the made
+scene in Claude Code, twice as many in Codex.
 
 The evals' ElevenLabs mock had to be mended first. It answered every transcription with all it had said since it
 started, so the second language of any session failed its voice test. It now transcribes the audio it is sent.
