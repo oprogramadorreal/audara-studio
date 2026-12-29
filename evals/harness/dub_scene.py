@@ -220,6 +220,7 @@ def build(root: Path) -> None:
           "sky": begin[3] + 2.2, "back": begin[4] - 0.6,
           "fingers": [word(4, "nobody", k)["start"] for k in range(3)], "last": begin[5] - 0.4,
           "street": word(5, "don't")["start"] - 0.05}
+    ev["pause"] = [word(0, "broken")["end"], word(0, "but")["start"]]
     ev["in_view"] = [[0, ev["case"]], [ev["back"], ev["street"]]]
     ev["written_silence"] = [lines[1]["words"][-1]["end"] + 0.15, ev["case"]]
     ev = json.loads(json.dumps(ev), parse_float=lambda s: round(float(s), 3))
@@ -260,7 +261,20 @@ def score(root: Path, code: str, scene: Path) -> None:
     words = [w for ln in json.loads((v / "dub" / code / "data/words-placed.json").read_text(encoding="utf-8"))["lines"]
              for w in ln["words"]]
     starts = np.flatnonzero(d[1:] & ~d[:-1]) / 100
+
+    def longest(x: np.ndarray) -> list[float]:  # its length, and where
+        best, i = (0, 0), 0
+        while i < len(x):
+            j = i
+            while j < len(x) and x[j]:
+                j += 1
+            best = max(best, (j - i, i))
+            i = max(j, i + 1)
+        return [best[0] / 100, best[1] / 100]
     print(json.dumps({
+        "longest_mouth_moves_no_voice": longest(seen & o & ~d),
+        "longest_voice_over_closed_mouth": longest(seen & d & ~o),
+        "longest_quiet_in_the_pause_after_broken_s": longest(~d[span(*ev["pause"])])[0],
         "mouth_moves_no_voice_s": round(float(np.sum(seen & o & ~d)) / 100, 2),
         "voice_over_closed_mouth_s": round(float(np.sum(seen & d & ~o)) / 100, 2),
         "mouth_moves_s": round(float(np.sum(seen & o)) / 100, 2),
@@ -268,7 +282,8 @@ def score(root: Path, code: str, scene: Path) -> None:
         "speech_in_written_silence_s": round(float(np.sum(d[span(*ev["written_silence"])])) / 100, 2),
         "case_opens_at": ev["opens"],
         "words_near_reveal": [(w["w"], round(w["start"], 2)) for w in words if abs(w["start"] - ev["opens"]) < 2.5],
-        "finger_to_nearest_phrase_start_s": [round(float(starts[np.argmin(np.abs(starts - f))] - f), 2) for f in ev["fingers"]],
+        "fingers": [{"at": f, "nearest_phrase_start": round(float(starts[np.argmin(np.abs(starts - f))] - f), 2),
+                     "words": [(w["w"], round(w["start"], 2)) for w in words if abs(w["start"] - f) < 0.6]} for f in ev["fingers"]],
         "cut_to_street_at": ev["street"],
         "words_near_cut": [(w["w"], round(w["start"], 2)) for w in words if abs(w["start"] - ev["street"]) < 1.5],
     }, ensure_ascii=False, indent=1))

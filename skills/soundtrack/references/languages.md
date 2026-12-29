@@ -92,7 +92,7 @@ shape, with the real values (adapt the words; keep every part):
 >    about L, at the rate your account was billed for this narration. I won't spend more than C (you have M).
 >    It takes hours: one yes covers all 15, and I'll finish without asking again unless finishing would need
 >    more than C or something you'd decide. I adapt the wording and the delivery to each language and check them
->    against the picture, but nobody will have listened to the accent or the acting until you do.
+>    against the picture. My checks are frames and measurements: the accent and the acting are for your ear.
 >
 > Text inside the video stays in Portuguese.
 
@@ -145,8 +145,9 @@ in `dub/<code>/dub.txt`, and `narration.txt` stays the faithful one.
   words first); once the dub is placed from what it says now (`dub/<code>/dub.txt` when there is one, else
   `narration.txt`; the paragraphs it recorded, word for word, runs of spaces
   as one: "nowhere" isn't "now here"), that text timed on the
-  dubbed voice (made again after placing). `--on original` keeps the translation on the original voice
-  (subtitles over the original speech), `--on dub` insists on the dub's words; a file on the voice the language's
+  dubbed voice (made again after placing, with `--on dub`: a dub placed before its text changed is then refused,
+  not passed over for the original's voice). `--on original` keeps the translation on the original voice
+  (subtitles over the original speech); a file on the voice the language's
   `subtitles.<code>.srt` doesn't follow goes to its own `--out`, never that file (refused, naming it).
 - A translated sentence the video plays only in part (a word cut from inside, or by the video's end or a
   stretch's edge, or its parts played out of order: "car." before "Red") stops the run: its translation may no longer say what is heard ("Do not enter." with "not"

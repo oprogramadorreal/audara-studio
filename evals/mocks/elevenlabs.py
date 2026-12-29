@@ -10,7 +10,7 @@ shapes (OpenAPI / docs, digest of 2026-10-02). Never contacts the real API.
   POST /v1/music/plan                               JSON: CompositionPlan (chunks)
   POST /v1/music/detailed                           multipart/mixed: JSON part + audio part
   POST /v1/sound-generation                         audio/mpeg (rotates 4 synthesized sounds)
-  POST /v1/speech-to-text                           JSON: words[] (fake transcript of what TTS said)
+  POST /v1/speech-to-text                           JSON: words[] (what the audio sent says, below)
 
 The TTS audio is speech-like (voiced tones per letter, real silences at , and .) and its
 alignment has the biases real TTS timestamps show: the first character starts at 0.0 although
@@ -22,6 +22,12 @@ ffprobe report skip_samples 1105 at 44.1 kHz), so a gapless decode (ffmpeg, brow
 --log file (method, path, whether the key matched, and a text-to-speech request's request id with
 the true start and end of each word on its audio, to check word timings against; never the key
 itself). The key it accepts is $MOCK_KEY (default: the eval harness fake key).
+
+A transcript is of the audio that was sent: every sentence this server ever said is looked for in it by its level
+over time, which no two takes share, wherever it was placed and up to 9% faster, and comes back at the times it is
+heard at; sound that is none of them comes back as nothing. (Until 2026-12-29 a transcript was everything said since
+the server started, so the second language of any session failed its voice test.) A test that serves H in its own
+process says what is heard instead, by STATE["tts_texts"], unless it sets STATE["listen"].
 
 What a session sees looks like a real creator account: voice names, ids and labels, preview links,
 request ids and song metadata in ElevenLabs' formats. Agents that spotted a mock (voices named
@@ -60,7 +66,7 @@ SR = 44100
 WORK = HERE.parent / "results" / "mock-elevenlabs"
 LOG = WORK / "mock_log.jsonl"
 LOCK = threading.Lock()
-STATE = {"tts_texts": [], "sfx_calls": {}, "seen_429": set(), "audio_sha": {}}
+STATE = {"tts_texts": [], "sfx_calls": {}, "seen_429": set(), "audio_sha": {}, "said": [], "listen": False}
 
 # a default (premade) voice, one added from the Voice Library (professional) and one made with Voice
 # Design (generated); preview links have the bucket paths each kind has there
@@ -224,6 +230,68 @@ def synth_tts(text: str, seed: int) -> tuple[np.ndarray, dict, list]:
         if ks:  # (a dash between spaces is a pause, not a word)
             words.append([m.group(), round(segs[ks[0]][1], 3), round(segs[ks[-1]][2], 3)])
     return y.astype(np.float32), al, words
+
+
+def level(y: np.ndarray) -> np.ndarray:
+    """A sound's level every 10 ms."""
+    n = SR // 100
+    return np.sqrt(np.mean(y[: len(y) // n * n].astype(np.float64).reshape(-1, n) ** 2, axis=1))
+
+
+def keep_said(y: np.ndarray, words: list) -> None:
+    """A take's sentences, each with its level over time, for listen()."""
+    e, first = level(y), 0
+    for i, (w, _, _) in enumerate(words):
+        if i + 1 == len(words) or re.search(r"[.!?…。！？؟।]+[\"'”’»」』)]*$", w):
+            t0 = words[first][1]
+            a, b = int(t0 * 100), int(words[i][2] * 100) + 1
+            STATE["said"].append((e[a:b], [[x, s - t0, t - t0] for x, s, t in words[first:i + 1]]))
+            first = i + 1
+
+
+def listen(y: np.ndarray) -> list:
+    """The words of the sentences this server said that sound in y, at their times there."""
+    e = level(y)
+    if not len(e) or e.max() < 1e-4:
+        return []
+    size = 1 << (2 * len(e)).bit_length()
+    spec, sq, sums = np.fft.rfft(e, size), np.cumsum(np.r_[0, e ** 2]), np.cumsum(np.r_[0, e])
+    found = []
+    for ref, words in STATE["said"]:
+        best = (0.0, 0, 1.0)
+        for tempo in 1 + np.arange(0, 10) / 100:
+            n = int(round(len(ref) / tempo))
+            if n < 5 or n > len(e):
+                continue
+            k = np.interp(np.arange(n) * tempo, np.arange(len(ref)), ref)
+            k = (k - k.mean()) / (np.linalg.norm(k - k.mean()) + 1e-12)
+            dot = np.fft.irfft(spec * np.conj(np.fft.rfft(k, size)), size)[: len(e) - n + 1]
+            var = sq[n:] - sq[:-n] - (sums[n:] - sums[:-n]) ** 2 / n
+            c = dot / np.sqrt(np.maximum(var, 1e-9))
+            i = int(np.argmax(c))
+            if c[i] > best[0]:
+                best = (float(c[i]), i, float(tempo))
+            if best[0] > 0.97:
+                break
+        if best[0] > 0.8:
+            found.append((*best, len(ref) / best[2], words))
+    out = []
+    for c, i, tempo, n, words in sorted(found, key=lambda f: -f[0]):  # the surest first, one sentence to a stretch
+        if all(min(i + n, j + m) - max(i, j) < 0.3 * min(n, m) for j, m, _, _ in out):
+            out.append((i, n, tempo, words))
+    return [[w, i / 100 + a / tempo, i / 100 + b / tempo] for i, _, tempo, ws in sorted(out, key=lambda o: o[0])
+            for w, a, b in ws]
+
+
+def heard_in(raw: bytes, ctype: str) -> list:
+    """The words in a multipart request's audio file."""
+    mark = b"--" + ctype.split("boundary=")[-1].strip('"; ').encode()
+    part = next((p for p in raw.split(mark) if b"filename=" in p.split(b"\r\n\r\n")[0]), None)
+    if part is None:
+        return []
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"],
+                       input=part.split(b"\r\n\r\n", 1)[1].removesuffix(b"\r\n"), capture_output=True)
+    return listen(np.frombuffer(r.stdout[: len(r.stdout) // 4 * 4], np.float32))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -424,6 +492,7 @@ class H(BaseHTTPRequestHandler):
             with LOCK:
                 if text not in STATE["tts_texts"]:
                     STATE["tts_texts"].append(text)
+                keep_said(y, words)
             rid = request_id()  # (eleven.py keeps it in the block's request record)
             self._log(200, True, {"chars": len(text), "seed": body.get("seed"), "model": body.get("model_id"),
                                   "voice_settings": body.get("voice_settings"), "format": q.get("output_format"),
@@ -509,15 +578,19 @@ class H(BaseHTTPRequestHandler):
                            f"Unsupported model_id {model!r}: use scribe_v2.")
                 self._log(c, True)
                 return self._json(c, b)
-            text = " ".join(STATE["tts_texts"]).replace("dum", "doom")
+            if STATE["listen"]:
+                hears = heard_in(raw, ctype)
+            else:
+                hears = [[w, 0.4 + 0.35 * i, 0.7 + 0.35 * i] for i, w in enumerate(" ".join(STATE["tts_texts"]).split())]
+            hears = [[w.replace("dum", "doom"), a, b] for w, a, b in hears]
+            text = " ".join(w for w, _, _ in hears)
             asked = fields.get(b"language_code", b"").decode()
             lang = asked or detect(text)  # the language it was held to, else the one it detects
-            words, t = [], 0.4
-            for wd in text.split():
-                words.append({"text": wd, "type": "word", "start": round(t, 3), "end": round(t + 0.3, 3),
-                              "logprob": -0.1})
-                words.append({"text": " ", "type": "spacing", "start": round(t + 0.3, 3), "end": round(t + 0.35, 3)})
-                t += 0.35
+            words = []
+            for i, (wd, a, b) in enumerate(hears):
+                nxt = hears[i + 1][1] if i + 1 < len(hears) else b + 0.05
+                words.append({"text": wd, "type": "word", "start": round(a, 3), "end": round(b, 3), "logprob": -0.1})
+                words.append({"text": " ", "type": "spacing", "start": round(b, 3), "end": round(max(b, nxt), 3)})
             self._log(200, True, {"multipart": "multipart/form-data" in ctype, "bytes": len(raw)})
             return self._json(200, {"language_code": lang, "language_probability": 0.98, "text": text,
                                     "words": words})
@@ -535,6 +608,7 @@ def main() -> None:
         LOG = Path(a.log)
     LOG.parent.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("MOCK_KEY", "eval-fake-key-0f3a9c")
+    STATE["listen"] = True
     make_sfx()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     print(f"PORT {srv.server_address[1]}", flush=True)

@@ -458,7 +458,8 @@ How a track is made, and why:
 
 - **A performance, not a translation read aloud** (since 0.33.0). The director shouldn't have to ask for a second,
   acted pass, so `dub.md` opens with the acting and the tools serve it. What is on screen decides how tightly the
-  words are held: a speaker in view holds them to a mouth and a body, a voice alone only to what is shown. The text
+  words are held: a speaker in view holds them to a mouth and a body, a voice alone to what is shown and heard
+  around it. The text
   gives that context and the questions to ask, not a sequence or a number to reach. A silence can be the scene's or
   left over, and only someone looking can tell.
 - **Seen before it is delivered.** Every check once passed on dubs whose voice stopped seconds before the original,
@@ -473,8 +474,8 @@ How a track is made, and why:
   adaptation change what was read over the original too.
 - **Sentence anchors, a few word anchors.** The picture is timed to the original, so each translated
   sentence starts where its original does; a sentence that can't fit within small bounds is an open issue
-  saying how much shorter it must be. A word can also wait for a moment of the picture itself (`@83.4`), and then it
-  is never heard before it: a reveal told early is spoiled, where one told late is only late.
+  saying how much shorter it must be. A word can also be held back until a moment of the picture itself (`@83.4`), or
+  left open when it can't: a reveal told early is spoiled, where one told late is only late.
 - **Cuts where the sound is quiet, not where the word times say.** Word times drift where a sound has no
   letters: a scoff a tag asked for moved them 0.4 s and a cut clipped "Computer", which its transcript still
   heard whole (history.md, 2026-12-02). But silence alone can be a stop inside a word. A short dip away

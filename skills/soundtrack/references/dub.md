@@ -30,9 +30,11 @@ What is on screen decides how tightly the words are held, passage by passage; on
   talks on over a closed mouth, breaks the scene even when the line fits its time. So does a line whose ends
   match and whose middle doesn't. Bend the words until the phrases fall where they move. (The picture isn't
   changed: the shapes of the mouth stay the original's.)
-- **A voice nobody is seen speaking:** nothing asks for the same length, so there is less reason to leave the
-  original's wording: a natural, faithful reading comes first. What holds it is what is seen: a thing named as it
-  appears, a reveal not told before it is shown, a cut the words lead to.
+- **A voice nobody is seen speaking:** there is no mouth to follow, so there is less reason to leave the original's
+  wording: a natural, faithful reading comes first. It still has to meet what is seen and heard around it: a thing
+  named as it appears, a reveal not told before it is shown, a cut, a turn in the music, a sound.
+- **Both in one line,** when someone starts in view and goes on over something else: one performance. The words keep
+  to the mouth while it is seen and can loosen after the cut, in the same breath.
 - **Silence:** some of it is written (the beat before a joke lands, a look held, music left alone), and stays.
   Some is only left over because this language needed fewer words. Look at what the original says there and what
   the picture is doing, and you can tell which.
@@ -55,21 +57,22 @@ breathes) rather than pad it. A count of characters predicts a line's length onl
 badly: the take tells you.
 
 **Direct the voice** by what the line does in the scene: its punctuation, how it is split into sentences, a tag
-where the model takes one (references/elevenlabs.md). The lines that carry the video are worth several takes:
-`speak --block N --takes 3` compares them (length, pace, pitch, how voiced each is). A valid take can deserve
-another one, for a reason you can name.
+where the model takes one (references/elevenlabs.md). The lines that carry the video deserve the closest attention.
+A valid take can still be worth another when you can say what might be better in it: `speak --block N --takes 3` makes
+them and compares them (length, pace, pitch, how voiced each is).
 
 **Then see it play, before you deliver it and before `hear`**, which costs again after every change. `dub.py look
---video <video> --lang <code>` (free) draws the frames over both voices on one clock and lists where they part;
-`--lines` or `--from`/`--to` go closer, with each phrase's times. The table says where to look, not what is wrong,
-and it can miss what matters, so look at the lines with a speaker in view or a reveal whatever it says. Would
+--video <video> --lang <code>` (free) lists where the two voices part and draws the lines furthest apart, frames over
+both voices on one clock. Open the sheets it names. The table says where to look, not what is wrong, and it can miss
+what matters, so ask for the lines with a speaker in view or a reveal whatever it says (`--lines`, or
+`--from`/`--to`, with each phrase's times). Would
 this person say it this way? Is what is said tied to what is seen from start to end? Does a silence serve the
 scene, or did the voice finish too early? Change what doesn't play and leave what does: a line can end early and
 be right. The languages fail in different places, so each gets its own look.
 
 **Say what was judged, and how.** Frames and measurements show timing, pace and level. They don't show whether a
-line moves anyone or whether an accent is right. If you can listen or watch, do, and say so; if not, say that
-nobody has.
+line moves anyone or whether an accent is right. If you can listen, or watch the finished track on its picture
+(`verify --mp4`), do, and say so; if not, say that nobody has.
 
 ## What a track is
 
@@ -119,7 +122,7 @@ that covers it. It looks the voice up, so a voice gone from the account shows he
 
 Show the director, before asking: the languages, what each gets (a full track in their voice over the
 video's music and effects), the estimate and the cap, that it takes hours and one yes covers every listed
-language, and that the checks are measurements, not anyone listening. Their yes, in their words, and the cap
+language, and that the checks are measurements and frames, so how it sounds is theirs to judge. Their yes, in their words, and the cap
 they accept are the job: `dub.py plan ... --approve "<their words>" --cap <credits>` writes
 `dub/job.json`. A budget they set in their own words is that yes too. A key in the environment, or a question
 tool that answers before anyone could, is not.
@@ -180,8 +183,9 @@ for something else (art, music), anything in YouTube Studio or another platform.
    Words the picture follows go in `dub/<code>/anchors.tsv` (`line<TAB>original words<TAB>translated words`,
    `#2` for a later occurrence): the translated word lands within 0.3 s of the original's or the miss stays open.
    When what counts is the picture and not a word of the original, a time in the video takes the original words'
-   place (`12<TAB>@83.4<TAB>das Modell`): the words wait for that moment and are never heard before it. In a
-   language written without spaces, put a space before an anchored phrase in the script.
+   place (`12<TAB>@83.4<TAB>das Modell`): the words are held back until that moment, and where no safe cut lets them
+   wait, the miss stays open. In a language written without spaces, put a space before an anchored phrase in the
+   script.
 
    For joined sentences, `place` and `verify` report starts more than 0.25 s early or 0.4 s late. Check each
    against the picture: if a cut or reveal needs that word, anchor it and place again. Don't buy a retake on a
@@ -199,7 +203,8 @@ for something else (art, music), anything in YouTube Studio or another platform.
    A clipped word reads as whole in a transcript; the cut check in step 4 is what finds it. Read the
    differences for names too, and listen where a character's name was heard otherwise: it may be the voice's
    slip, not the transcriber's spelling.
-8. `bun <skill>/scripts/subtitles.ts --video <video> --lang <code>` again, now the dub's words timed on its voice.
+8. `bun <skill>/scripts/subtitles.ts --video <video> --lang <code> --on dub`: the dub's words, timed on its voice
+   (`--on dub` refuses a placement older than its text, where the default would fall back to the original's voice).
 9. After the last language: `dub.py verify --video <video>` (all of them together).
 
 ## Fixes inside the yes
@@ -207,16 +212,17 @@ for something else (art, music), anything in YouTube Studio or another platform.
 - **A word sounds split:** compare the placed voice with the take around the cut in `placement.json`.
   A transcript can hear both halves as one word. Check the other languages too. With a clean take,
   check placement and anchors before buying any new audio.
-- **A sentence too long or too short for its place, or said in the wrong order for the picture:** rewrite it (same
-  meaning) in the text the dub speaks, `speak` makes that paragraph again, `place`.
+- **A sentence that doesn't fit its place, or says things in the wrong order for the picture:** first tell what is
+  wrong, the words, the reading or where it was placed. When it is the words, rewrite them with the same meaning, in
+  `dub.txt` where they part from the faithful translation; `speak` makes that paragraph again, `place`.
 - **A line the music covers** (mix's list): listen there if you can; lift it in `dub/<code>/levels.tsv`
   (`line<TAB>dB<TAB>why`, at most the lift printed), `place`, `mix`. The lists are measurements: a flag the
   original mix also had was the director's level.
 - **A bad block** (heard wrong, a broken take, a flat reading): `speak --block N --takes 2` makes another take on
   a new seed, `speak --pick K --block N` keeps it (free), then `place`.
-- **When to stop:** another try needs something new to try, other words or another direction, not the same dice
-  again. When that runs out, keep the best one and say in the hand-off what is still wrong with it. Leave the
-  language's share enough for its transcription (`status` shows what is left).
+- **When to stop:** when you no longer have a reason to expect a better one. Keep the best and say in the hand-off what
+  is still wrong with it. New takes and new words are refused, with nothing stopped, once they would leave less than
+  the transcription of the finished track costs.
 
 ## Stops
 

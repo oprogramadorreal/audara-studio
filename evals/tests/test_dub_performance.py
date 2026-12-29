@@ -15,7 +15,7 @@ an open issue.
 ScriptTest, against evals/mocks/elevenlabs.py, served in-process: a dub's own script (dub.txt) buys only what it
 changes and is what the dub's subtitles say, the translation staying what the original voice's subtitles say; takes
 come back compared; one more take that would leave no room to check the track is refused without stopping the
-language; verify says when the subtitles aren't the placed voice's. Needs ffmpeg, uv and bun; no paid call. About a
+language; verify says when the subtitles aren't the placed voice's. MockTest: the mock transcribes the audio it is sent. Needs ffmpeg, uv and bun; no paid call. About a
 minute."""
 import argparse
 import importlib.util
@@ -134,7 +134,7 @@ class LookTest(unittest.TestCase):
         self.assertEqual(dub.read_json(self.v / "dub" / "en" / "placement.json")["issues"], [])
         # (drawn with no picture, it is measured, not seen)
         looked = dub.read_json(self.v / "dub" / "en" / "look.json")
-        self.assertEqual((looked["seen"], looked["voice_sha256"]), ([], dub.sha256(self.v / "dub/en/audio/voice.wav")))
+        self.assertEqual((looked["drawn"], looked["voice_sha256"]), ([], dub.sha256(self.v / "dub/en/audio/voice.wav")))
         self.assertTrue(any("no picture" in n for n in r["notes"]) and r["picture"] is None and r["sheets"], r)
 
     def test_ends_that_match_dont_hide_a_pause_in_the_wrong_place(self):
@@ -178,14 +178,52 @@ class LookTest(unittest.TestCase):
         self.assertGreater(len(list((self.root / "out/v/dub/frames").glob("*/*.jpg"))), 5)
         self.take("en", [("One.", [(0, 1)]), ("Two.", [(2, 3)])])
         self.look(lang="en", lines="2")
-        self.assertEqual(dub.read_json(self.v / "dub/en/look.json")["seen"], [2])
+        self.assertEqual(dub.read_json(self.v / "dub/en/look.json")["drawn"], [2])
         self.look(lang="en", lines="1")
-        self.assertEqual(dub.read_json(self.v / "dub/en/look.json")["seen"], [1, 2])
+        self.assertEqual(dub.read_json(self.v / "dub/en/look.json")["drawn"], [1, 2])
         r = self.look(lang="en", t_from="5.5", t_to="7.5", every=0.25)
         self.assertEqual(r["shown"], [2])
         for bad in ({"lines": "3"}, {"lines": "2-1"}, {"t_from": "9", "t_to": "8"}, {"every": 0.0}):
             with self.assertRaises(dub.Fail):
                 self.look(lang="en", **bad)
+
+    def test_what_was_looked_at_is_this_voice_on_this_picture(self):
+        self.film("v.mp4", self.LEN)
+        self.original([("Um.", [(1, 2)]), ("Dois.", [(6, 7)])])
+        self.take("en", [("One.", [(0, 1)]), ("Two.", [(2, 3)])])
+        v = dub.Video("v")
+        lang, state = dub.Lang(v, "en"), lambda: dub.looked_at(v, dub.Lang(v, "en"), dub.Original(v))
+        self.assertIsNone(state())
+        other = self.root / "out/v/dub/frames/not-ours"
+        other.mkdir(parents=True)
+        self.look(lang="en", lines="2")
+        self.assertEqual(state(), [2])
+        (lang.v.root / "out/v/v.mp4").unlink()  # (the same voice, another render)
+        self.film("v.mp4", self.LEN - 0.04)
+        self.assertIsNone(state())
+        self.look(lang="en", lines="1")
+        self.assertEqual(state(), [1])
+        self.assertEqual(sorted(len(x.name) for x in other.parent.iterdir()), [8, 12])  # its old frames, nobody else's
+
+    def test_both_voices_spans_and_the_videos_clock(self):
+        self.original([("Um.", [(1, 2)]), ("Agora isto.", [(7, 8), (8, 9)])])
+        d = self.v / "dub" / "en"
+        (d / "audio").mkdir(parents=True)
+        sf.write(str(d / "audio" / "voice.wav"), sound([(1, 2), (4, 5), (8, 9)], self.LEN), SR)
+        put(d / "data" / "words-placed.json", {"lines": [{"text": "One.", "words": timed("One.", [(1, 2)])},
+                                                         {"text": "Now this.", "words": timed("Now this.", [(4, 5), (8, 9)])}]})
+        r = self.look(lang="en", t_from="3.5", t_to="5.5")  # (it speaks there, long before the original's line)
+        self.assertEqual(r["shown"], [2])
+        self.assertFalse(any("CLOCK" in n for n in r["notes"]))
+        put(self.v / "video.json", {"fps": 30, "duration": self.LEN + 2, "audio": [{"file": "audio/mix.wav", "at": 2, "from": 0, "dur": self.LEN}]})
+        self.assertTrue(any("2.00 s later" in n for n in self.look(lang="en")["notes"]))
+
+    def test_pace_is_what_is_said_against_that_speakers_own(self):
+        o = [{"start": i * 2.0, "end": i * 2.0 + 1, "who": who, "words": [{"w": "Sim", "start": i * 2.0, "end": i * 2.0 + 1}]}
+             for i, who in enumerate(("ana", "ana", "bruno", "bruno"))]
+        d = [{**l, "words": [{**l["words"][0], "w": w, "spoken": sp}]} for l, w, sp in zip(o, ("Yes", "Yes", "Certainly", "Certainly"),
+             ("[realizing something, slowly] Yes", "Yes", "Certainly", "Certainly"))]
+        self.assertEqual([f["pace"] for f in dub.voices(o, None, d, None)], [1.0] * 4)
 
     def heard_at(self, word: str, code: str = "en") -> float:
         doc = dub.read_json(self.v / "dub" / code / "data" / "words-placed.json")
@@ -240,6 +278,30 @@ class LookTest(unittest.TestCase):
         rec = self.take("ja", [("これは模型です。", [(0, 2)]), ("終わり。", [(5, 6)])], "1\t@4\t模型\n")
         self.assertTrue(any("timed as one" in x for x in rec["issues"]), rec["issues"])
         self.assertEqual(rec["anchors"], [])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+class MockTest(unittest.TestCase):
+    def test_the_mock_transcribes_what_it_is_sent(self):
+        """What a session's runs rest on: a second language, a sentence moved, read faster and at another level, one cut."""
+        mock = load("audara_mock_elevenlabs_listen", REPO / "evals/mocks/elevenlabs.py")
+        said = {}
+        for i, t in enumerate(("Nuestro viaje empieza aquí. Este es el borde del espacio.", "Unsere Reise beginnt hier. Das ist der Rand.")):
+            y, _, words = mock.synth_tts(t, i)
+            mock.keep_said(y, words)
+            said[t[:2]] = y, words
+        de, words = said["Un"]
+        cut = int((words[3][2] + words[4][1]) / 2 * mock.SR)  # (in the pause between its two sentences)
+        faster = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(mock.SR), "-ac", "1", "-i", "-", "-af",
+                                 "atempo=1.06", "-f", "f32le", "-"], input=de[cut:].tobytes(), capture_output=True, check=True)
+        track = np.zeros(9 * mock.SR, np.float32)
+        for at, x in ((1.0, 0.4 * np.frombuffer(faster.stdout, np.float32)), (5.0, de[:cut])):  # (the second one first)
+            track[int(at * mock.SR):int(at * mock.SR) + len(x)] += x
+        got = mock.listen(track)
+        self.assertEqual(" ".join(w for w, _, _ in got), "Das ist der Rand. Unsere Reise beginnt hier.")
+        self.assertAlmostEqual(got[4][1], 5.0 + words[0][1], delta=0.03)
+        self.assertEqual(mock.listen(np.zeros(mock.SR, np.float32)), [])
+        self.assertEqual(mock.listen(mock.synth_tts("Etwas ganz anderes steht hier.", 9)[0]), [])
 
 
 SCRIPT = ["Our journey begins here, a hundred kilometers above the surface. This is the edge of space.",
@@ -318,7 +380,7 @@ class ScriptTest(unittest.TestCase):
         self.dub("place", "--lang", "es")
         self.dub("mix", "--lang", "es")
         self.assertIn("Júntalo todo, y este", self.subs())
-        self.verified("not looked at against the picture", "its subtitles say what the placed voice says")
+        self.verified("not seen against the picture", "its subtitles say what the placed voice says")
         translation = (self.v / "languages/es/narration.txt").read_bytes()
 
         # the dub departs from the translation in one paragraph: only that one is bought
@@ -336,7 +398,7 @@ class ScriptTest(unittest.TestCase):
         self.dub("look", "--lang", "es")
         self.assertTrue(self.dub("status")["rows"][0]["next"].startswith("hear"))
         # the subtitles made before it are named, then follow the script; the original voice's keep the translation
-        row = self.verified("isn't what subtitles.ts writes for the voice as placed now", "no line")
+        row = self.verified("isn't what subtitles.ts writes for the voice as placed now", "look had no picture to draw")
         self.assertEqual(row["fails"], [])
         self.assertIn("ahí lo tienes", self.subs())
         self.verified("its subtitles say what the placed voice says")
@@ -366,7 +428,7 @@ class ScriptTest(unittest.TestCase):
         (self.v / "dub/es/anchors.tsv").write_text("2\t@11\tplaneta\n", encoding="utf-8")
         self.dub("place", "--lang", "es")
         self.dub("mix", "--lang", "es")
-        self.verified("isn't what subtitles.ts writes", "not looked at against the picture")
+        self.verified("isn't what subtitles.ts writes", "not seen against the picture")
 
         # one more take that would leave nothing to check the track with: refused, and the language goes on
         jf = self.v / "dub/job.json"
@@ -377,7 +439,13 @@ class ScriptTest(unittest.TestCase):
         before = self.paid()
         self.assertIn("not made", self.dub("speak", "--lang", "es", "--block", "2", "--takes", "3", ok=(5,))["message"])
         self.assertEqual(self.paid(), before)
-        self.assertFalse(json.loads(jf.read_text(encoding="utf-8"))["languages"]["es"].get("stopped"))
+        # nor other words, while the ones it has can still be checked
+        own.write_text(SPOKEN[0] + "\n\nY ahora júntalo todo: ahí lo tienes, nuestro planeta.\n", encoding="utf-8")
+        self.assertIn("not made", self.dub("speak", "--lang", "es", ok=(5,))["message"])
+        self.verified("it can't be made for the placed voice")  # (never passed over for the original's voice)
+        own.write_text("\n\n".join(SPOKEN) + "\n", encoding="utf-8")
+        self.assertEqual(self.paid(), before)
+        self.assertFalse(json.loads(jf.read_text(encoding="utf-8"))["languages"]["es"].get("stops"))
         self.mock.STATE["tts_texts"][:] = SPOKEN
         self.assertGreater(self.dub("hear", "--lang", "es")["similarity"], 0.85)
 
