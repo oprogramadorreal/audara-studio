@@ -42,8 +42,9 @@ What is on screen decides how tightly the words are held, passage by passage; on
 **The words are yours to adapt.** Change the sentence's build, its idioms and its order; add or drop words;
 say it the way that person would say it in that language. Look up what you aren't sure of: how people there
 really say it, a reference, a name's sound. An expression is sometimes best kept as it is and sometimes best
-swapped for a local one. Facts, names, numbers, promises, and wording the director chose on purpose stay
-accurate, and their own script is never edited.
+swapped for a local one. Then read your script without the original beside it: what was only carried over word for
+word shows. Facts, names, numbers, promises, and wording the director chose on purpose stay accurate, and their own
+script is never edited.
 
 `languages/<code>/narration.txt` is the faithful translation, which people read over the original voice too. Where
 the performance needs other words, the dub gets its own script, `dub/<code>/dub.txt`, paragraph for paragraph:
@@ -53,8 +54,8 @@ no second file.
 **Speaking time cuts both ways.** A line too long for its place gets squeezed; one written tight to be safe leaves
 the picture talking to nobody. Write for the time the original takes where the picture needs it. When a take comes
 out short there, say the line more fully (what the tight version dropped, a slower read, a pause where the picture
-breathes) rather than pad it. A count of characters predicts a line's length only roughly, and a short line's
-badly: the take tells you.
+breathes) rather than pad it: a small gap costs less than a line nobody would say. A count of characters predicts a
+line's length only roughly, and a short line's badly: the take tells you.
 
 **Direct the voice** by what the line does in the scene: its punctuation, how it is split into sentences, a tag
 where the model takes one (references/elevenlabs.md). The lines that carry the video deserve the closest attention.

@@ -286,7 +286,9 @@ director coming back another day would: it knows only what the project wrote dow
 key and logs every request the session makes, so a grader can see that nothing was spent before the user
 said yes; a text-to-speech request's log line also gives where each word really sounds on its audio, to
 check words.json against. The mock's MP3s carry the gapless header ElevenLabs' do (an Info tag with the
-encoder delay, which ffmpeg and browsers drop). The no-key cases run the mock too, with no key
+encoder delay, which ffmpeg and browsers drop). It transcribes the audio it is sent, in the language it hears, and
+`MOCK_PACE=1.5` in the environment makes it speak as fast as some real clones do, which leaves a dub's lines short of
+the original's. The no-key cases run the mock too, with no key
 (`"key": false`): a request made anyway reaches the mock, not ElevenLabs, and shows in its log.
 `"mock": "openai-images"` (or a list of both) does the same for image generation with
 `evals/mocks/openai_images.py` and `mock-images.jsonl`: `imagegen.py` talks to it through

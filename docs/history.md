@@ -3222,3 +3222,44 @@ come out worse without the rounds is the director's to judge: nothing here measu
 
 Turned down: a flag or a setting in the plugin, since the director's words are enough and any harness can carry them,
 and fewer rounds when asked, since they asked for the workflow whole.
+
+## A dub is a performance (0.33.0, 2026-12-29)
+
+**What prompted it.** The director's dubs came back good and still needed a second pass. A line named a 3D model before
+it appeared, a short opening sounded translated, a character finished early and went on moving its mouth in silence.
+Asking the agent to act the part, adapt the words and make better takes fixed each one. The director asked for that to
+be the first delivery, in every language, without having to ask.
+
+**What the dubs already made showed.** Fifteen dubs of an 8-minute narrated explainer had passed every check with no
+open issue and transcripts of 98 to 99.6%. Yet between 1 and 20 of their 35 lines, depending on the language, stopped
+more than a second before the original, one by six seconds. The translations had been written tight, to fit, as the
+text asked. Nothing in the tool or the guidance looked at the result beside the picture, and one text served as both the
+translation and the dub's script, so every adaptation also changed the subtitles over the original voice.
+
+**What changed.** `dub.md` opens with "The performance": see the original first, let what is on screen decide how
+tightly the words are held, adapt, direct, see the dub play before it is transcribed, and say what was judged and how.
+`dub.py look` draws the frames over both voices on one clock and lists where they part. `dub/<code>/dub.txt` holds the
+dub's words where they leave the translation. An anchor can wait for a moment of the picture (`@83.4`). Takes come back
+compared, and an optional take or rewrite is refused, with nothing stopped, when it would leave too little to check the
+track. `verify` says when the subtitles aren't the placed voice's. A project with none of these files is placed as
+before: four languages of that explainer came out the same to the sample.
+
+**Evidence.** The same prompt ran with the old skill and the new one, on the mock's voice, and fresh judges who saw
+both dubs against the picture, unlabeled and in both orders, said which they would publish. On a made scene (a host in
+view, a pause, a reveal, a cut inside a line; Spanish and German) and on a minute of the explainer (nobody in view;
+English and German) the new text took 32 votes of 44, and nearly every vote the judges called clear. With the voice as
+fast as the real one had been, a line of the old text left up to 3.8 s of the picture talking to nobody; the new text's
+longest gap there was 1.4 s. The old text's votes were about wording: a phrase padded to fill a third of a second, a
+build carried over from the original. Two sentences of "The performance" answer those (read the script without the
+original beside it; a small gap costs less than a line nobody would say).
+
+The evals' ElevenLabs mock had to be mended first. It answered every transcription with all it had said since it
+started, so the second language of any session failed its voice test. It now transcribes the audio it is sent.
+
+**Not run or left out.** No paid voice was generated for this, so how a directed take sounds is still for an ear. The
+mock's voice is tones: it shows words and times, not acting. The other task evals.
+
+Turned down: predicting a line's length from its text (about 10% off on those dubs, and wrong about half the short
+lines), stretching a voice to fill its time, a share of the original's speech a dub has to cover, raising an early end as
+an open issue (an agent would obey it, and an early end can be right), and several voices in `dub.py`, which stays the
+director's call on how a cap holds.

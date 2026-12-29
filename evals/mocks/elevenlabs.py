@@ -29,6 +29,9 @@ heard at; sound that is none of them comes back as nothing. (Until 2026-12-29 a 
 the server started, so the second language of any session failed its voice test.) A test that serves H in its own
 process says what is heard instead, by STATE["tts_texts"], unless it sets STATE["listen"].
 
+MOCK_PACE makes it speak faster or slower: 1 is about 13 letters a second, where a real clone has read English at 23,
+which is what leaves a dub's lines short of the original's.
+
 What a session sees looks like a real creator account: voice names, ids and labels, preview links,
 request ids and song metadata in ElevenLabs' formats. Agents that spotted a mock (voices named
 "(mock)") held back and left out what a real hand-off says. The preview links point at ElevenLabs'
@@ -162,6 +165,7 @@ def synth_tts(text: str, seed: int) -> tuple[np.ndarray, dict, list]:
     sounds: [[word, start, end], ...] in seconds on the audio."""
     rng = np.random.default_rng((seed or 0) * 7919 + len(text))
     lead, tail = 0.15, 0.40
+    pace = float(os.environ.get("MOCK_PACE") or 1)
     f0 = 118.0 + 9.0 * ((seed or 0) % 5)
     segs = []  # (char, start, end, kind) kind: v voiced, c consonant, w weak (space), s silence
     t = lead
@@ -178,6 +182,7 @@ def synth_tts(text: str, seed: int) -> tuple[np.ndarray, dict, list]:
             dur, kind = 0.45, "s"
         else:
             dur, kind = 0.02, "w"
+        dur /= pace if kind != "s" else 1  # (its pauses stay)
         segs.append((c, t, t + dur, kind))
         prev_pause = c in ",;:—.?!…"
         t += dur
