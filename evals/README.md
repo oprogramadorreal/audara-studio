@@ -206,7 +206,9 @@ a budget, and no key (`cv-images-offered`, `cv-images-used`, `cv-images-no-key`)
 asking for a stop there, which is made as asked (`cv-opening-runs-on`, which takes hours and isn't in
 `run-tasks.sh`'s default list), a director who asks for the MP4 up front and gets the preview first, the render
 waiting for their yes to what they watched, or who says not to wait (`cv-render-waits-for-yes`,
-`cv-render-no-review`), a photographic 3D shot asked
+`cv-render-no-review`), one who asks for the critics with the build and not with the piece after it
+(`cv-critics-on-request`, which takes hours and isn't in the default list either; every case that doesn't ask
+for critics checks that none ran), a photographic 3D shot asked
 for by its subject and its move (`cv-photoreal-shot`: the realism kit, judged blind with `--without` on how
 photographic its frames read, and like the showreels not in `run-tasks.sh`'s default list; `cv-title-card` checks the
 kit stays out of a piece that doesn't ask for it). The `vi-` cases stand

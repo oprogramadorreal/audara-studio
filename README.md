@@ -64,11 +64,14 @@ Open an empty folder and ask:
 > make a 20-second video showing why the sky is blue, with music and sound effects
 
 The agent shows a short plan, gives you a preview link and builds while you watch; redirect it whenever you
-like. It ends with the video in the preview and a critic's review, and offers to render. Give notes by time
-(ask for another critic's review whenever you want one), and once you've watched the version you want, say
-"approved" or "render it" for the MP4, which comes with a contact sheet, a poster frame and a quality report
-(or say "render it without waiting for my review" in your first message to get it in one go). The project's own README has the
-two commands to watch and render it yourself.
+like. It ends with the video in the preview and offers to render. Give notes by time, and once you've watched
+the version you want, say "approved" or "render it" for the MP4, which comes with a contact sheet, a poster
+frame and a quality report (or say "render it without waiting for my review" in your first message to get it in
+one go). The project's own README has the two commands to watch and render it yourself.
+
+The agent checks its own work. For independent critics as well, add "run your critics on it" to a request:
+fresh agents review the video, on a longer one a second round checks the fixes, and the render gets a review
+first. It takes longer.
 
 Bring a song and it cuts the picture to it:
 

@@ -233,4 +233,5 @@ The end card or the video's description carries the credits the licences require
 ## Checking
 
 Look at every image before it goes in (the script prints "not looked at yet"), and judge it in motion in the
-composite, not alone: stills at the moments it moves, a draft clip, and the critic's full-cut round.
+composite, not alone: stills at the moments it moves and a draft clip (and the critic's full-cut
+round, when one was asked for).

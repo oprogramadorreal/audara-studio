@@ -198,8 +198,8 @@ the number jumps anyway, and the two frames are compared by eye instead (`stills
 
 The treatment sets the pacing from the piece and its music; there is no default number of compositions or
 longest hold. A music video can hold a composition for bars, an explainer holds while a line is read, a short
-loop can be one continuous move. Deliberate holds go into the treatment, so the critic reads the QC report's
-holds as intended. Commercial pacing is an optional preset with numbers of its own
+loop can be one continuous move. Deliberate holds go into the treatment, so the QC report's holds read as
+intended, to you and to a critic. Commercial pacing is an optional preset with numbers of its own
 (`references/treatment-template.md`, "The commercial preset").
 
 ## Motion blur

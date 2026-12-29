@@ -104,8 +104,8 @@ HyperFrames, a small page around its `<hyperframes-player>` element can call `se
   frames and blinking titles hide there. Tile the stills into a sheet labelled with times, a cut per row,
   look at it, and keep stills and sheets in `out/<video>/`: they are part of the work shown. The commands
   are under the dated facts.
-- The critic loop in `references/critique.md` is unchanged; give the critic the framework's still and
-  render commands so it picks its own times. Deliver the render with the QC report's numbers, the sheet
+- The critic loop in `references/critique.md` is unchanged, and runs only when the director asks; give the
+  critic the framework's still and render commands so it picks its own times. Deliver the render with the QC report's numbers, the sheet
   and a poster frame. With no `verify.json`, pass the cut times, computed from the timing data:
   `uv run <skill>/scripts/qc.py out/<video>/<video>.mp4 --cuts 3.9,8.1,12.4`; without them, blank frames
   at a cut are reported as mid-video.

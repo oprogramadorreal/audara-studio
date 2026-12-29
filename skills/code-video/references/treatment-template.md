@@ -248,8 +248,8 @@ several rows.
 
 Empty frames tend to appear at cuts, where one scene's exit meets another's entrance, so the storyboard
 makes the first frame (often the thumbnail) and both sides of every cut finished compositions, and nothing
-passes through an empty frame unless its row says so. Whether a fresh critic reads the storyboard before
-anything is built depends on the piece: `references/critique.md`, "Cadence".
+passes through an empty frame unless its row says so. When the director asked for critics, whether one reads
+the storyboard before anything is built depends on the piece: `references/critique.md`, "Cadence".
 
 ## The sync map
 
@@ -327,7 +327,7 @@ ask the lead for changes there.
 ## The commercial preset
 
 Off unless the director asks for punchy, commercial pacing. For an ad or a promo, offer it in the brief as
-one option and say what it would change. A `Preset: commercial` line turns it on, and the critic then holds
+one option and say what it would change. A `Preset: commercial` line turns it on, and your review, or a critic's, then holds
 the video to it, reading the QC report's holds (the frozen total and the longest hold) against these
 numbers. It comes from commercials made under client review (motion-video-kit, MIT):
 
@@ -345,8 +345,8 @@ Mark such a hold in its row, so the frozen time in the QC report reads as a choi
 
 The render comes with its evidence in `out/<video>/`: the MP4, contact sheets with time labels (the whole
 video, and `sheet --cuts`: frame 0, the last frame and five frames around every cut), a poster frame
-(`render.ts poster`), the QC report (`<skill>/scripts/qc.py`) and the critic's verdict
-(`references/critique.md`, "Delivery"). Keep it all: it is what the director checks and what a later
+(`render.ts poster`), the QC report (`<skill>/scripts/qc.py`) and, when critics were asked
+for, the critic's verdict (`references/critique.md`, "Delivery"). Keep it all: it is what the director checks and what a later
 session compares against. Work-in-progress clips (`--draft`) need none of it. The **Deliver** line adds
 only what this video needs beyond that, such as another format, a 4K master or captions.
 A 4K master known from the start is the final render's size. It lets what is made once (a generated image, a clip
@@ -361,7 +361,7 @@ timeline, the sound and every fix; the scenes lay it out for its own frame, with
 hierarchy that reads top to bottom, and type at its minimum size inside its safe area. A project made in
 one format has only that one's in `docs/STYLE.md`: copy the new format's row from the Layout tables in
 `references/style-template.md` there first (Reels keeps 200 px clear on the right, not the left's 60). The Deliver line names it, the storyboard says what changes in that format
-when something does, and it gets its own sheets, QC and full-cut critic round on its own draft.
+when something does, and it gets its own sheets and QC on its own draft, with a full-cut critic round when critics were asked for.
 
 ## Example: a 15-second pool reopening teaser
 

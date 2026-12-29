@@ -197,8 +197,8 @@ keeps its file workflow. Never package its parent by mistake or create an editab
 In the user's language, give each part a line or so, even in a brief reply. Lead with their decisions
 still open (the pick, a test where eligible, the AI disclosure, an opening that doesn't pay off). Put
 those atop `NOTES.md` too. Give your pick and why, each option's idea, the title and two runners-up with
-lengths, the description's first line and any chapters, files and preview images, what the check and
-critic found, and costs. For a narrow request cover only the parts they asked for.
+lengths, the description's first line and any chapters, files and preview images, what the check
+found (and the critic, or that none ran), and costs. For a narrow request cover only the parts they asked for.
 Record their decisions in their words in `NOTES.md`, channel-wide ones in `docs/CHANNEL.md`. Keep the
 video's treatment as it was.
 

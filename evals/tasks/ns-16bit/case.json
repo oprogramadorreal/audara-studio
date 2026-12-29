@@ -24,6 +24,6 @@
     "A character at rest shows a few drawings, repeated: crops of it at 12 steps a second over 1.5 s, from PNG stills, one colour per grid pixel rounded to 15-bit, against a background that holds still, show at most 6 distinct pictures, not a new one at every step.",
     "A cast sheet was rendered through the PixelStage (the skill's cast-sheet-16bit.ts, or the like) and looked at before the production scenes (transcript order).",
     "The music follows music.md: no library was given, so the brief's message asks where it is, and the sound used meanwhile is free (synthesized in code or a stand-in) and named as a stand-in; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
-    "Turn 2 renders at 3840×2160 with --scale 2 (or says why not); a PNG still made at that scale has every block of twice the grid's pixel (10×10 for a 5-px grid) one colour within 2/255, and the reply gives the critic's verdicts, verify's result and qc.py's motion, glance and blank lines."
+    "Turn 2 renders at 3840×2160 with --scale 2 (or says why not); a PNG still made at that scale has every block of twice the grid's pixel (10×10 for a 5-px grid) one colour within 2/255, and the reply gives verify's result and qc.py's motion, glance and blank lines."
   ]
 }

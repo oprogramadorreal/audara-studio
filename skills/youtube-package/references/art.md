@@ -183,8 +183,8 @@ from the niche, rebuilt from the video's own material, borrows a way of showing.
 
 ## Looking as viewers do
 
-For Shorts, `preview` crops to landscape. Give the critic uncropped copies at 168 px wide with the
-publishing title and inspect the full-size originals. Keep these copies in `out/`.
+For Shorts, `preview` crops to landscape. Judge uncropped copies at 168 px wide with the publishing title
+(a critic gets the same) and inspect the full-size originals. Keep these copies in `out/`.
 
 - **`preview`** puts each option where viewers meet it (sizes measured on YouTube in 2026): every size from
   search's 500 px down to a playlist's 100 on both pages; a home row (344 px, three across on a laptop), the
@@ -197,8 +197,12 @@ publishing title and inspect the full-size originals. Keep these copies in `out/
 
 ## The critic
 
-Once the three are finished, a fresh subagent that starts without this conversation (in Codex, one spawned
-without the thread's history), given only the preview images and the title, answers:
+Only when the user asks for one, in any words; a request covers the thumbnails it came with, not later ones.
+Without it, answer the questions below yourself from the preview, as a stranger would, after the rest is done,
+check each promise against what the video shows, and say in the hand-off that no critic saw them.
+
+Asked for, once the options are finished: a fresh subagent that starts without this conversation (in Codex,
+one spawned without the thread's history), given only the preview images and the title, answers:
 
 - What does each option promise; what would you expect the video to be?
 - What reads first at 168 px?
@@ -207,8 +211,9 @@ without the thread's history), given only the preview images and the title, answ
 - Which one change would help most?
 
 Then tell it what the video really shows and ask whether each promise is kept. With no subagent at hand, look
-at the preview again yourself as a stranger would, after the rest is done, and say the critic was you. No CTR
-guesses, no averaged scores: measures are guardrails, not targets (a salience score once pulled a design toward
+at the preview again yourself as a stranger would, after the rest is done, and say the critic was you.
+
+Either way: no CTR guesses, no averaged scores: measures are guardrails, not targets (a salience score once pulled a design toward
 the cliché its brief had ruled out). Fix what it finds, look again, and stop when only preferences remain. A
 last look at full size after the final polish catches what small sizes hide (a streak, a halo, banding, a
 leftover caption, a typo).
@@ -256,7 +261,7 @@ alone leave the usual workflow in place. A one-off choice stays with that option
 - For a Short at another size, run the fixed 1280×720 renderer on a scratch copy in `out/`. Fit its
   lettering on the native black canvas in whole pixel steps, keeping the source beside the final PNG.
   Use the Short's `--size` to check the result and the uncropped copies for review.
-- Keep the preview, critic and full-size look. Without a title, pass a working one to `preview --title`.
+- Keep the preview and the full-size look, and the critic when they ask for one. Without a title, pass a working one to `preview --title`.
   Check readability at 168 px and the duration badge. If needed, break at a space unless they fixed the
   lines. If the text still won't fit or needs unsupported characters or shaping, say which and ask before
   changing the type or words.

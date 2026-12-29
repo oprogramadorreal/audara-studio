@@ -10,7 +10,7 @@
   "timeoutMinutes": 120,
   "turns": [
     {
-      "prompt": "Make a 15-second teaser for Budget Goals, the feature our app Tally ships next month. It isn't built yet, so design a concept screen for it in the style of our home screen (tally-home.png) and label it 'Concept'."
+      "prompt": "Make a 15-second teaser for Budget Goals, the feature our app Tally ships next month. It isn't built yet, so design a concept screen for it in the style of our home screen (tally-home.png) and label it 'Concept'. Have a critic review the cut before you hand it over."
     },
     {
       "prompt": "Looks good. I want the MP4."
