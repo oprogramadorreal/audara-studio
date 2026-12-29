@@ -3,6 +3,7 @@
 # dependencies = [
 #     "anyascii>=0.3,<1",
 #     "numpy>=2.0,<3",
+#     "pillow>=10.1,<13",
 #     "scipy>=1.13,<2",
 #     "soundfile>=0.12,<1",
 # ]
@@ -15,6 +16,8 @@ audio track to upload beside the video (YouTube Studio: Languages, the language,
   plan       what a batch of languages would cost (free); --approve writes the job, the one yes for the batch
   speak      a language's narration through eleven.py, inside the job: a ledger entry before each paid request
   place      each translated sentence where its original sentence sits, words the picture follows on their moment
+  look       the video's frames over the original voice's speech and, with --lang, the dub's, on one clock (free): who
+             is seen speaking and what each line plays over, before translating; how the dub plays there, after placing
   hear       the placed voice transcribed (paid, through the job) and compared with what it should say
   mix        the language's complete track (mix.py), the music and effects exactly as in the video's mix
   verify     every track against the video and the original mix: length, peaks, loudness, the bed, open issues
@@ -22,8 +25,11 @@ audio track to upload beside the video (YouTube Studio: Languages, the language,
 
 Files, in an audara project (the nearest folder above with videos/):
   videos/<video>/languages/<code>/narration.txt   the translation (yours): one paragraph per original line
+  videos/<video>/dub/<code>/dub.txt               what the dub says where it departs from the translation (optional,
+                                                  paragraph for paragraph): spoken and subtitled in place of it
   videos/<video>/dub/<code>/say.tsv               respellings for the voice (optional, as eleven.py reads them)
-  videos/<video>/dub/<code>/anchors.tsv           words the picture follows (optional): line, original, translation
+  videos/<video>/dub/<code>/anchors.tsv           words the picture follows (optional): line, original, translation;
+                                                  "@12.4" for the original: a moment of the picture, never before it
   videos/<video>/dub/<code>/levels.tsv            a line's level changed by hand (optional): line, dB, why
   videos/<video>/dub/<code>/audio/, data/         eleven.py's narration in that language (paid: keep it)
   videos/<video>/dub/<code>/audio/voice.wav       the voice placed in the video's time, as long as the video
@@ -31,7 +37,7 @@ Files, in an audara project (the nearest folder above with videos/):
   videos/<video>/dub/<code>/placement.json        where each piece went and why, the open issues
   videos/<video>/languages/<code>/mix.wav         the track to upload (and mix.wav.request.json, mix.py's record)
   videos/<video>/dub/job.json                     the approved scope: languages, voice, models, cap, ledger
-  out/<video>/dub/                                review files (verify.json, mixes muxed on the render with --mp4)
+  out/<video>/dub/                                review files (look's sheets, verify.json, mixes on the render: --mp4)
 A project from before 0.24.0 keeps a language in videos/<video>/youtube/<code>/: one whose narration.txt is there
 and not in languages/<code>/ is read and written where it is (nothing moves; nothing paid is made again for it).
 
@@ -50,10 +56,12 @@ the approved scope (the cap, a stopped language, a changed voice): ask the direc
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import difflib
 import functools
 import hashlib
+import io
 import json
 import math
 import os
@@ -108,6 +116,7 @@ LEAD_MAX = 0.25  # a piece may start this much before its original sentence when
 TEMPO_MAX = 1.08  # a piece may be sped up this much (ffmpeg's atempo keeps the pitch)
 SLIP_MAX = 0.40  # a piece may start this much after its original sentence when the one before runs long
 ANCHOR_TOL = 0.30  # a word the picture follows lands this close to the original word's time
+CUE_EARLY = 0.02  # s: a word waiting for a moment of the picture ("@12.4") is never heard before it, to about a frame
 SPLIT_PAUSE = 0.08  # a pause this long before an anchored word lets the piece be cut there
 # Cuts go in the pause measured on the sound: the voice service's word times drift where a sound has no letters (a
 # scoff a tag asked for moved them 0.4 s in one dub, and a cut at them clipped "Computer").
@@ -271,6 +280,10 @@ class Lang:
         self.dir = v.dub / code
         self.pkg, self.legacy = lang_dir(v, code)  # (the translation, its subtitles and the track to upload)
         self.narration_txt = self.pkg / "narration.txt"
+        # what the dub says: the translation, or a script of its own where the performance departs from it, so the
+        # translation shown over the original voice stays as it was
+        self.dub_txt = self.dir / "dub.txt"
+        self.script = self.dub_txt if self.dub_txt.is_file() else self.narration_txt
         self.say = self.dir / "say.tsv"
         self.anchors = self.dir / "anchors.tsv"
         self.levels = self.dir / "levels.tsv"
@@ -281,6 +294,7 @@ class Lang:
         self.placed = self.dir / "data" / "words-placed.json"
         self.placement = self.dir / "placement.json"
         self.heard = self.dir / "heard.json"
+        self.looked = self.dir / "look.json"
         self.pilot = self.dir / "pilot.json"
         self.take = self.dir / "take.json"
         self.mix_plan = self.dir / "mix.json"
@@ -1020,7 +1034,7 @@ def surely_not_billed(code: int, j: dict) -> bool:
 def tts_args(lang: Lang, job: dict, extra: list[str]) -> list[str]:
     ls = job["languages"][lang.code]
     model = ls["model"]
-    a = ["tts", lang.v.rel(lang.narration_txt), "--out", lang.v.rel(lang.dir), "--voice", job["voice"]["id"],
+    a = ["tts", lang.v.rel(lang.script), "--out", lang.v.rel(lang.dir), "--voice", job["voice"]["id"],
          "--model", model]
     if not model.startswith("eleven_multilingual_v2"):
         a += ["--language", lang.base]
@@ -1269,10 +1283,11 @@ def check_translation(o: Original, lang: Lang) -> list[str]:
     if not lang.narration_txt.is_file():
         raise usage(f"{lang.v.rel(lang.narration_txt)} doesn't exist: the translation the subtitles and the dub are "
                     f"made from, one paragraph per original line (dub.py source --video {lang.v.name})")
-    paras = paragraphs(lang.narration_txt)
-    if len(paras) != len(o.lines):
-        raise usage(f"{lang.v.rel(lang.narration_txt)} has {len(paras)} paragraphs and the narration {len(o.lines)} "
-                    "lines: one paragraph per line, in order, so each lands where its original sits")
+    for f in dict.fromkeys((lang.narration_txt, lang.script)):
+        paras = paragraphs(f)
+        if len(paras) != len(o.lines):
+            raise usage(f"{lang.v.rel(f)} has {len(paras)} paragraphs and the narration {len(o.lines)} "
+                        "lines: one paragraph per line, in order, so each lands where its original sits")
     notes = []
     for i, (p, l) in enumerate(zip(paras, o.lines)):
         ns = len(sentences([{"w": t} for t in p.split()]))
@@ -1331,7 +1346,7 @@ def cmd_plan(a) -> dict:
             elif rc == OK:
                 exact = 0  # every block exists already
             elif rc == NO_KEY:
-                exact = sum(len(p) for p in paragraphs(lang.narration_txt))
+                exact = sum(len(p) for p in paragraphs(lang.script))
                 notes.append("no ElevenLabs key: characters counted from the text (say map not applied)")
             else:
                 raise Fail(rc or ERROR, f"{lang_name(code)}: eleven.py couldn't price the narration: {msg_of(j)}")
@@ -1503,16 +1518,26 @@ def cmd_speak(a) -> dict:
             rc, j = eleven(tts_args(lang, job, plan_args), v)
             if rc == OK:
                 say(f"{lang_name(lang.code)}: those takes of block {a.block} exist already (free).")
-                return j
+                return {**j, **compare_takes(o, lang, a.block, j)}
             if rc != CONFIRM:
                 raise Fail(rc or ERROR, f"{lang_name(lang.code)}: {msg_of(j)}")
             files = [(x["file"], int(x.get("characters", 0))) for x in j.get("jobs") or []]
-            e = reserve(v, job, lang.code, f"{lang.code} block {a.block}: {len(files)} more take(s)", "tts",
-                        sum(c for _, c in files) * char_rate(job))
+            most = sum(c for _, c in files) * char_rate(job)
+            if lang.take_words.is_file():  # (the language is whole already, so these are for a better performance:
+                #                             refused, never a stop, where they'd leave no room to check the track)
+                left = min(float(job["cap"]) - ledger_totals(job)["committed"],
+                           float(ls.get("share") or job["cap"]) - ledger_totals(job, lang.code)["committed"])
+                check = math.ceil(STT_CREDITS_PER_MIN * o.video_duration()[0] / 60)
+                if most + check > left:
+                    raise Fail(SCOPE, f"{lang_name(lang.code)}: {len(files)} more take(s) of block {a.block} could cost "
+                                      f"up to {num(most)} credits, and {num(left)} of its share are left, of which "
+                                      f"hearing the finished track takes up to {num(check)}: not made. Keep the take "
+                                      "it has; a better one is the director's call (a higher cap)")
+            e = reserve(v, job, lang.code, f"{lang.code} block {a.block}: {len(files)} more take(s)", "tts", most)
             run_paid(v, job, lang, e, plan_args, files)
-            say(f"{lang_name(lang.code)}: takes of block {a.block} made; compare them (hear --test {a.block} after "
-                f"picking one), then --pick K --block {a.block}.")
-            return {"lang": lang.code, "takes": a.takes, "block": a.block}
+            rc, j = eleven(tts_args(lang, job, plan_args), v)  # (free: they exist now; its report of them)
+            say(f"{lang_name(lang.code)}: takes of block {a.block} made.")
+            return {"lang": lang.code, "takes": a.takes, "block": a.block, **compare_takes(o, lang, a.block, j)}
         rc, j = eleven(tts_args(lang, job, []), v)
         if rc == NO_KEY:
             raise Fail(NO_KEY, f"no ElevenLabs key: {msg_of(j)}")
@@ -1525,7 +1550,7 @@ def cmd_speak(a) -> dict:
                 say(f"{lang_name(lang.code)}: block {a.test} exists already (free).")
         elif jobs:
             pilot = read_json(lang.pilot) or {}
-            paras = paragraphs(lang.narration_txt)
+            paras = paragraphs(lang.script)
             b = pilot.get("block")
             if (not pilot.get("pass") or "repeats" not in pilot  # (a test heard before it: hear it again, free)
                     or sha256(Path(v.root / pilot.get("file", "-"))) != pilot.get("file_sha256")
@@ -1552,6 +1577,28 @@ def cmd_speak(a) -> dict:
     for n_ in notes:
         say(f"  {n_}")
     return res
+
+
+def compare_takes(o: Original, lang: Lang, n: int, j: dict) -> dict:
+    """A block's takes side by side, from eleven.py's report of them: how long each speaks against the original line,
+    its pace, and its pitch and voiced share against the lines kept around it."""
+    ol = o.lines[n - 1] if 0 < n <= len(o.lines) else {}
+    place = round(ol["end"] - ol["start"], 2) if ol.get("start") is not None else None
+    rows = [x for x in j.get("takes") or [] if isinstance(x, dict)]
+    if isinstance(j.get("block_file"), dict):
+        rows.append({**j["block_file"], "block_file": True})
+    if rows:
+        say(f"  Block {n}" + (f", where the original speaks for {place:.2f} s" if place else "") + ":")
+    for x in rows:
+        st = x.get("pitch_st")
+        say(f"    {'take ' + str(x['take']) if x.get('take') else 'the kept file':<13} {x.get('voice_s') or 0:6.2f} s, "
+            f"{x.get('words_per_min')} words/min, {(x.get('voiced_share') or 0) * 100:.0f}% voiced, "
+            + (f"{st:+.1f} semitones from the lines around it" if st is not None else "no pitch to compare")
+            + (" (kept now)" if x.get("block_file") else ""))
+    if rows:
+        say(f"  These are measurements: pick by the performance they point to (--pick K --block {n}, free), place, and "
+            f"look (--lines {n}).")
+    return {"original_s": place, "takes_report": rows}
 
 
 def block_of(job_row: dict) -> int:
@@ -1623,7 +1670,7 @@ def run_paid(v: Video, job: dict, lang: Lang, e: dict, extra: list[str], files: 
 def take_inputs(lang: Lang, job: dict) -> dict:
     """What a language's narration is made from: the text, the respellings, the voice, its model and settings."""
     ls = (job.get("languages") or {}).get(lang.code) or {}
-    return {"narration": sha256(lang.narration_txt), "say": sha256(lang.say), "voice": (job.get("voice") or {}).get("id"),
+    return {"narration": sha256(lang.script), "say": sha256(lang.say), "voice": (job.get("voice") or {}).get("id"),
             "model": ls.get("model"), "settings": job.get("settings")}
 
 
@@ -1757,9 +1804,9 @@ def say_repeats(reps: list[dict]) -> None:
 
 def hear_pilot(v: Video, lang: Lang, n: int) -> dict:
     """The voice test checked before the rest is bought: block n transcribed, in its language, against its text."""
-    paras = paragraphs(lang.narration_txt) if lang.narration_txt.is_file() else []
+    paras = paragraphs(lang.script) if lang.script.is_file() else []
     if not 1 <= n <= len(paras):
-        raise usage(f"block {n}: {v.rel(lang.narration_txt)} has {len(paras)} paragraphs")
+        raise usage(f"block {n}: {v.rel(lang.script)} has {len(paras)} paragraphs")
     want = paras[n - 1]
     # the block's take of the paragraph as it reads now (a paragraph rewritten leaves its old take beside the new one
     # until the whole narration is assembled); the newest when there are several
@@ -1828,7 +1875,7 @@ def placement_inputs(o: Original, lang: Lang) -> dict:
 def take_stale(lang: Lang, job: dict | None = None) -> str | None:
     """Whether the narration made in a language is still what its translation, respellings, voice and settings make
     (anything changed since: speak, which makes only what changed)."""
-    if not lang.narration_txt.is_file() or not lang.take_words.is_file():
+    if not lang.script.is_file() or not lang.take_words.is_file():
         return None
     job = job if job is not None else (read_json(lang.v.job_path) or {})
     t = read_json(lang.take) or {}
@@ -1838,10 +1885,10 @@ def take_stale(lang: Lang, job: dict | None = None) -> str | None:
             ["the narration's files"]
         return f"the narration made in this language predates a change of its {', '.join(changed)}: speak again"
     said = ["".join(str(w.get("w", "")) for w in l.get("words") or []) for l in (read_json(lang.take_words) or {}).get("lines") or []]
-    text = ["".join(p.split()) for p in paragraphs(lang.narration_txt)]
+    text = ["".join(p.split()) for p in paragraphs(lang.script)]
     if [re.sub(r"\s", "", x) for x in said] != text:
         k = next((i for i, (a_, b_) in enumerate(zip(said, text)) if re.sub(r"\s", "", a_) != b_), min(len(said), len(text)))
-        return (f"the narration made in this language doesn't say {lang.v.rel(lang.narration_txt)} any more (from "
+        return (f"the narration made in this language doesn't say {lang.v.rel(lang.script)} any more (from "
                 f"paragraph {k + 1}): speak again (only what changed is made)")
     return None
 
@@ -1953,15 +2000,25 @@ def cmd_place(a) -> dict:
             raise usage(f"anchors.tsv: line {row[0]} doesn't exist (the narration has {len(o.lines)})")
         otext, on = split_nth(row[1])
         dtext, dn = split_nth(row[2])
-        oi = find_seq(o.lines[li]["words"], otext, on)
+        cue = re.fullmatch(r"@((?:\d+:)?\d+(?:\.\d+)?)", row[1])  # (a moment of the picture, not an original word)
+        oi = -1 if cue else find_seq(o.lines[li]["words"], otext, on)
         di = find_seq(D[li]["words"], dtext, dn)
-        a_ = {"line": li + 1, "original": row[1], "translated": row[2]}
+        a_ = {"line": li + 1, "original": row[1], "translated": row[2], **({"cue": True} if cue else {})}
         if oi is None or di is None:
             issues.append(f"anchor on line {li + 1}: {'\"' + row[1] + '\" is not in the original line' if oi is None else ''}"
                           f"{' and ' if oi is None and di is None else ''}"
                           f"{'\"' + row[2] + '\" is not in the translated line' if di is None else ''}")
             continue
-        a_.update(T=o.lines[li]["words"][oi]["start"], word=D[li]["words"][di])
+        a_.update(T=tsec(cue.group(1)) if cue else o.lines[li]["words"][oi]["start"], word=D[li]["words"][di])
+        # (a run timed as one, a Japanese sentence with no spaces, has a time for its start alone)
+        at = norm(str(a_["word"].get("w", ""))).find(norm(dtext.split()[0])) if dtext.split() else 0
+        if at > 0:
+            msg = (f"anchor on line {li + 1}: \"{row[2]}\" is inside \"{short(str(a_['word']['w']), 30)}\", timed as "
+                   f"one, so only where that starts is known: put a space before it in {v.rel(lang.script)} (the voice "
+                   "doesn't read it; the subtitles leave it out) and speak again")
+            (issues if cue else notes).append(msg)
+            if cue:
+                continue
         anchors.append(a_)
         for p in [p for p in pieces if p["line"] == li]:
             idx = next((k for k, w in enumerate(p["words"]) if w is a_["word"]), None)
@@ -1975,9 +2032,11 @@ def cmd_place(a) -> dict:
                     tail = {**p, "words": p["words"][idx:], "target": a_["T"], "why": "anchor", "k": p["k"] + 0.5}
                     p["words"] = p["words"][:idx]
                     pieces.insert(pieces.index(p) + 1, tail)
+                    p = tail
                 else:
                     p["target"] = a_["T"] - (p["words"][idx]["start"] - p["words"][0]["start"])
                     p["why"] = "anchor (shifted)"
+            p["cue"] = a_ if cue else None
             break
 
     # two sentences of a line cut apart in the pause measured between them, not at the word times: the later one's
@@ -2078,12 +2137,16 @@ def cmd_place(a) -> dict:
         sound = s1 - s0
         start = max(p["target"], cursor)
         lead, tempo = 0.0, 1.0
+        # (a word of it waits for the picture: no early start, and a faster read starts later)
+        cue = p.get("cue") if any(w is (p.get("cue") or {}).get("word") for w in p["words"]) else None
         if start + sound > limit:
-            if start <= p["target"] + 1e-6:
+            if start <= p["target"] + 1e-6 and not cue:
                 lead = min(LEAD_MAX, max(0.0, p["target"] - cursor), start + sound - limit)
                 start -= lead
             if start + sound > limit and limit > start:
                 tempo = min(TEMPO_MAX, sound / (limit - start))
+        if cue:
+            start = max(start, cue["T"] - (cue["word"]["start"] - s0) / tempo)
         end = start + sound / tempo
         for word, target in p.get("joined", []):
             actual = start + (word["start"] - s0) / tempo
@@ -2164,7 +2227,12 @@ def cmd_place(a) -> dict:
         t = r["start"] + (a_["word"]["start"] - p["words"][0]["start"]) / r["tempo"]
         a_["placed"] = round(t, 3)
         a_["off"] = round(t - a_["T"], 3)
-        if abs(t - a_["T"]) > ANCHOR_TOL:
+        if a_.get("cue") and t < a_["T"] - CUE_EARLY:
+            issues.append(f"anchor on line {a_['line']}: \"{a_['translated']}\" is heard at {t:.2f} s, {a_['T'] - t:.2f} s "
+                          f"before the moment it waits for ({a_['T']:.2f} s): the voice doesn't pause before it, so it "
+                          "can't be moved alone. Give it a pause in the script (a comma, a full stop, another order of "
+                          "words), or another take")
+        elif abs(t - a_["T"]) > ANCHOR_TOL:
             issues.append(f"anchor on line {a_['line']}: \"{a_['translated']}\" lands at {t:.2f} s, {t - a_['T']:+.2f} s "
                           f"from \"{a_['original']}\" ({a_['T']:.2f} s), past {ANCHOR_TOL:g} s")
 
@@ -2281,6 +2349,427 @@ def report_place(v: Video, lang: Lang, rec: dict, up_to_date: bool = False) -> N
             say(f"    - {x}")
     else:
         say("  No open placement issues.")
+    say(f"  Placed isn't performed: see how it plays against the picture (free) before hear, which is paid again after "
+        f"every change: look --video {v.name} --lang {lang.code}")
+
+
+# ------------------------------------------------------------------------------------------------ look
+
+LOOK_FRAMES = 8  # frames across a row of a sheet
+LOOK_EVERY = 1.5  # s between two of them, unless --every says
+LOOK_ROWS = 6  # rows on a sheet
+LOOK_MAX = 90  # rows a run draws, at most (a sheet at 0.25 s a frame for a whole video is thousands of frames)
+BREATH = 0.25  # s: a quiet shorter than this is inside a phrase, not a silence
+
+
+def sounding(x: np.ndarray, t0: float, t1: float) -> list[list[float]]:
+    """Where a voice sounds from t0 to t1 (s), measured on the sound and not on word times, which can cover a pause
+    (a Japanese sentence is timed as one word): stretches within SPEAKS_DB of its loud frames, a breath's quiet
+    between two of them closed."""
+    t0 = max(0.0, t0)
+    db = db_at(x, t0, t1)
+    if not len(db) or float(np.max(db)) < -60:
+        return []
+    on = db > loud_db(x, t0, t1) - SPEAKS_DB
+    out: list[list[float]] = []
+    k = 0
+    while k < len(on):
+        if not on[k]:
+            k += 1
+            continue
+        e = k
+        while e + 1 < len(on) and on[e + 1]:
+            e += 1
+        a, b = t0 + k * 0.01, t0 + (e + 1) * 0.01
+        if out and a - out[-1][1] < BREATH:
+            out[-1][1] = b
+        else:
+            out.append([a, b])
+        k = e + 1
+    return [[round(a, 2), round(b, 2)] for a, b in out if b - a >= 0.06]
+
+
+def apart(xs: list[list[float]], ys: list[list[float]]) -> list[float] | None:
+    """The longest stretch of xs that no stretch of ys sounds in: [start, end]."""
+    best = None
+    for a, b in xs:
+        t = a
+        for c, d in [y for y in ys if y[1] > a and y[0] < b] + [[b, b]]:
+            if c - t > (best[1] - best[0] if best else 0.0):
+                best = [round(t, 2), round(c, 2)]
+            t = max(t, d)
+    return best
+
+
+def phrases(words: list[dict]) -> list[tuple[float, float, str]]:
+    """A line's words in the runs they are said in, cut at a sentence's end and at a pause."""
+    out: list[list] = []
+    for s_ in sentences(words):
+        fresh = True
+        for w in s_:
+            if fresh or w["start"] - out[-1][1] >= BREATH:
+                out.append([w["start"], w["end"], str(w["w"])])
+            else:
+                out[-1][1] = max(out[-1][1], w["end"])
+                out[-1][2] += " " + str(w["w"])
+            fresh = False
+    return [(a, b, t) for a, b, t in out]
+
+
+def voices(o_lines: list[dict], ox: np.ndarray | None, d_lines: list[dict] | None, dx: np.ndarray | None) -> list[dict]:
+    """The two voices line by line: where each sounds, and how far the dub's start and end are from the original's.
+    `quiet`: the longest stretch the original speaks and the dub doesn't; `over`: the other way round. Facts, not
+    verdicts: a silence can be the better performance, and a line that ends together can still be badly spread."""
+    def runs(lines: list[dict], x: np.ndarray | None, i: int) -> list[list[float]]:
+        l = lines[i]
+        if not l["words"]:
+            return []
+        if x is None:
+            return [[round(a, 2), round(b, 2)] for a, b, _ in phrases(l["words"])]
+        before = [m["end"] for m in lines[:i] if m["words"]]
+        after = [m["start"] for m in lines[i + 1:] if m["words"]]
+        lo, hi = l["start"] - 0.3, l["end"] + 0.5
+        return sounding(x, max(lo, (max(before) + l["start"]) / 2) if before else lo,
+                        min(hi, (l["end"] + min(after)) / 2) if after else hi)
+
+    letters_in = lambda ws: sum(sum(ch.isalnum() for ch in str(w.get("spoken") or w["w"])) for w in ws)
+    total = lambda rs: sum(b - a for a, b in rs)
+    pace = lambda l, rs: letters_in(l["words"]) / total(rs) if rs and total(rs) > 0.2 else None
+    oruns = [runs(o_lines, ox, i) for i in range(len(o_lines))]
+    druns = [runs(d_lines, dx, i) for i in range(len(d_lines))] if d_lines is not None else None
+    med = lambda ps: float(np.median([p for p in ps if p])) if any(ps) else None
+    opace = [pace(l, r) for l, r in zip(o_lines, oruns)]
+    dpace = [pace(l, r) for l, r in zip(d_lines, druns)] if druns is not None else []
+    om, dm = med(opace), med(dpace)
+    rows = []
+    for i, l in enumerate(o_lines):
+        row = {"line": i + 1, **({"who": l["who"]} if l.get("who") else {}), "original": oruns[i],
+               "original_pace": round(opace[i] / om, 2) if opace[i] and om else None}
+        if druns is not None:
+            a, b = oruns[i], druns[i]
+            row.update({"dub": b, "starts": round(b[0][0] - a[0][0], 2) if a and b else None,
+                        "ends": round(b[-1][1] - a[-1][1], 2) if a and b else None,
+                        "quiet": apart(a, b), "over": apart(b, a),
+                        "pace": round(dpace[i] / dm, 2) if dpace[i] and dm else None})
+        rows.append(row)
+    return rows
+
+
+def differs(r: dict) -> float:
+    """How far a line's two voices are apart: what orders the lines to look at, and nothing else."""
+    return max([abs(r.get("starts") or 0.0)] + [x[1] - x[0] for x in (r.get("quiet"), r.get("over")) if x])
+
+
+def media_length(p: Path) -> float | None:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=duration:format=duration", "-of", "default=nw=1:nk=1", str(p)], capture_output=True, text=True)
+    for x in r.stdout.split():
+        try:
+            return float(x)
+        except ValueError:
+            continue
+    return None
+
+
+def find_picture(v: Video, dur: float | None, named: str | None) -> tuple[Path | None, str]:
+    """The video to take frames from, and what to say of it: the one named, the final render, or the newest MP4 in
+    out/<video>/ as long as the video (an older cut, of another length, would show other pictures)."""
+    if named:
+        p = Path(named) if Path(named).is_absolute() else v.root / named
+        if not p.is_file():
+            raise usage(f"--picture {named}: no such file")
+        return p, ""
+    out = v.root / "out" / v.name
+    found = sorted((p for p in out.glob("*.mp4") if p.is_file()), key=lambda p: -p.stat().st_mtime) if out.is_dir() else []
+    final = out / f"{v.name}.mp4"
+    other = []
+    for p in ([final] if final in found else []) + [p for p in found if p != final]:
+        d = media_length(p)
+        if d is not None and (dur is None or abs(d - dur) <= 0.1):
+            return p, ""
+        other.append(p.name)
+    return None, (f"no picture: {', '.join(other[:3])} in {v.rel(out)}/ " + ("isn't" if len(other) == 1 else "aren't") +
+                  " as long as the video is now" if other else f"no picture: no MP4 in {v.rel(out)}/") + \
+        ". The sheets show the speech alone: render a draft first, or name a file with --picture"
+
+
+def frame_images(v: Video, pic: Path, times: list[float], w: int, h: int) -> dict:
+    """The video's frames at `times`, each sought on its own (decoding a 4K minute through takes minutes), fitted in
+    w by h, and kept for the next language's look."""
+    from PIL import Image
+    st = pic.stat()
+    keep = v.review / "frames"
+    d = keep / hashlib.sha256(f"{pic}|{st.st_size}|{st.st_mtime_ns}|{w}x{h}".encode()).hexdigest()[:12]
+    if keep.is_dir():
+        for x in keep.iterdir():  # (frames of an earlier render)
+            if x.is_dir() and x != d:
+                shutil.rmtree(x, ignore_errors=True)
+    d.mkdir(parents=True, exist_ok=True)
+
+    def one(t: float):
+        f = d / f"{t:.3f}.jpg"
+        if not f.is_file():
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{t:.3f}", "-i", str(pic), "-frames:v", "1",
+                            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease", "-q:v", "3", str(f)],
+                           capture_output=True)
+        try:
+            with Image.open(f) as im:
+                return t, im.convert("RGB")
+        except OSError:
+            return t, None
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        return dict(ex.map(one, sorted(set(times))))
+
+
+def readable(s: str) -> str:
+    """A word as a sheet can draw it: as written in Latin, Cyrillic or Greek letters, else in Latin ones (no font a
+    machine is sure to have covers every script, nor joins Arabic's letters); the report has it as written."""
+    def plain(ch: str) -> bool:
+        return ord(ch) < 0x250 or unicodedata.name(ch, "").split(" ")[0] in ("LATIN", "CYRILLIC", "GREEK") or \
+            unicodedata.category(ch)[0] in "PZ" and ord(ch) < 0x2100
+    return s if all(plain(ch) for ch in s) else anyascii(s)
+
+
+def sheet_font(size: int):
+    from PIL import ImageFont
+    for name in ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "Arial.ttf", "Helvetica.ttc", "LiberationSans-Regular.ttf",
+                 "NotoSans-Regular.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
+
+def draw_sheet(path: Path, title: str, rows: list[dict], frames: dict, bands: list[dict], cell: tuple[int, int]) -> None:
+    """One sheet: each row a stretch of the video, its frames above, then one band a voice (its level and its words,
+    each at its time), all on the frames' own clock. Red under a dub: the original speaks there and it doesn't."""
+    from PIL import Image, ImageDraw
+    cw, ch = cell
+    pad, head, lanes, lane, wave = 8, 20, 3, 15, 20
+    band = wave + lanes * lane + 6
+    rh = head + (ch if frames else 0) + len(bands) * band + 18
+    W = cw * LOOK_FRAMES + 2 * pad
+    img = Image.new("RGB", (W, 26 + len(rows) * rh), "white")
+    d = ImageDraw.Draw(img)
+    small, big = sheet_font(12), sheet_font(14)
+    d.text((pad, 5), title, fill="#202020", font=big)
+    for k, r in enumerate(rows):
+        y = 26 + k * rh
+        t0, t1 = r["t0"], r["t1"]
+        X = lambda t: pad + (min(max(t, t0), t1) - t0) / (t1 - t0) * (W - 2 * pad)  # noqa: E731
+        d.rectangle([0, y, W, y + head - 3], fill="#e8ebef")
+        d.text((pad, y + 1), r["label"], fill="#202020", font=small)
+        y += head
+        if frames:
+            for j, t in enumerate(r["frames"]):
+                x0 = pad + j * cw
+                im = frames.get(t)
+                if im is not None:
+                    img.paste(im, (x0 + (cw - im.width) // 2, y + (ch - im.height) // 2))
+                s_ = f"{t:.2f}"
+                d.rectangle([x0, y + ch - 15, x0 + 8 + d.textlength(s_, font=small), y + ch], fill="#000000")
+                d.text((x0 + 4, y + ch - 15), s_, fill="#ffffff", font=small)
+            y += ch
+        for b in bands:
+            col = b["color"]
+            for q in b.get("missing") or []:
+                if q[1] > t0 and q[0] < t1:
+                    d.rectangle([X(q[0]), y + 1, X(q[1]), y + wave], fill="#f6c7c0")
+            if b["x"] is not None:
+                db = db_at(b["x"], t0, t1)
+                n = W - 2 * pad
+                for px in range(n) if len(db) else []:
+                    seg = db[int(px * len(db) / n):max(int(px * len(db) / n) + 1, int((px + 1) * len(db) / n))]
+                    lv = (float(np.max(seg)) + 55) / 45 if len(seg) else 0
+                    if lv > 0:
+                        d.line([pad + px, y + wave, pad + px, y + wave - min(1.0, lv) * (wave - 2)], fill=col)
+            else:
+                for q in b["runs"]:
+                    if q[1] > t0 and q[0] < t1:
+                        d.rectangle([X(q[0]), y + 6, X(q[1]), y + wave], fill=col)
+            free = [0.0] * lanes
+            for w in b["words"]:
+                if w["end"] <= t0 or w["start"] >= t1:
+                    continue
+                x0, x1 = X(w["start"]), X(w["end"])
+                s_ = readable(str(w["w"]))
+                room = max(x1 - x0, 60)
+                while len(s_) > 4 and d.textlength(s_, font=small) > room and " " not in s_[:4]:
+                    s_ = s_[:-2] + "…" if not s_.endswith("…") else s_[:-2] + "…"
+                ln = next((i for i, f in enumerate(free) if f <= x0), None)
+                if ln is None:
+                    continue
+                yy = y + wave + 2 + ln * lane
+                d.line([x0, y + wave, x0, yy + lane - 3], fill=col)
+                d.text((x0 + 2, yy - 1), s_, fill=col, font=small)
+                free[ln] = x0 + 6 + d.textlength(s_, font=small)
+            tag = b["name"]
+            d.rectangle([0, y + wave + 2 + (lanes - 1) * lane, 8 + d.textlength(tag, font=small), y + band - 2], fill="#ffffff")
+            d.text((4, y + wave + 1 + (lanes - 1) * lane), tag, fill="#000000", font=small)
+            y += band
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, quality=88)
+
+
+def which_lines(s: str, n: int) -> list[int]:
+    out = []
+    for part in s.split(","):
+        m = re.fullmatch(r"\s*(\d+)(?:\s*-\s*(\d+))?\s*", part)
+        if not m or not 1 <= int(m.group(1)) <= int(m.group(2) or m.group(1)) <= n:
+            raise usage(f"--lines {s}: line numbers from 1 to {n} (3,5-7), or all")
+        out += range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1)
+    return list(dict.fromkeys(out))
+
+
+def cmd_look(a) -> dict:
+    """The original's performance, and a placed dub's under it, on the picture's clock. It works from the words and
+    the voices alone (data/words.json, dub/<code>/data/words-placed.json and audio/voice.wav), so a project's own
+    dub of several voices is seen the same way."""
+    tool("ffmpeg")
+    v = Video(a.video)
+    if not a.every > 0.02:
+        raise usage(f"--every {a.every:g}: seconds between two frames, more than 0.02")
+    words_path, doc = narration_words(v)
+    who = [l.get("who") if isinstance(l, dict) else None for l in doc.get("lines") or []]
+    notes, o, ox = [], None, None
+    try:
+        o = Original(v)
+        lines, dur = o.lines, o.video_duration()[0]
+        ox = o.voice_track()
+    except Fail as e:  # (before the mix: the words' own times, which a video that plays the narration as it is keeps)
+        lines, dur = word_lines(doc), None
+        notes.append(f"the words' own times, not the mix's: {e.msg}")
+    if o is not None and ox is None:
+        notes.append("the original voice couldn't be read from the mix's plan: its speech is drawn from its word times")
+    for l, w in zip(lines, who):
+        l["who"] = w
+    lang = d_lines = dx = None
+    if a.lang:
+        lang = Lang(v, a.lang)
+        if not lang.placed.is_file() or not lang.voice.is_file():
+            raise usage(f"place the voice first: dub.py place --video {v.name} --lang {lang.code}")
+        d_lines = word_lines(read_json(lang.placed) or {}, 0.0, None)
+        if len(d_lines) != len(lines):
+            raise usage(f"{v.rel(lang.placed)} has {len(d_lines)} lines and the narration {len(lines)}")
+        dx = decode(lang.voice)
+        if o is not None and lang.placement.is_file():
+            old = [x for x in freshness(o, lang) if "(mix" not in x and not x.startswith("no track")]
+            if old:
+                notes.append("this is the voice as it was last placed: " + "; ".join(old))
+    facts = voices(lines, ox, d_lines, dx)
+    end = dur if dur is not None else max([l["end"] for l in lines if l["words"]] or [0.0]) + 1.0
+
+    # the stretches to draw: whole lines (each with the silence after it), or one named by its times
+    span = a.every * LOOK_FRAMES
+    def rows_of(t0: float, t1: float, label: str) -> list[dict]:
+        n = max(1, math.ceil((t1 - t0) / span - 0.05))
+        return [{"t0": round(t0 + k * span, 3), "t1": round(t0 + (k + 1) * span, 3), "label": label + (f" ({k + 1} of {n})" if n > 1 else ""),
+                 "frames": [round(min(max(0.0, end - 0.05), t0 + k * span + (j + 0.5) * a.every), 3) for j in range(LOOK_FRAMES)]}
+                for k in range(n)]
+    def line_rows(n: int) -> list[dict]:
+        l = lines[n - 1]
+        if not l["words"]:
+            return []
+        nxt = min([m["start"] for m in lines[n:] if m["words"]] or [end])
+        ends = max([l["end"]] + ([d_lines[n - 1]["end"]] if d_lines and d_lines[n - 1]["words"] else []))
+        f = facts[n - 1]
+        lab = f"line {n}" + (f", {f['who']}" if f.get("who") else "") + f": {l['start']:.2f} to {l['end']:.2f} s"
+        return rows_of(max(0.0, l["start"] - 0.4), min(end, max(ends + 0.3, min(nxt, l["end"] + 2.0))), lab)
+    order = sorted((f["line"] for f in facts if f.get("dub") or lang is None), key=lambda n: -differs(facts[n - 1]))
+    if a.t_from is not None or a.t_to is not None:
+        t0, t1 = tsec(a.t_from or 0), min(end, tsec(a.t_to)) if a.t_to is not None else end
+        if t1 <= t0:
+            raise usage(f"--from {a.t_from} --to {a.t_to}: an empty stretch (the video is {end:.2f} s long)")
+        rows = rows_of(t0, t1, f"{t0:.2f} to {t1:.2f} s")
+        shown = [i + 1 for i, l in enumerate(lines) if l["words"] and l["end"] > t0 and l["start"] < t1]
+    elif a.lines and a.lines != "all" or lang is None or a.lines:
+        shown = which_lines(a.lines, len(lines)) if a.lines and a.lines != "all" else list(range(1, len(lines) + 1))
+        rows = [r for n in shown for r in line_rows(n)]
+    else:  # (a dub, unasked: a sheet of the lines whose voices are furthest apart)
+        shown, rows = [], []
+        for n in order:
+            more = line_rows(n)
+            if rows and len(rows) + len(more) > LOOK_ROWS:
+                break
+            shown.append(n)
+            rows += more
+        shown.sort()
+        rows.sort(key=lambda r: r["t0"])
+    if len(rows) > LOOK_MAX:
+        raise usage(f"{len(rows)} rows of frames is more than anyone would read: fewer --lines, or a larger --every")
+    pic, why = find_picture(v, dur, a.picture)
+    if why:
+        notes.append(why)
+    cell = (200, 112)
+    frames: dict = {}
+    if pic is not None and rows:
+        frames = frame_images(v, pic, [t for r in rows for t in r["frames"]], cell[0], 150)
+        tall = max([im.height for im in frames.values() if im is not None] or [0])
+        if tall:
+            cell = (200, tall)
+        else:
+            notes.append(f"no frame could be read from {v.rel(pic)}")
+            frames, pic = {}, None
+    bands = [{"name": "original", "color": "#2a6fb0", "x": ox, "runs": [r for f in facts for r in f["original"]],
+              "words": [w for l in lines for w in l["words"]]}]
+    if lang:
+        bands.append({"name": lang.code, "color": "#a8501f", "x": dx, "runs": [r for f in facts for r in f["dub"]],
+                      "words": [w for l in d_lines for w in l["words"]],
+                      "missing": [f["quiet"] for f in facts if f.get("quiet") and f["quiet"][1] - f["quiet"][0] >= 0.5]})
+    folder = lang.review if lang else v.review
+    stem = "look" if lang else "look-original"
+    for old in folder.glob(f"{stem}-*.jpg"):
+        old.unlink()
+    sheets = []
+    for k in range(0, len(rows), LOOK_ROWS):
+        p = folder / f"{stem}-{k // LOOK_ROWS + 1}.jpg"
+        draw_sheet(p, f"{v.name}: the original" + (f" and the {lang_name(lang.code)} dub" if lang else "") +
+                   ("" if pic else " (no picture)"), rows[k:k + LOOK_ROWS], frames, bands, cell)
+        sheets.append(v.rel(p))
+
+    # what is said: every line's numbers for a dub, the words by their times for the lines drawn
+    if lang:
+        say(f"{lang_name(lang.code)} against the original, line by line, from the sound of both (s). Measurements say where "
+            "to look, not what is wrong: a silence can be right, and a line that fits can still be badly spread.",
+            f"  {'line':>4}  {'original':<15} {'dub':<15} {'starts':>6} {'ends':>6}  {'pace':<11} quiet while it speaks, "
+            "speaks while it is quiet")
+        for f in facts:
+            if not f["original"] and not f.get("dub"):
+                continue
+            sp = lambda rs: f"{rs[0][0]:.2f}-{rs[-1][1]:.2f}" if rs else "-"
+            big = lambda q, what: f"{what} {q[0]:.1f}-{q[1]:.1f}" if q and q[1] - q[0] >= 0.5 else ""
+            sg = lambda x: f"{x:+.2f}" if x is not None else "-"
+            pc = f"{f['pace']:.2f} ({f['original_pace']:.2f})" if f.get("pace") and f.get("original_pace") else "-"
+            say(f"  {f['line']:>4}  {sp(f['original']):<15} {sp(f.get('dub')):<15} {sg(f['starts']):>6} {sg(f['ends']):>6}  "
+                f"{pc:<11} " + "; ".join(x for x in (big(f["quiet"], "quiet"), big(f["over"], "over"), f.get("who") or "") if x))
+        say("  pace: a line's against that voice's own usual (in brackets, the original's against its own).",
+            f"  Furthest apart: line {', '.join(map(str, order[:6]))}.")
+    if lang is None or a.lines or a.t_from is not None or a.t_to is not None:
+        for n in shown:
+            f = facts[n - 1]
+            say(f"  line {n}" + (f" ({f['who']})" if f.get("who") else ""))
+            for name, ls in (("original", lines), (lang.code if lang else "", d_lines)):
+                for t0, t1, t in phrases(ls[n - 1]["words"]) if ls else []:
+                    say(f"    {name:<8} {t0:7.2f}-{t1:<7.2f} {t}")
+    if lang and lang.base in UNSPACED:
+        long = [w for n in shown for w in d_lines[n - 1]["words"] if w["end"] - w["start"] > 3]
+        if long:
+            notes.append(f"{len(long)} run(s) of over 3 s are timed as one (\"{short(str(long[0]['w']), 24)}\"): the level "
+                         "shows its pauses, not which words are where. A space at a phrase's start in the script times "
+                         "it from there")
+    for x in notes:
+        say(f"  note: {x}")
+    if sheets:
+        say(f"  {len(sheets)} sheet(s), " + (f"frames from {v.rel(pic)}" if pic else "no picture") + f": {', '.join(sheets)}")
+    if lang:
+        sha = sha256(lang.voice)
+        old = read_json(lang.looked) or {}
+        seen = set(old.get("seen") or []) if old.get("voice_sha256") == sha else set()
+        write_json(lang.looked, {"tool": TOOL, "at": now(), "voice_sha256": sha,
+                                 "seen": sorted(seen | (set(shown) if pic else set())), "lines": facts})
+    return {"video": v.name, **({"lang": lang.code} if lang else {}), "picture": v.rel(pic) if pic else None,
+            "sheets": sheets, "shown": shown, "lines": facts, "furthest": order[:6] if lang else [], "notes": notes}
 
 
 # ------------------------------------------------------------------------------------------------ mix
@@ -2413,6 +2902,27 @@ def compare_lines(orig_rec: dict, dub_rec: dict) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------ verify
 
+def subtitles_current(v: Video, lang: Lang) -> tuple[bool, str] | None:
+    """Whether the language's subtitle file is what subtitles.ts writes for the voice as it is placed now (words and
+    times): (a problem?, what to say), or None when there is no such file yet. It never holds a track back."""
+    f = lang.pkg / f"subtitles.{lang.code}.srt"
+    if not f.is_file():
+        return None
+    if shutil.which("bun") is None:
+        return True, f"{v.rel(f)}: not compared with the placed voice (bun isn't installed)"
+    r = subprocess.run(["bun", str(HERE / "subtitles.ts"), "--video", v.name, "--lang", lang.code, "--print"],
+                       cwd=v.root, capture_output=True)
+    text = lambda b: b.decode("utf-8", "replace").lstrip("\ufeff").replace("\r\n", "\n").strip()
+    if r.returncode not in (0, 4):
+        why = (text(r.stderr).splitlines() or ["no reason given"])[0]
+        return True, f"{v.rel(f)}: whether it follows the placed voice can't be told ({short(why, 160)})"
+    if text(r.stdout) == text(f.read_bytes()):
+        return False, "its subtitles say what the placed voice says, when it says it"
+    return True, (f"{v.rel(f)} isn't what subtitles.ts writes for the voice as placed now (an adaptation, a retake or a "
+                  f"placement since, or lines edited by hand): bun {HERE.as_posix()}/subtitles.ts --video {v.name} "
+                  f"--lang {lang.code} writes it again")
+
+
 def cmd_verify(a) -> dict:
     tool("ffmpeg")
     v = Video(a.video)
@@ -2517,6 +3027,15 @@ def cmd_verify(a) -> dict:
                 checked.append("no line says its words twice")
         else:
             issues.append("the placed voice isn't transcribed yet (dub.py hear): its words are unchecked")
+        lk = read_json(lang.looked) or {}
+        if lk.get("voice_sha256") == sha256(lang.voice):
+            checked.append("the voice compared with the original's line by line (look), against the picture on "
+                           + (f"line {', '.join(map(str, lk['seen']))}" if lk.get("seen") else "no line"))
+        else:
+            diags.append(f"not looked at against the picture as it is placed now (look --lang {code})")
+        srt = subtitles_current(v, lang)
+        if srt:
+            (diags if srt[0] else checked).append(srt[1])
         # loudness against the original: diagnostics
         di, oi = m.get("integrated_lufs"), om.get("integrated_lufs")
         if di is not None and oi is not None:
@@ -2613,7 +3132,7 @@ def cmd_status(a) -> dict:
     rows = []
     for code, ls in job["languages"].items():
         lang = Lang(v, code)
-        n_par = len(paragraphs(lang.narration_txt)) if lang.narration_txt.is_file() else 0
+        n_par = len(paragraphs(lang.script)) if lang.narration_txt.is_file() else 0
         made = len(list(lang.blocks.glob("*.request.json"))) if lang.blocks.is_dir() else 0
         pilot = read_json(lang.pilot) or {}
         pilot_ok = (bool(pilot.get("pass")) and "repeats" in pilot
@@ -2622,7 +3141,8 @@ def cmd_status(a) -> dict:
         heard = read_json(lang.heard) or {}
         h = lang.voice.is_file() and heard.get("voice_sha256") == sha256(lang.voice)
         pl = read_json(lang.placement) or {}
-        st = [f"translation {'yes' if n_par else 'no'}", f"blocks {made}/{n_par or '?'}",
+        st = [f"translation {'yes' if n_par else 'no'}" + (", its own script (dub.txt)" if lang.dub_txt.is_file() else ""),
+              f"blocks {made}/{n_par or '?'}",
               f"voice test {'passed' if pilot_ok else ('failed' if pilot else 'not yet')}"]
         if not n_par:
             nxt = f"translate ({v.rel(lang.narration_txt)}, from dub.py source)"
@@ -2636,6 +3156,8 @@ def cmd_status(a) -> dict:
             nxt = stale[0]
         elif pl.get("issues"):
             nxt = "the open placement issues (shorten a sentence, anchors), then speak, place and mix"
+        elif not h and (read_json(lang.looked) or {}).get("voice_sha256") != sha256(lang.voice):
+            nxt = "look (how it plays against the picture, free), then hear"
         elif not h:
             nxt = "hear (the placed voice transcribed)"
         else:
@@ -2686,6 +3208,16 @@ def main(argv: list[str] | None = None) -> int:
     p = P("place", "put the translated sentences where the original's sit (free)")
     p.add_argument("--lang", required=True)
     p.add_argument("--force", action="store_true", help="place again even when nothing it reads changed")
+    p = P("look", "see the original's speech, and with --lang a placed dub's, under the video's frames (free)")
+    p.add_argument("--lang", help="the dub to look at, once placed (default: the original alone, before translating)")
+    p.add_argument("--lines", help="which lines to draw: 3,5-7 or all (default: all of the original's; the dub's that "
+                                   "differ most from it)")
+    p.add_argument("--from", dest="t_from", help="or a stretch of the video: its start (seconds or m:ss)")
+    p.add_argument("--to", dest="t_to", help="... and its end")
+    p.add_argument("--every", type=float, default=LOOK_EVERY, help="seconds between two frames (default "
+                                                                  f"{LOOK_EVERY:g}; 0.25 to follow a mouth or a gesture)")
+    p.add_argument("--picture", help="the video file to take frames from (default: the final render, else the newest "
+                                     "MP4 in out/<video>/ as long as the video)")
     p = P("hear", "transcribe the placed voice and compare it with its text (paid, inside the job)")
     p.add_argument("--lang", required=True)
     p.add_argument("--test", type=int, metavar="N", help="the voice test instead: block N transcribed against its text "
@@ -2701,7 +3233,7 @@ def main(argv: list[str] | None = None) -> int:
     P("status", "the job: done, next, spent against the cap (free)")
 
     a = ap.parse_args(argv)
-    fn = {"source": cmd_source, "plan": cmd_plan, "speak": cmd_speak, "place": cmd_place, "hear": cmd_hear,
+    fn = {"source": cmd_source, "plan": cmd_plan, "speak": cmd_speak, "place": cmd_place, "look": cmd_look, "hear": cmd_hear,
           "mix": cmd_mix, "verify": cmd_verify, "status": cmd_status}[a.cmd]
     real_stdout = sys.stdout
     if a.json:
