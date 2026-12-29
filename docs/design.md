@@ -469,9 +469,9 @@ How a track is made, and why:
   open issues would be obeyed instead of read. It comes before the transcription, which costs again after every
   change. It reads only the words and the voices, so a project's own dub of several voices is seen the same way.
 - **A script of its own where the performance needs one.** The translation is what people read over the original
-  voice and has to stay faithful to it; a dub may need other words. `dub/<code>/dub.txt` holds them, the dub's
-  subtitles follow it, and most languages never need it. One text for both uses, as until 0.33.0, made every
-  adaptation change what was read over the original too.
+  voice and has to stay faithful to it; a dub may need other words. `dub/<code>/dub.txt` holds them and the dub's
+  subtitles follow it; a dub that says the translation has no such file. One text for both uses, as until 0.33.0,
+  made every adaptation change what was read over the original too.
 - **Sentence anchors, a few word anchors.** The picture is timed to the original, so each translated
   sentence starts where its original does; a sentence that can't fit within small bounds is an open issue
   saying how much shorter it must be. A word can also be held back until a moment of the picture itself (`@83.4`), or

@@ -153,7 +153,8 @@ for something else (art, music), anything in YouTube Studio or another platform.
   from the exact texts and splits the cap again; past the cap, it stops: that is the director's question.
 - **Progress:** a line per language finished (its file, its numbers, credits so far), never a question.
 - **Resume:** `dub.py status --video <video>` says what each language has, what's next and what was spent;
-  paid audio on disk is never bought again (eleven.py reuses an unchanged request's file).
+  paid audio on disk is never bought again (eleven.py reuses an unchanged request's file), except a paragraph
+  rewritten and then put back as it was: its first take has moved to `older/`.
 
 ## A language, step by step
 
@@ -167,7 +168,7 @@ for something else (art, music), anything in YouTube Studio or another platform.
    language, against its text. The rest isn't made until it passes; a
    failure gets another take (`speak --block N --takes 2`, `--pick 2 --block N`) heard again, and a second
    failure stops the language. Read what eleven.py measures on it too (pace against the original's,
-   loudness).
+   loudness). It tests the voice, once: when the language is whole, that paragraph is rewritten like any other.
 3. `dub.py speak --video <video> --lang <code>`: the other paragraphs, then the narration assembled.
 4. `dub.py place --video <video> --lang <code>`: each sentence where its original sentence starts, cut out in
    a pause measured on the sound. A pause that meets the gap between the timed words is preferred. A pause of

@@ -14,8 +14,8 @@ an open issue.
 
 ScriptTest, against evals/mocks/elevenlabs.py, served in-process: a dub's own script (dub.txt) buys only what it
 changes and is what the dub's subtitles say, the translation staying what the original voice's subtitles say; takes
-come back compared; one more take that would leave no room to check the track is refused without stopping the
-language; verify says when the subtitles aren't the placed voice's. MockTest: the mock transcribes the audio it is sent. Needs ffmpeg, uv and bun; no paid call. About a
+come back compared; the paragraph the voice was tested on is rewritten with no second test; a take, new words or a
+test that would leave no room to check the track is refused without stopping the language; verify says when the subtitles aren't the placed voice's. MockTest: the mock transcribes the audio it is sent. Needs ffmpeg, uv and bun; no paid call. About a
 minute."""
 import argparse
 import importlib.util
@@ -246,6 +246,20 @@ class LookTest(unittest.TestCase):
                              [True, True, False, True, True, False, False, False])
             self.assertEqual(im.convert("L").getpixel((at(16), 26 + 20 + 50)), 255)  # no frame past the end
 
+    def test_a_stretch_is_drawn_whole_and_ends_with_the_video(self):
+        from PIL import Image
+        self.film("v-draft.mp4", self.LEN)
+        self.original([("Um.", [(1, 2)]), ("Dois tres.", [(11, 11.5), (12.05, 12.42)]), ("Fim.", [(12.7, 13.5)])])
+        height = lambda r: Image.open(self.root / r["sheets"][0]).height  # noqa: E731
+        one = height(self.look(t_from="0", t_to="12"))
+        self.assertGreater(height(self.look(t_from="0", t_to="12.5")), one)  # (half a second is said past the first row)
+        self.film("v.mp4", 12.0)  # the final render ends before the mix does: what is said after it isn't in the video
+        r = self.look(t_from="10.6")
+        self.assertEqual([len(f["original"]) for f in r["lines"]], [1, 1, 0])
+        with Image.open(self.root / r["sheets"][0]) as im:
+            blue = lambda t: im.getpixel((8 + int((t - 10.6) / 12 * 1600), 26 + 20 + 112 + 20 - 4))  # noqa: E731
+            self.assertEqual([blue(t)[2] - blue(t)[0] > 60 for t in (11.25, 12.2, 13)], [True, False, False])
+
     def test_a_word_waits_for_the_picture(self):
         self.original([("Este aqui modelo.", [(1, 2), (2, 3), (3, 4)]), ("Fim.", [(9, 10)])])
         # a pause before it: cut out and heard on its moment, the words before it where the line starts
@@ -310,6 +324,7 @@ SCRIPT = ["Our journey begins here, a hundred kilometers above the surface. This
 ES = ["Nuestro viaje empieza aquí, a cien kilómetros sobre la superficie. Este es el borde del espacio.",
       "Júntalo todo, y este es nuestro planeta."]
 SPOKEN = [ES[0], "Ahora júntalo todo: ahí lo tienes, nuestro planeta."]
+TESTED = "Aquí empieza nuestro viaje, a cien kilómetros sobre la superficie. Este es el borde del espacio."
 KEY, VOICE = "eval-fake-key-0f3a9c", "lLMLgpFODM2KlxUSCdcI"
 
 
@@ -415,6 +430,14 @@ class ScriptTest(unittest.TestCase):
                        "--from", "1", "--to", "6"])
         self.assertIn("dub/es/dub.txt", r.stdout)
 
+        # the paragraph the voice was tested on is directed again like any other: no second test to pay
+        spoken = [TESTED, SPOKEN[1]]
+        own.write_text("\n\n".join(spoken) + "\n", encoding="utf-8")
+        self.assertTrue(self.dub("status")["rows"][0]["next"].startswith("speak"))
+        before = self.paid()
+        self.dub("speak", "--lang", "es")
+        self.assertEqual(self.paid(), before + 1)
+
         # takes come back compared, the kept one among them, made or already there
         before = self.paid()
         for bought in (1, 0):
@@ -441,13 +464,18 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("not made", self.dub("speak", "--lang", "es", "--block", "2", "--takes", "3", ok=(5,))["message"])
         self.assertEqual(self.paid(), before)
         # nor other words, while the ones it has can still be checked
-        own.write_text(SPOKEN[0] + "\n\nY ahora júntalo todo: ahí lo tienes, nuestro planeta.\n", encoding="utf-8")
+        own.write_text(spoken[0] + "\n\nY ahora júntalo todo: ahí lo tienes, nuestro planeta.\n", encoding="utf-8")
         self.assertIn("not made", self.dub("speak", "--lang", "es", ok=(5,))["message"])
         self.verified("it can't be made for the placed voice")  # (never passed over for the original's voice)
-        own.write_text("\n\n".join(SPOKEN) + "\n", encoding="utf-8")
+        # nor the tested paragraph's, by either door, nor a test of what is there already
+        own.write_text("\n\n".join([TESTED.replace("cien", "unos cien"), SPOKEN[1]]) + "\n", encoding="utf-8")
+        for args in ((), ("--test", "1")):
+            self.assertIn("not made", self.dub("speak", "--lang", "es", *args, ok=(5,))["message"])
+        self.assertIn("not made", self.dub("hear", "--lang", "es", "--test", "2", ok=(5,))["message"])
+        own.write_text("\n\n".join(spoken) + "\n", encoding="utf-8")
         self.assertEqual(self.paid(), before)
         self.assertFalse(json.loads(jf.read_text(encoding="utf-8"))["languages"]["es"]["stopped"])
-        self.mock.STATE["tts_texts"][:] = SPOKEN
+        self.mock.STATE["tts_texts"][:] = spoken
         self.assertGreater(self.dub("hear", "--lang", "es")["similarity"], 0.85)
 
 

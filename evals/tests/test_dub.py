@@ -656,7 +656,7 @@ class DubTest(unittest.TestCase):
                                                                    "body": {"text": text, "model_id": "eleven_multilingual_v2"}}}),
                 encoding="utf-8")
         heard = []
-        dub.paid_stt = lambda v_, l_, args, what, secs: heard.append(args[1]) or {"transcript": new, "language": "xx"}
+        dub.paid_stt = lambda v_, l_, args, what, secs, test: heard.append(args[1]) or {"transcript": new, "language": "xx"}
         res = dub.hear_pilot(v, lang, 2)
         self.assertTrue(heard[0].endswith("02-new-words-rewritten-for.mp3"), heard)
         self.assertTrue(res["pass"] and res["text"] == new, res)

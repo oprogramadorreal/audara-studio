@@ -3241,7 +3241,8 @@ tightly the words are held, adapt, direct, see the dub play before it is transcr
 `dub.py look` draws the frames over both voices on one clock and lists where they part. `dub/<code>/dub.txt` holds the
 dub's words where they leave the translation. An anchor can wait for a moment of the picture (`@83.4`). Takes come back
 compared, and an optional take or rewrite is refused, with nothing stopped, when it would leave too little to check the
-track. `verify` says when the subtitles aren't the placed voice's. A project with none of these files is placed as
+track. The voice test is paid once: when a language is whole in its voice, the tested paragraph is rewritten like any
+other (it is the hardest, so the likeliest to be directed again). `verify` says when the subtitles aren't the placed voice's. A project with none of these files is placed as
 before: four languages of that explainer came out the same to the sample.
 
 **Evidence.** The same prompt ran with the old skill and the new one, on the mock's voice, in Claude Code (two models)

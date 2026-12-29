@@ -1538,15 +1538,12 @@ def cmd_speak(a) -> dict:
             jobs = [x for x in jobs if block_of(x) == a.test]
             if not jobs:
                 say(f"{lang_name(lang.code)}: block {a.test} exists already (free).")
+            else:
+                room_to_finish(job, lang, o, sum(int(x.get("characters", 0)) for x in jobs) * char_rate(job)
+                               + math.ceil(STT_CREDITS_PER_MIN * PILOT_S / 60), f"a voice test of block {a.test}, and "
+                               "hearing it,", NO_SECOND_TEST)
         elif jobs:
-            pilot = read_json(lang.pilot) or {}
-            paras = paragraphs(lang.script)
-            b = pilot.get("block")
-            if (not pilot.get("pass") or "repeats" not in pilot  # (a test heard before it: hear it again, free)
-                    or sha256(Path(v.root / pilot.get("file", "-"))) != pilot.get("file_sha256")
-                    or pilot.get("voice") != job["voice"]["id"] or pilot.get("model") != ls.get("model")
-                    or any(block_of(x) == b for x in jobs)
-                    or not isinstance(b, int) or not 1 <= b <= len(paras) or pilot.get("text") != paras[b - 1]):
+            if not voice_passed(v, lang, job, [block_of(x) for x in jobs]):
                 raise Fail(SCOPE, f"{lang_name(lang.code)}: the voice test hasn't passed yet. Make it on the hardest "
                                   f"paragraph (speak --lang {lang.code} --test N), check it (hear --lang {lang.code} "
                                   "--test N), then make the rest")
@@ -1570,6 +1567,28 @@ def cmd_speak(a) -> dict:
     for n_ in notes:
         say(f"  {n_}")
     return res
+
+
+NO_SECOND_TEST = ("A narration made whole in this voice needs no second test: speak without --test makes a rewritten "
+                  "paragraph, and hearing the finished track covers it")
+
+
+def voice_passed(v: Video, lang: Lang, job: dict, making: list[int] = []) -> bool:
+    """Whether the voice test lets a language be made: passed in this voice and model, on a paragraph that still reads as
+    it did and isn't among those to make. Once the whole narration was made in them the test has done its work, and
+    its paragraph (the hardest, so the likeliest to be directed again) is rewritten like any other."""
+    p = read_json(lang.pilot) or {}
+    now_ = (job["voice"]["id"], ((job.get("languages") or {}).get(lang.code) or {}).get("model"))
+    if not p.get("pass") or (p.get("voice"), p.get("model")) != now_:
+        return False
+    made = (read_json(lang.take) or {}).get("inputs") or {}
+    if lang.take_words.is_file() and (made.get("voice"), made.get("model")) == now_:
+        return True
+    paras = paragraphs(lang.script) if lang.script.is_file() else []
+    b = p.get("block")
+    return ("repeats" in p  # (a test heard before that check: hear it again, free)
+            and sha256(v.root / p.get("file", "-")) == p.get("file_sha256") and b not in making
+            and isinstance(b, int) and 1 <= b <= len(paras) and p.get("text") == paras[b - 1])
 
 
 def room_to_finish(job: dict, lang: Lang, o: Original, most: float, what: str, instead: str) -> None:
@@ -1722,8 +1741,9 @@ def same_language(heard: str | None, base: str) -> bool | None:
     return False if h in known else None
 
 
-def paid_stt(v: Video, lang: Lang, args: list[str], what: str, secs: float) -> dict:
-    """A transcription through the job: free when eleven.py has it already (it keeps each by the audio's hash)."""
+def paid_stt(v: Video, lang: Lang, args: list[str], what: str, secs: float, test: bool = False) -> dict:
+    """A transcription through the job: free when eleven.py has it already (it keeps each by the audio's hash). A voice
+    `test` on a language made whole already leaves enough to hear its finished track."""
     rc, j = eleven(args, v)
     if rc == OK:
         return j
@@ -1733,7 +1753,10 @@ def paid_stt(v: Video, lang: Lang, args: list[str], what: str, secs: float) -> d
         job = load_job(v)
         settle_pending(v, job)
         check_scope(v, job, lang)
-        e = reserve(v, job, lang.code, what, "stt", math.ceil(STT_CREDITS_PER_MIN * secs / 60))
+        most = math.ceil(STT_CREDITS_PER_MIN * secs / 60)
+        if test and lang.take_words.is_file():
+            room_to_finish(job, lang, Original(v), most, f"hearing the {what}", NO_SECOND_TEST)
+        e = reserve(v, job, lang.code, what, "stt", most)
         rc, j = eleven(args + ["--yes"], v)
         if rc == OK:
             settle(v, job, e, "done", float(e["max"]))
@@ -1835,7 +1858,7 @@ def hear_pilot(v: Video, lang: Lang, n: int) -> dict:
     # (no language given: the transcriber's own detection is what tells a take in the wrong language)
     args = ["stt", v.rel(f), "--out", v.rel(lang.dir), "--expect", v.rel(exp)]
     j = paid_stt(v, lang, args, f"{lang.code} voice test, block {n}", float(sf.info(str(f)).duration)
-                 if f.suffix in (".wav",) else len(decode(f)) / SR)
+                 if f.suffix in (".wav",) else len(decode(f)) / SR, test=True)
     spoken = " ".join(TAGS.sub(" ", spoken).split())
     unspaced = lang.base in UNSPACED
     ratio = similarity(spoken, str(j.get("transcript") or ""), unspaced)
@@ -2668,8 +2691,10 @@ def cmd_look(a) -> dict:
     notes, o, ox = [], None, None
     try:
         o = Original(v)
-        lines, dur = o.lines, o.video_duration()[0]
+        dur = o.video_duration()[0]  # (a mix can outlast the final render: what comes after it isn't in the video)
+        lines = word_lines({"lines": o.lines}, 0.0, (-math.inf, dur))
         ox = o.voice_track()
+        ox = ox[:int(round(dur * SR))] if ox is not None else None
     except Fail as e:  # (before the mix: the words' own times, which a video that plays the narration as it is keeps)
         lines, dur = word_lines(doc), None
         notes.append(f"the words' own times, not the mix's: {e.msg}")
@@ -2682,10 +2707,10 @@ def cmd_look(a) -> dict:
         lang = Lang(v, a.lang)
         if not lang.placed.is_file() or not lang.voice.is_file():
             raise usage(f"place the voice first: dub.py place --video {v.name} --lang {lang.code}")
-        d_lines = word_lines(read_json(lang.placed) or {}, 0.0, None)
+        d_lines = word_lines(read_json(lang.placed) or {}, 0.0, (-math.inf, dur if dur is not None else math.inf))
         if len(d_lines) != len(lines):
             raise usage(f"{v.rel(lang.placed)} has {len(d_lines)} lines and the narration {len(lines)}")
-        dx = decode(lang.voice)
+        dx = decode(lang.voice)[:int(round(dur * SR)) if dur is not None else None]
         if o is not None and lang.placement.is_file():
             old = [x for x in freshness(o, lang) if "(mix" not in x and not x.startswith("no track")]
             if old:
@@ -2703,7 +2728,7 @@ def cmd_look(a) -> dict:
     ends = [max([x["end"] for x in both(i)], default=None) for i in range(len(lines))]
     def rows_of(t0: float, t1: float) -> list[dict]:
         rows = []
-        for k in range(max(1, math.ceil((t1 - t0) / span - 0.05))):
+        for k in range(max(1, math.ceil((t1 - t0 - 0.02) / span))):
             r0, r1 = round(t0 + k * span, 3), round(t0 + (k + 1) * span, 3)
             at = [round(r0 + (j + 0.5) * a.every, 3) for j in range(LOOK_FRAMES)]
             here = [str(i + 1) + (f" {l['who']}" if l.get("who") else "") for i, l in enumerate(lines)
@@ -3198,8 +3223,7 @@ def cmd_status(a) -> dict:
         n_par = len(paragraphs(lang.script)) if lang.narration_txt.is_file() else 0
         made = len(list(lang.blocks.glob("*.request.json"))) if lang.blocks.is_dir() else 0
         pilot = read_json(lang.pilot) or {}
-        pilot_ok = (bool(pilot.get("pass")) and "repeats" in pilot
-                    and sha256(v.root / pilot.get("file", "-")) == pilot.get("file_sha256"))
+        pilot_ok = voice_passed(v, lang, job)
         stale = freshness(o, lang) if o is not None else ["the reference can't be read"]
         heard = read_json(lang.heard) or {}
         h = lang.voice.is_file() and heard.get("voice_sha256") == sha256(lang.voice)
