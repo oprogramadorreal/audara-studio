@@ -151,7 +151,8 @@ track a subject are unmaintained or heavy, and a choice per shot made by looking
   videos/<video>/languages/<code>/mix.wav --from A --to B`, which the refusal prints with every option given. Every version is cut on one range, the short's:
   `snap --video <video> --lang <code> --from A --to B` with that range keeps the edges and reports a dubbed
   sentence either one cuts, since the dub's sentences don't fall where the original's do (it refuses a
-  placement from another text than `languages/<code>/narration.txt`: its recorded paragraphs word for word,
+  placement from another text than the dub's: `dub/<code>/dub.txt` when there is one, else
+  `languages/<code>/narration.txt`, its recorded paragraphs word for word,
   runs of spaces as one). Where one is cut, widen the short's range for every
   version (`snap` without `--lang`, around that sentence's times), or leave that language's dub out.
 - **Edges:** no fades unless asked: `audio` cuts on the frame. Where an edge cuts sound (music under the first

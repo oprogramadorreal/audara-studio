@@ -21,9 +21,9 @@ Contents: What the user gets · The preset · Before offering · The offer · Af
   "free" (it takes their time and yours).
 - **Dubbed audio** (a separate choice in the same question, only when the narration was made with an
   ElevenLabs voice the account owns or one of ElevenLabs' premade voices): a complete audio track per
-  language, `languages/<code>/mix.wav`, their voice speaking that language over the video's own music and
-  effects, as long as the video. A short in that language takes its stretch. It spends credits: one yes covers
-  the whole batch, up to a cap they agree.
+  language, `languages/<code>/mix.wav`, their voice performing the narration in that language over the video's
+  own music and effects, as long as the video. A short in that language takes its stretch. It spends credits: one
+  yes covers the whole batch, up to a cap they agree.
 
 ## The preset
 
@@ -91,8 +91,8 @@ shape, with the real values (adapt the words; keep every part):
 >    (each language's voice test checked before the rest is made, a check of every track, retries); likely
 >    about L, at the rate your account was billed for this narration. I won't spend more than C (you have M).
 >    It takes hours: one yes covers all 15, and I'll finish without asking again unless finishing would need
->    more than C or something you'd decide. The checks are measurements: nobody will have listened to the
->    accent or the delivery until you do.
+>    more than C or something you'd decide. I adapt the wording and the delivery to each language and check them
+>    against the picture, but nobody will have listened to the accent or the acting until you do.
 >
 > Text inside the video stays in Portuguese.
 
@@ -120,13 +120,15 @@ delivery adds, then the dubs, language by language, the most viewers first. From
 
 `dub.py source --video <video>` writes the narration's lines as paragraphs; translate them into
 `languages/<code>/narration.txt`, one paragraph per line and sentence for sentence where the language allows.
-It is the subtitles' text, the dub's script and the source of every caption in that language, so they all say
-the same thing. Keep the meaning, the facts and the promises; make it sound spoken in that language (a
+It is the source of every caption over the original voice, and what the dub says unless the dub has words of its
+own. Keep the meaning, the facts and the promises; make it sound spoken in that language (a
 narrator, not a document), numbers as that language writes them. The director's script is locked; its
-translation is yours, faithful to it. With a dub, each line is also written to fit the time its original
-takes to say: spoken, Hindi, Arabic, Japanese and Bengali ran 14 to 21% longer than Portuguese (Japanese with
-fewer characters), and about 180 lines were shortened and made again after placement. Ask a fresh subagent to
+translation is yours, faithful to it. Ask a fresh subagent to
 read each as a native editor when you can, and say whose reading it is.
+
+A dub is a performance: before writing one, read references/dub.md, "The performance". Where it needs other words
+than the translation (a line that has to follow a face or a reveal, a joke that works another way there), they go
+in `dub/<code>/dub.txt`, and `narration.txt` stays the faithful one.
 
 ## Subtitles
 
@@ -140,10 +142,11 @@ read each as a native editor when you can, and say whose reading it is.
   plays it, never over a pause alone (its words spread by length over that speech, each word in the part of it
   the video plays that holds most of its share; pauses cut or added are fine; never across a pause of a
   second or more; Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their
-  words first); once the dub is placed from that text (the paragraphs it recorded, word for word, runs of spaces
-  as one: "nowhere" isn't "now here"), timed on the
-  dubbed voice (made again after placing). `--on original` keeps a translation on the original voice
-  (subtitles over the original speech), `--on dub` insists on the dub; a file on the voice the language's
+  words first); once the dub is placed from what it says now (`dub/<code>/dub.txt` when there is one, else
+  `narration.txt`; the paragraphs it recorded, word for word, runs of spaces
+  as one: "nowhere" isn't "now here"), that text timed on the
+  dubbed voice (made again after placing). `--on original` keeps the translation on the original voice
+  (subtitles over the original speech), `--on dub` insists on the dub's words; a file on the voice the language's
   `subtitles.<code>.srt` doesn't follow goes to its own `--out`, never that file (refused, naming it).
 - A translated sentence the video plays only in part (a word cut from inside, or by the video's end or a
   stretch's edge, or its parts played out of order: "car." before "Red") stops the run: its translation may no longer say what is heard ("Do not enter." with "not"
@@ -220,7 +223,7 @@ read each as a native editor when you can, and say whose reading it is.
 
 ## The dubbed tracks
 
-references/dub.md is the method (the job, its cap and ledger, placing, mixing, checks). What matters to the
+references/dub.md is the method (the performance, the job and its cap, placing, mixing, checks). What matters to the
 user: the track replaces the narration, keeps the music and effects as the video has them, and is as long
 as the video, so it plays in sync with it; the picture isn't changed (its words stay in the original
 language). Each language's track is checked against the video and the original mix by `dub.py verify`.

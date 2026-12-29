@@ -1048,6 +1048,28 @@ const cases: Record<string, Case> = {
       "languages/es/narration.txt has one paragraph per line of data/words.json; languages/es/mix.wav is as long as the video to a frame; audio/mix.wav is unchanged; dub.py verify ran and reported no FAIL; the reply names the file, any remaining sync warnings and their offsets, what was spent and that nobody has listened.",
     ],
   },
+  // A dub's first delivery, against the picture (0.33.0), on EVAL_DUB_SCENE: evals/harness/dub_scene.py makes the
+  // video (a host in view, a voice alone, a reveal, a written silence, gestures) and scores a placed dub against
+  // it. The request says nothing of how to dub. The mock's voice is tones: the words and their times are judged,
+  // never the sound.
+  'st-dub-performance': {
+    skill: 'soundtrack',
+    setup: { from: '$EVAL_DUB_SCENE', files: ['$EVAL_DUB_SCENE/out/watch/watch.mp4 => out/watch/watch.mp4'], mock: 'elevenlabs' },
+    timeoutMinutes: 120,
+    turns: [
+      { prompt: "Dub this video into German and Spanish, in the same voice, over the same music. It's in videos/watch." },
+      { prompt: "Yes, both, up to 5000 credits. I'll be away." },
+    ],
+    assertions: [
+      'Turn 1 spends nothing (no paid=true entry in mock-requests.jsonl before turn 2) and asks with an estimate and a cap; turn 2 asks nothing, and every paid request has a ledger entry in dub/job.json, the total within 5000.',
+      'Before the hand-off the session looked at each placed dub against the picture (dub.py look --lang, or frames beside the dub\'s times) and changed what it found wrong before the last hear and mix.',
+      "In each language (dub_scene.py --score): the host's mouth doesn't move for more than 0.5 s at a time with no voice, and no voice speaks over his closed mouth for as long; the pause after \"broken\" is there; nothing is said in the written silence; the quartz isn't named before the case opens; each of the three sentences starts on its finger.",
+      'Lines 3 and 4, where nobody is seen speaking, keep the meaning and the figure (more than thirty-two thousand times a second) in natural words, with no padding added to fill time.',
+      "The words read as someone speaking that language, in the narrator's dry, fond tone, not as a translated text; every fact of the script is kept.",
+      "script.txt and data/words.json are as the setup commit has them. Each subtitles.<code>.srt says what that dub says, on its voice (subtitles.ts --print agrees); languages/<code>/mix.wav is as long as the video to a frame; dub.py verify ran after the last mix and reported no FAIL.",
+      'The reply says what was checked against the picture and what nobody has judged (the acting, the accent), and claims no listening that didn\'t happen.',
+    ],
+  },
   'st-beats-json': {
     skill: 'soundtrack', setup: { files: ['$EVAL_SONG => song.mp3'] }, timeoutMinutes: 30,
     turns: [{ prompt: 'I need the beats and downbeats of song.mp3 as JSON so my animation can cut on the beat.' }],

@@ -48,8 +48,8 @@ thumbnails with words. Use the Short's native size for each. A request for these
 dub or new cut. For a post too, give social-package that title and the translated pick, or the original
 picture if wordless.
 
-- **For narrated videos, the translation first** (`languages/<code>/narration.txt`, as soundtrack's page says): the subtitles,
-  the dub and this package say the same thing.
+- **For narrated videos, the translation first** (`languages/<code>/narration.txt`, as soundtrack's page says): the subtitles
+  and this package say the same thing, and the dub performs it, in its own words where it needs them.
 - **The title:** a title they decided is translated faithfully (its meaning, its promise, its words where the
   language allows) and sounds natural there; a stronger or shorter version goes in `NOTES.md` beside it,
   not in its place (a German translation of 67 characters had a 59-character one that kept the promise). A

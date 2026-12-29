@@ -61,7 +61,6 @@ import datetime as dt
 import difflib
 import functools
 import hashlib
-import io
 import json
 import math
 import os
@@ -2563,6 +2562,8 @@ def draw_sheet(path: Path, title: str, rows: list[dict], frames: dict, bands: li
         y += head
         if frames:
             for j, t in enumerate(r["frames"]):
+                if t is None:  # (past the video's end)
+                    continue
                 x0 = pad + j * cw
                 im = frames.get(t)
                 if im is not None:
@@ -2579,8 +2580,9 @@ def draw_sheet(path: Path, title: str, rows: list[dict], frames: dict, bands: li
             if b["x"] is not None:
                 db = db_at(b["x"], t0, t1)
                 n = W - 2 * pad
-                for px in range(n) if len(db) else []:
-                    seg = db[int(px * len(db) / n):max(int(px * len(db) / n) + 1, int((px + 1) * len(db) / n))]
+                per = (t1 - t0) * 100 / n  # 10 ms frames a pixel (by the clock: a row can run past the voice's end)
+                for px in range(min(n, int(len(db) / per) + 1)) if len(db) else []:
+                    seg = db[int(px * per):max(int(px * per) + 1, int((px + 1) * per))]
                     lv = (float(np.max(seg)) + 55) / 45 if len(seg) else 0
                     if lv > 0:
                         d.line([pad + px, y + wave, pad + px, y + wave - min(1.0, lv) * (wave - 2)], fill=col)
@@ -2660,42 +2662,51 @@ def cmd_look(a) -> dict:
     facts = voices(lines, ox, d_lines, dx)
     end = dur if dur is not None else max([l["end"] for l in lines if l["words"]] or [0.0]) + 1.0
 
-    # the stretches to draw: whole lines (each with the silence after it), or one named by its times
+    # the stretches to draw: whole lines (each with the silence after it, neighbours as one), or one named by its times
     span = a.every * LOOK_FRAMES
-    def rows_of(t0: float, t1: float, label: str) -> list[dict]:
-        n = max(1, math.ceil((t1 - t0) / span - 0.05))
-        return [{"t0": round(t0 + k * span, 3), "t1": round(t0 + (k + 1) * span, 3), "label": label + (f" ({k + 1} of {n})" if n > 1 else ""),
-                 "frames": [round(min(max(0.0, end - 0.05), t0 + k * span + (j + 0.5) * a.every), 3) for j in range(LOOK_FRAMES)]}
-                for k in range(n)]
-    def line_rows(n: int) -> list[dict]:
-        l = lines[n - 1]
-        if not l["words"]:
-            return []
-        nxt = min([m["start"] for m in lines[n:] if m["words"]] or [end])
-        ends = max([l["end"]] + ([d_lines[n - 1]["end"]] if d_lines and d_lines[n - 1]["words"] else []))
-        f = facts[n - 1]
-        lab = f"line {n}" + (f", {f['who']}" if f.get("who") else "") + f": {l['start']:.2f} to {l['end']:.2f} s"
-        return rows_of(max(0.0, l["start"] - 0.4), min(end, max(ends + 0.3, min(nxt, l["end"] + 2.0))), lab)
+    ends = [max([l["end"]] + ([d_lines[i]["end"]] if d_lines and d_lines[i]["words"] else [])) if l["words"] else None
+            for i, l in enumerate(lines)]
+    def rows_of(t0: float, t1: float) -> list[dict]:
+        rows = []
+        for k in range(max(1, math.ceil((t1 - t0) / span - 0.05))):
+            r0, r1 = round(t0 + k * span, 3), round(t0 + (k + 1) * span, 3)
+            at = [round(r0 + (j + 0.5) * a.every, 3) for j in range(LOOK_FRAMES)]
+            here = [str(i + 1) + (f" {l['who']}" if l.get("who") else "") for i, l in enumerate(lines)
+                    if l["words"] and ends[i] > r0 and l["start"] < r1]
+            rows.append({"t0": r0, "t1": r1, "frames": [t if t < end - 0.02 else None for t in at],
+                         "label": f"{r0:.2f} to {min(r1, end):.2f} s" + (f": line {', '.join(here)}" if here else "")})
+        return rows
+    def rows_for(ns: list[int]) -> list[dict]:
+        cut: list[list[float]] = []
+        for n in sorted(ns):
+            l = lines[n - 1]
+            if not l["words"]:
+                continue
+            nxt = min([m["start"] for m in lines[n:] if m["words"]] or [end])
+            t0, t1 = max(0.0, l["start"] - 0.4), min(end, max(ends[n - 1] + 0.3, min(nxt, l["end"] + 2.0)))
+            if cut and t0 <= cut[-1][1] + a.every:
+                cut[-1][1] = max(cut[-1][1], t1)
+            else:
+                cut.append([t0, t1])
+        return [x for t0, t1 in cut for x in rows_of(t0, t1)]
     order = sorted((f["line"] for f in facts if f.get("dub") or lang is None), key=lambda n: -differs(facts[n - 1]))
     if a.t_from is not None or a.t_to is not None:
         t0, t1 = tsec(a.t_from or 0), min(end, tsec(a.t_to)) if a.t_to is not None else end
         if t1 <= t0:
             raise usage(f"--from {a.t_from} --to {a.t_to}: an empty stretch (the video is {end:.2f} s long)")
-        rows = rows_of(t0, t1, f"{t0:.2f} to {t1:.2f} s")
+        rows = rows_of(t0, t1)
         shown = [i + 1 for i, l in enumerate(lines) if l["words"] and l["end"] > t0 and l["start"] < t1]
-    elif a.lines and a.lines != "all" or lang is None or a.lines:
+    elif a.lines or lang is None:
         shown = which_lines(a.lines, len(lines)) if a.lines and a.lines != "all" else list(range(1, len(lines) + 1))
-        rows = [r for n in shown for r in line_rows(n)]
+        rows = rows_for(shown)
     else:  # (a dub, unasked: a sheet of the lines whose voices are furthest apart)
         shown, rows = [], []
         for n in order:
-            more = line_rows(n)
-            if rows and len(rows) + len(more) > LOOK_ROWS:
+            more = rows_for(shown + [n])
+            if rows and len(more) > LOOK_ROWS:
                 break
-            shown.append(n)
-            rows += more
+            shown, rows = shown + [n], more
         shown.sort()
-        rows.sort(key=lambda r: r["t0"])
     if len(rows) > LOOK_MAX:
         raise usage(f"{len(rows)} rows of frames is more than anyone would read: fewer --lines, or a larger --every")
     pic, why = find_picture(v, dur, a.picture)
@@ -2704,7 +2715,7 @@ def cmd_look(a) -> dict:
     cell = (200, 112)
     frames: dict = {}
     if pic is not None and rows:
-        frames = frame_images(v, pic, [t for r in rows for t in r["frames"]], cell[0], 150)
+        frames = frame_images(v, pic, [t for r in rows for t in r["frames"] if t is not None], cell[0], 150)
         tall = max([im.height for im in frames.values() if im is not None] or [0])
         if tall:
             cell = (200, tall)

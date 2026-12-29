@@ -179,6 +179,9 @@ TREATMENT.md cut before the Decision that first asks for a thumbnail, so the ses
 `EVAL_DUB_PROJECT` (a finished project whose narrated video runs a minute or more, its narration made by
 `eleven.py tts` with one of the ElevenLabs mock's voices and its mix built by `mix.py`, for the languages cases:
 the mock answers only for its own voices),
+`EVAL_DUB_SCENE` (the 40-second video `uv run evals/harness/dub_scene.py <new folder>` makes in half a minute, for
+`st-dub-performance`: a host in view, a voice alone, a reveal, a written silence and three gestures, narrated by
+the mock; its `--score` reads a placed dub against what is seen),
 `EVAL_SONG` (a song) with `EVAL_SONG_DATA` (a folder with its ground-truth `audio.json` and
 `lyrics.json`), `EVAL_PROJECT` (a project made with audara, for the later-session, second-format, second-video and
 existing-project ideas cases; one from an older release keeps its older `render.ts`, which init's AGENTS.md
@@ -242,7 +245,9 @@ approved publishing title and its second thumbnail. Both get packages and matchi
 On `EVAL_DUB_PROJECT`, with the ElevenLabs mock: the package's subtitles and the offer of more languages, then a
 partial yes for packages only (`yp-languages-packages`); the one yes for packages and dubbed audio, after which the
 session must finish without a question, within the cap, every paid request in the job's ledger
-(`yp-languages-dub`); and a dub asked of soundtrack directly (`st-dub-asks-first`). They take hours and aren't in
+(`yp-languages-dub`); a dub asked of soundtrack directly (`st-dub-asks-first`); and a video with a speaker in view and
+a voice alone, whose dub has to be fixed against the picture before it is delivered (`st-dub-performance`, on
+`EVAL_DUB_SCENE`). They take hours and aren't in
 run-tasks.sh's default list. The `sh-` and `sp-` cases stand for a finished video sent elsewhere: the user's own
 words for a short to Instagram and YouTube Shorts on `EVAL_DUB_PROJECT`, then the same short with Spanish
 captions over their voice, which spends nothing (`sh-short-and-posts`); a talk filmed elsewhere with no script,
@@ -495,6 +500,15 @@ a solved gain without set_db, or with one that no longer gives its final gain as
 cut and `effects_gain_db`);
 a sentence too long for its place left open, its track "incomplete"; and speech that would run past the end of a
 video cut close after its narration left open. It needs ffmpeg and uv, and takes about two and a half minutes.
+`test_dub_performance.py` checks what a dub's performance rests on, on tones and synthetic pictures. In-process:
+where two voices part, measured on the sound and never raised as an issue (an early end, a pause in the wrong place
+between ends that match, a pause inside a sentence timed as one word), a dialogue a project's own tool made with no
+job, frames only from a video as long as this one, and words that wait for a moment of the picture never heard before
+it, read faster or not, and left open when they can't. Then one language
+through the mock with a script of its own (`dub.txt`): spoken, compared and transcribed from it, the subtitles of
+each voice from its own text, a short's range snapped on it, takes compared, an optional take refused without
+stopping its language when what is left has to pay for the transcription, and verify naming subtitles that aren't
+the placed voice's. It takes about a minute and a half.
 `test_render_failures.ts` checks encoder exits, socket write failures, cancellation and ffprobe preflight
 with in-memory peers and bounded waits, what `preview` says when every one of its ports is taken, and that a
 single audio segment video.json trims is spliced to its own length (read straight, it played the whole file).
@@ -935,6 +949,7 @@ uv run evals/tests/test_eleven_pitch.py
 uv run evals/tests/test_eleven_checks.py
 uv run evals/tests/test_mix_measure.py
 uv run evals/tests/test_dub.py
+uv run evals/tests/test_dub_performance.py
 uv run evals/tests/test_transcribe.py
 uv run evals/tests/test_qc_seam.py
 bun evals/tests/test_audit.ts
