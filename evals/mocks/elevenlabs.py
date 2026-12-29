@@ -105,12 +105,16 @@ VOICES = [
 # A small language detector, as the transcriber's own: the writing system, then the commonest words of the Latin
 # alphabet's languages (ISO 639-3, as Scribe answers).
 STOPWORDS = {
-    "eng": "the and is of to a in that this it are with for",
-    "spa": "el la los las de y es que en un una del por con",
-    "por": "o a os as de e é que em um uma do da não você com",
-    "deu": "der die das und ist nicht ein eine zu den mit von",
-    "fra": "le la les de et est un une des du que dans",
-    "ita": "il lo la gli le di e è che un una del per con",
+    "eng": "the and is of to a in that this it are with for you your i not but there what more than every so",
+    "spa": "el la los las de y es que en un una del por con lo se no más pero cada le al su para así",
+    "por": "o a os as de e é que em um uma do da não você com mais mas cada se ao seu para isso ele ela",
+    "deu": "der die das und ist nicht ein eine zu den mit von sie er es im in auf dem als mehr über pro jede kein keine "
+           "wenn du also aber hier was mal na dir",
+    "fra": "le la les de et est un une des du que dans il elle ne pas plus ce cette pour chaque mais au à vous",
+    "ita": "il lo la gli le di e è che un una del per con non più ma ogni si al questo questa ti",
+    "tur": "ve bir bu için çok değil ne ile daha her ama kadar olarak o",
+    "ind": "yang dan di ini itu dengan untuk tidak dari ke ada tapi setiap lebih",
+    "vie": "và là của một không có cho này trong được những mỗi hơn bạn nó",
 }
 
 
@@ -232,10 +236,14 @@ def synth_tts(text: str, seed: int) -> tuple[np.ndarray, dict, list]:
     return y.astype(np.float32), al, words
 
 
+QUIET = 8  # 10 ms steps of silence a sentence has on each side (a dub leaves 0.12 s between two at least)
+
+
 def level(y: np.ndarray) -> np.ndarray:
-    """A sound's level every 10 ms."""
+    """A sound's level every 10 ms, over 30 (so a sentence moved by part of a step still looks like itself)."""
     n = SR // 100
-    return np.sqrt(np.mean(y[: len(y) // n * n].astype(np.float64).reshape(-1, n) ** 2, axis=1))
+    e = np.sqrt(np.mean(y[: len(y) // n * n].astype(np.float64).reshape(-1, n) ** 2, axis=1))
+    return np.convolve(e, np.ones(3) / 3, "same") if len(e) > 3 else e
 
 
 def keep_said(y: np.ndarray, words: list) -> None:
@@ -245,14 +253,16 @@ def keep_said(y: np.ndarray, words: list) -> None:
         if i + 1 == len(words) or re.search(r"[.!?…。！？؟।]+[\"'”’»」』)]*$", w):
             t0 = words[first][1]
             a, b = int(t0 * 100), int(words[i][2] * 100) + 1
-            STATE["said"].append((e[a:b], [[x, s - t0, t - t0] for x, s, t in words[first:i + 1]]))
+            # (with the quiet around it: a word or two would be found inside any longer sentence)
+            ref = np.r_[np.zeros(QUIET), e[a:b], np.zeros(QUIET)]
+            STATE["said"].append((ref, [[x, s - t0 + QUIET / 100, t - t0 + QUIET / 100] for x, s, t in words[first:i + 1]]))
             first = i + 1
 
 
 def listen(y: np.ndarray) -> list:
     """The words of the sentences this server said that sound in y, at their times there."""
-    e = level(y)
-    if not len(e) or e.max() < 1e-4:
+    e = np.r_[np.zeros(QUIET), level(y), np.zeros(QUIET)]
+    if e.max() < 1e-4:
         return []
     size = 1 << (2 * len(e)).bit_length()
     spec, sq, sums = np.fft.rfft(e, size), np.cumsum(np.r_[0, e ** 2]), np.cumsum(np.r_[0, e])
@@ -273,14 +283,15 @@ def listen(y: np.ndarray) -> list:
                 best = (float(c[i]), i, float(tempo))
             if best[0] > 0.97:
                 break
-        if best[0] > 0.8:
+        if best[0] > 0.85:
             found.append((*best, len(ref) / best[2], words))
     out = []
-    for c, i, tempo, n, words in sorted(found, key=lambda f: -f[0]):  # the surest first, one sentence to a stretch
+    # the surest first, a longer sentence before a shorter one as sure, one to a stretch
+    for c, i, tempo, n, words in sorted(found, key=lambda f: -f[0] * f[3] ** 0.1):
         if all(min(i + n, j + m) - max(i, j) < 0.3 * min(n, m) for j, m, _, _ in out):
             out.append((i, n, tempo, words))
-    return [[w, i / 100 + a / tempo, i / 100 + b / tempo] for i, _, tempo, ws in sorted(out, key=lambda o: o[0])
-            for w, a, b in ws]
+    return [[w, (i - QUIET) / 100 + a / tempo, (i - QUIET) / 100 + b / tempo]
+            for i, _, tempo, ws in sorted(out, key=lambda o: o[0]) for w, a, b in ws]
 
 
 def heard_in(raw: bytes, ctype: str) -> list:

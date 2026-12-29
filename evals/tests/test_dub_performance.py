@@ -301,6 +301,7 @@ class MockTest(unittest.TestCase):
         self.assertEqual(" ".join(w for w, _, _ in got), "Das ist der Rand. Unsere Reise beginnt hier.")
         self.assertAlmostEqual(got[4][1], 5.0 + words[0][1], delta=0.03)
         self.assertEqual(mock.listen(np.zeros(mock.SR, np.float32)), [])
+        self.assertEqual(mock.detect("Sie zittert über tausend Mal pro Sekunde, jede Sekunde."), "deu")
         self.assertEqual(mock.listen(mock.synth_tts("Etwas ganz anderes steht hier.", 9)[0]), [])
 
 
@@ -445,7 +446,7 @@ class ScriptTest(unittest.TestCase):
         self.verified("it can't be made for the placed voice")  # (never passed over for the original's voice)
         own.write_text("\n\n".join(SPOKEN) + "\n", encoding="utf-8")
         self.assertEqual(self.paid(), before)
-        self.assertFalse(json.loads(jf.read_text(encoding="utf-8"))["languages"]["es"].get("stops"))
+        self.assertFalse(json.loads(jf.read_text(encoding="utf-8"))["languages"]["es"]["stopped"])
         self.mock.STATE["tts_texts"][:] = SPOKEN
         self.assertGreater(self.dub("hear", "--lang", "es")["similarity"], 0.85)
 
