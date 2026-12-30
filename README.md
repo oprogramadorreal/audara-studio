@@ -129,7 +129,8 @@ Other ways in:
 - **More languages:** after a package, a short or a post, say which of the offered languages you want, and
   whether with dubbed audio. Each language's translation, subtitles and dub go in
   `videos/<video>/languages/<code>/`, its YouTube title, description and thumbnails with words in `videos/<video>/youtube/<code>/`.
-  If two sentences have to stay together, the dub report flags timing shifts to check against the picture.
+  A dub is performed for the picture: the agent adapts wording and delivery to each language, checks them against
+  the frames and fixes what doesn't play before you get it. How it sounds is still yours to judge.
 
 To force the skill (for example when other video skills are installed), use `/audara-studio:code-video` in
 Claude Code or `$audara-studio:code-video` in Codex.

@@ -128,7 +128,8 @@
 //             audio file's length) in the frames the render makes of it, round(length x fps) at its fps (4.015 s at
 //             30 fps ends at 4.000 s; a segment at 0 for 49/48 s at 24 fps is 24.5 frames, so 25). With
 //             --lang <code>, that language's dub (dub/<code>/data/words-placed.json), refused unless placed from
-//             languages/<code>/narration.txt as it is now (its paragraphs, each run of whitespace one space): the
+//             languages/<code>/narration.txt, or its own script dub/<code>/dub.txt where there is one, as it is now
+//             (its paragraphs, each run of whitespace one space): the
 //             edges stay as given (the short's range, one picture for every version), and a dubbed sentence either
 //             edge cuts is reported.
 //             --words: any words.json (align.py transcribe, or `words` below), in the media's own time; from `words`,
@@ -1772,9 +1773,11 @@ async function snap() {
       const narration = path.join(langDir(vdir, code).dir, 'narration.txt');
       const doc = readJson(placed);
       if (!existsSync(narration)) fail(`the ${code} dub's translation, ${rel(narration)}, doesn't exist: what ${rel(placed)} was placed from can't be checked`);
-      if (!placedFrom(doc, narration)) fail(`the ${code} dub in videos/${video}/dub/${code}/ was placed from another text than ${rel(narration)}, so its times aren't the words it says now. Place it again (free): ${dubCmd('place', video, code)}; then mix`);
+      // (what the dub says: the translation, or its own script where it departs from it, as dub.py reads them)
+      const own = path.join(vdir, 'dub', code, 'dub.txt'), script = existsSync(own) ? own : narration;
+      if (!placedFrom(doc, script)) fail(`the ${code} dub in videos/${video}/dub/${code}/ was placed from another text than ${rel(script)}, so its times aren't the words it says now. Place it again (free): ${dubCmd('place', video, code)}; then mix`);
       words = wordsOf(doc);
-      source = `${rel(placed)} (the ${code} dub, in video time, placed from ${rel(narration)} as it is)`;
+      source = `${rel(placed)} (the ${code} dub, in video time, placed from ${rel(script)} as it is)`;
       dub = code;
     } else {
       const wf = path.join(vdir, 'data', 'words.json');

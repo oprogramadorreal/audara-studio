@@ -29,7 +29,7 @@
 //
 // --on: which voice the cues follow. original: each translated sentence while its original is spoken (subtitles
 // over the original voice); dub: the language's dubbed voice (dub.py place). Default: the dub when one was placed
-// from this narration.txt, else the original; the other voice's file needs --out, never the language's whole-video
+// from this narration.txt (or its own dub.txt), else the original; the other voice's file needs --out, never the language's whole-video
 // subtitles.<code>.srt (it would replace them). A stretch of a translation says which (--on), since a short can
 // play either.
 //
@@ -68,7 +68,9 @@
 // repeats is shown each time, and segments that carry on one another (the same clock, edge to edge, each to half a
 // sample at 48 kHz) are one. With
 // a narration.txt (a translation, one paragraph per narration line), from it: timed on the language's dubbed voice
-// when dub.py placed it from that text (the paragraphs it recorded, word for word; a placement that can't be read as
+// when dub.py placed it from that text, or from the dub's own script (dub/<code>/dub.txt, where the performance
+// departs from the translation: then the dubbed voice's subtitles say the script and the original voice's the
+// translation) (the paragraphs it recorded, word for word; a placement that can't be read as
 // one stops the run, exit 2, nothing written: which voice it follows can't be told), else each translated sentence
 // shown while its original sentence is spoken (heard.ts pairs them; a paragraph whose sentences don't match the
 // original's one for one is taken with its whole line, and said), once each time the video plays it: its places
@@ -1053,6 +1055,10 @@ function main() {
   const narration = video ? path.join(pkg, 'narration.txt') : opt('translation') ? path.resolve(ROOT, opt('translation')!) : '';
   if (narration && opt('translation') && !existsSync(narration)) fail(`--translation ${opt('translation')}: no such file`);
   const placedFile = video ? path.join(vdir, 'dub', code, 'data', 'words-placed.json') : '';
+  // (what the dub says: the translation, or a script of its own where the performance departs from it (dub.py), which
+  // the dubbed voice's subtitles follow while the original voice's keep the translation)
+  const ownScript = video ? path.join(vdir, 'dub', code, 'dub.txt') : '';
+  const dubScript = ownScript && existsSync(ownScript) ? ownScript : narration;
   let words: Timed[] = [];
   let from = '';
   const notes: string[] = [...timing.notes];
@@ -1108,11 +1114,11 @@ function main() {
       const doc: WordsDoc = readJson(placedFile);
       // (heard.ts's placedFromText. A placement that can't be read as one is no proof the translation changed: which
       // voice the subtitles follow can't be told, and nothing is written)
-      const from = placedFromText(doc, paras);
+      const from = placedFromText(doc, dubScript === narration ? paras : paragraphsOf(dubScript));
       if (from === undefined) fail(`the dub placed for ${code}, videos/${video}/dub/${code}/data/words-placed.json, can't be read as a placement (${placementFlaw(doc)}), so whether ${rel(narration)}'s subtitles follow its voice can't be told; nothing was written or removed. Place the dub again (soundtrack's dub.py place), then run again`);
       if (from) dubbed = doc;
-      else if (on === 'dub') fail(`--on dub: the dub in videos/${video}/dub/${code}/ was placed from another text than narration.txt (place it again: dub.py place)`);
-      else if (on !== 'original') notes.push(`the dub in videos/${video}/dub/${code}/ was placed from another text than narration.txt: timed on the original instead (place the dub again to time them on its voice)`);
+      else if (on === 'dub') fail(`--on dub: the dub in videos/${video}/dub/${code}/ was placed from another text than ${path.basename(dubScript)} (place it again: dub.py place)`);
+      else if (on !== 'original') notes.push(`the dub in videos/${video}/dub/${code}/ was placed from another text than ${path.basename(dubScript)}: timed on the original instead (place the dub again to time them on its voice)`);
     } else if (on === 'dub') fail(`--on dub: no dub placed for ${code} yet (videos/${video}/dub/${code}/data/words-placed.json; soundtrack's dub.py place)`);
     // (the whole video's subtitles.<code>.srt follows the voice it is uploaded with: the dub once placed. The other
     // voice's subtitles are another file)
@@ -1128,7 +1134,7 @@ function main() {
       onDub = true;
       words = (placed.lines ?? []).flatMap((l) => (l.words ?? []).map((w) => ({ w: String(w.w), start: w.start, end: w.end })));
       pieces = AS_THEY_ARE; // (placed in video time)
-      from = `${rel(narration)}, timed on its dubbed voice (videos/${video}/dub/${code}/data/words-placed.json)`;
+      from = `${rel(dubScript)}, timed on its dubbed voice (videos/${video}/dub/${code}/data/words-placed.json)`;
     } else {
       told();
       // each translated sentence shown while its original sentence is spoken (the paragraph's, when they don't match:
@@ -1358,7 +1364,7 @@ function main() {
   };
   // never a file this run reads (its words, its translation, its notes, the dub's placed words, the mix's record...),
   // by its path or as the same file by another name: written over, it would be lost
-  const reads: [string, string][] = [[wordsFile, 'the timed words'], [narration, 'the translation'], [notesFile, 'the notes'],
+  const reads: [string, string][] = [[wordsFile, 'the timed words'], [narration, 'the translation'], [ownScript, 'the dub\'s script'], [notesFile, 'the notes'],
     ...(video ? [[path.join(vdir, 'video.json'), 'video.json'], [placedFile, 'the dub\'s placed words'], [path.join(vdir, 'audio', 'mix.wav.request.json'), 'the mix\'s record'],
       [path.join(vdir, 'data', 'audio.json'), 'data/audio.json'], [path.join(vdir, 'dub', 'job.json'), 'the dub\'s job'], [path.join(ROOT, 'out', video, `${video}.mp4`), 'the final render'],
       [path.join(vdir, 'youtube', `notes.${code}.tsv`), 'the older notes'], [olderNotes, 'the older notes'], [olderText, 'the older translation'],
